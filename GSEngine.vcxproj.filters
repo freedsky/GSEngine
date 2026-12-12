@@ -1,0 +1,458 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="资源文件">
+      <UniqueIdentifier>{28BE28B5-8DDB-536E-B5E5-2C1B66C43BFB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="第三方">
+      <UniqueIdentifier>{5B7D4E00-BBBA-5C45-8289-25B396C7E8FD}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="core">
+      <UniqueIdentifier>{81C885B4-2E8F-525C-8A0F-3AAAF21AD79E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="platform">
+      <UniqueIdentifier>{DA044275-CDEA-555D-991A-65A645B4F07F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="render">
+      <UniqueIdentifier>{9DFE6828-357A-54D6-8DC7-5A2DD9717C81}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="app">
+      <UniqueIdentifier>{AF98668A-8279-5CAA-A482-C28520A4462A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="assets">
+      <UniqueIdentifier>{84F73159-176C-5845-AC75-CC735D90F2B7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="foundation">
+      <UniqueIdentifier>{5B51BBC7-D3E9-5F56-954F-84D8DB6B492E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="framework">
+      <UniqueIdentifier>{71854925-B5E0-5AC7-B9DE-408231FEABBE}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\app\AppCommands.cpp">
+      <Filter>app</Filter>
+    </ClCompile>
+    <ClCompile Include="src\app\Application.cpp">
+      <Filter>app</Filter>
+    </ClCompile>
+    <ClCompile Include="src\app\ConsoleLayer.cpp">
+      <Filter>app</Filter>
+    </ClCompile>
+    <ClCompile Include="src\app\Layer.cpp">
+      <Filter>app</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\AssetPaths.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\FontData.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\TextureAtlas.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\loaders\BmFontLoader.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\loaders\StbImageLoader.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Log.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Profiler.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Time.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Utf8.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\AudioSystem.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\Console.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\ConsoleRenderer.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\DebugDraw.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\DebugOverlay.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\InputAction.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\ProfilerCommands.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\ResourceManager.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\TextRenderer.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\Animator.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\Entity.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\Scene.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\SceneManager.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\SceneSerializer.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\Transform.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\data\DataTable.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\save\SaveGame.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\save\SaveMigrations.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\tilemap\TiledJsonLoader.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\tilemap\TilemapRenderer.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UIBar.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UIDialogue.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UIElement.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UILabel.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UIList.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UIManager.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\ui\UIPanel.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\FileSystem.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\FileWatcher.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\backend\SDLAudio.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\backend\SDLInput.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\backend\SDLWindow.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\backend\Win32Console.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\platform\backend\Win32Timing.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\Camera2D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\SpriteBatch.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLBuffer.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLDevice.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLFramebuffer.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLPresenter.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLRenderer2D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLShader.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\GLTexture.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\glad.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\app\AppCommands.h">
+      <Filter>app</Filter>
+    </ClInclude>
+    <ClInclude Include="src\app\Application.h">
+      <Filter>app</Filter>
+    </ClInclude>
+    <ClInclude Include="src\app\ConsoleLayer.h">
+      <Filter>app</Filter>
+    </ClInclude>
+    <ClInclude Include="src\app\EngineContext.h">
+      <Filter>app</Filter>
+    </ClInclude>
+    <ClInclude Include="src\app\Layer.h">
+      <Filter>app</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\AssetPaths.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\FontData.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\Image.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\TextureAtlas.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\loaders\BmFontLoader.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\loaders\StbImageLoader.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Assert.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Color.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Event.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Log.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Profiler.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Rng.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\SlotMap.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Time.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Types.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\Utf8.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\AudioSystem.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\Console.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\ConsoleRenderer.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\DebugDraw.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\DebugOverlay.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\InputAction.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\ProfilerCommands.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\Renderer2DFactory.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\ResourceManager.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\TextRenderer.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Animator.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Component.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Components.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Entity.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Scene.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\SceneManager.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\SceneSerializer.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Transform.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\data\DataTable.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\grid\GridMover.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\save\SaveGame.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\save\SaveMigrations.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\tilemap\TiledJsonLoader.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\tilemap\Tilemap.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\tilemap\TilemapRenderer.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\tilemap\Tileset.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UIBar.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UIDialogue.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UIElement.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UILabel.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UIList.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UIManager.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UIPanel.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ui\UITheme.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\Audio.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\Console.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\FileSystem.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\FileWatcher.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\Input.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\Timing.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\Window.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\backend\SDLAudio.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\backend\SDLInput.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\platform\backend\SDLWindow.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Buffer.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Camera2D.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Device.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Framebuffer.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Presenter.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Renderer2D.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Shader.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Sprite.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\SpriteBatch.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Texture.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\GLDevice.h">
+      <Filter>render</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="assets\data\audio.json">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\data\input.json">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\sprite.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\sprite.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\textures\ui_atlas.png">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\fonts\yahei16.fnt">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\fonts\yahei16.png">
+      <Filter>资源文件</Filter>
+    </None>
+  </ItemGroup>
+</Project>

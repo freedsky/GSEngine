@@ -1,0 +1,49 @@
+# ---- Visual Studio ----
+.vs/
+*.vcxproj.user
+*.suo
+*.user
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+
+# ---- 编译产物 ----
+x64/
+Win32/
+bin/
+obj/
+*.obj
+*.lib
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.tlog
+*.iobj
+*.ipdb
+*.res
+*.exe
+
+# ---- 运行产物 ----
+*.log
+framebuffer.tga
+screenshot_*.png
+assets/saves/
+
+# ---- 一次性探针/编译验证的暂存区 ----
+build_check/
+build_check_*/
+
+# ---- 下载暂存区 ----
+downloads/
+
+# ---- 系统 ----
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- 第三方库：二进制要保留 ----
+!third_party/lib/*.lib
+!third_party/lib/*.dll
+!third_party/include/**

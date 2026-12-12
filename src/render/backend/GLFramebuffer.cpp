@@ -1,0 +1,224 @@
+#include "render/Framebuffer.h"
+
+#include <glad/glad.h>
+
+#include <memory>
+
+#include "core/Log.h"
+
+namespace eva {
+namespace {
+
+// FBO 的颜色附件需要直接操作 GL 纹理 id，而 GLTexture 的实现藏在
+// GLTexture.cpp 里（对外只有 ITexture）。所以这里自己建一张纹理，
+// 再用一个最小的 ITexture 实现把它暴露出去——Present 只需要 Bind/Width/Height。
+class ColorAttachmentTexture final : public ITexture {
+public:
+    ColorAttachmentTexture(GLuint id, int width, int height) noexcept
+        : m_Id(id), m_Width(width), m_Height(height) {}
+
+    ~ColorAttachmentTexture() override {
+        if (m_Id != 0) {
+            glDeleteTextures(1, &m_Id);
+        }
+    }
+
+    ColorAttachmentTexture(const ColorAttachmentTexture&) = delete;
+    ColorAttachmentTexture& operator=(const ColorAttachmentTexture&) = delete;
+
+    void Bind(u32 slot) const override {
+        glActiveTexture(GL_TEXTURE0 + slot);
+        glBindTexture(GL_TEXTURE_2D, m_Id);
+    }
+
+    [[nodiscard]] int Width() const noexcept override { return m_Width; }
+    [[nodiscard]] int Height() const noexcept override { return m_Height; }
+    [[nodiscard]] bool IsValid() const noexcept override { return m_Id != 0; }
+
+    // 渲染目标的存储由 FBO 管，往里"上传一张图片"没有语义。
+    // 这里显式拒绝，而不是在 ITexture 里给个默认空实现：
+    // 将来再加一种纹理时，编译器会提醒"这个也得想清楚支不支持热重载"。
+    bool Upload(const Image&) override { return false; }
+
+    [[nodiscard]] GLuint Id() const noexcept { return m_Id; }
+
+private:
+    GLuint m_Id = 0;
+    int m_Width = 0;
+    int m_Height = 0;
+};
+
+class GLFramebuffer final : public IFramebuffer {
+public:
+    explicit GLFramebuffer(const FramebufferDesc& desc);
+    ~GLFramebuffer() override;
+
+    GLFramebuffer(const GLFramebuffer&) = delete;
+    GLFramebuffer& operator=(const GLFramebuffer&) = delete;
+
+    void Bind() const override {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_Fbo);
+        // 顺手把视口设成目标尺寸：调用方几乎总是紧接着要设它，
+        // 忘了设的表现是"只画了左下角一块"，很难联想到视口。
+        glViewport(0, 0, m_Width, m_Height);
+    }
+
+    void Unbind() const override { glBindFramebuffer(GL_FRAMEBUFFER, 0); }
+
+    bool Resize(int width, int height) override;
+
+    [[nodiscard]] const ITexture* ColorAttachment() const override {
+        return m_Color.get();
+    }
+    [[nodiscard]] int Width() const noexcept override { return m_Width; }
+    [[nodiscard]] int Height() const noexcept override { return m_Height; }
+    [[nodiscard]] bool IsValid() const noexcept override {
+        return m_Fbo != 0 && m_Color != nullptr;
+    }
+
+private:
+    // 按 desc 重建颜色附件并挂到 FBO 上；失败时返回 false 并清理。
+    bool CreateAttachments(const FramebufferDesc& desc, int width, int height);
+    void Destroy();
+
+    GLuint m_Fbo = 0;
+    std::shared_ptr<ColorAttachmentTexture> m_Color;
+    FramebufferDesc m_Desc;
+    int m_Width = 0;
+    int m_Height = 0;
+};
+
+GLFramebuffer::GLFramebuffer(const FramebufferDesc& desc) : m_Desc(desc) {
+    if (desc.width <= 0 || desc.height <= 0) {
+        EVA_LOG_ERROR("Framebuffer: 尺寸非法 ({}x{})", desc.width, desc.height);
+        return;
+    }
+
+    glGenFramebuffers(1, &m_Fbo);
+    if (m_Fbo == 0) {
+        EVA_LOG_ERROR("Framebuffer: glGenFramebuffers 失败");
+        return;
+    }
+
+    if (!CreateAttachments(desc, desc.width, desc.height)) {
+        Destroy();
+        return;
+    }
+
+    EVA_LOG_INFO("Framebuffer 已创建: {}x{}（{}）", m_Width, m_Height,
+                 desc.filter == TextureFilter::Nearest ? "Nearest" : "Linear");
+}
+
+GLFramebuffer::~GLFramebuffer() {
+    Destroy();
+}
+
+bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
+                                      int height) {
+    // 先清空可能残留的 GL 错误：glGetError 是累积的，
+    // 之前别处留下的错误会被误判成本次创建失败。
+    while (glGetError() != GL_NO_ERROR) {
+    }
+
+    GLuint textureId = 0;
+    glGenTextures(1, &textureId);
+    if (textureId == 0) {
+        EVA_LOG_ERROR("Framebuffer: glGenTextures 失败");
+        return false;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, textureId);
+
+    // 内部格式决定存储精度；外部格式/类型对 FBO 附件没有意义（不传数据），
+    // 但 glTexImage2D 需要合法值，用 RGBA/UNSIGNED_BYTE 即可。
+    const GLint internalFormat = desc.sRGB ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+    glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, nullptr);
+
+    // 采样参数：放大时必须 Nearest，否则像素图会糊成一片灰边。
+    const GLint filter =
+        (desc.filter == TextureFilter::Nearest) ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+
+    // 边缘必须 clamp：采样点落在像素中心之外时，Repeat 会取到对侧的像素，
+    // 表现为画面边缘出现一条来自另一侧的花纹。
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    // 解绑纹理单元，避免它被当成"当前 2D 纹理"参与后面的绘制（采样到正在写入的目标 = 未定义行为）。
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        EVA_LOG_ERROR("Framebuffer: 颜色附件创建失败 (GL error 0x{:X})", error);
+        glDeleteTextures(1, &textureId);
+        return false;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_Fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           textureId, 0);
+
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        EVA_LOG_ERROR("Framebuffer 不完整 (status 0x{:X})", status);
+        glDeleteTextures(1, &textureId);
+        return false;
+    }
+
+    // 没有深度/模板附件，2D 足够；glClear 只清颜色位。
+    m_Color = std::make_shared<ColorAttachmentTexture>(textureId, width, height);
+    m_Width = width;
+    m_Height = height;
+    return true;
+}
+
+bool GLFramebuffer::Resize(int width, int height) {
+    if (width <= 0 || height <= 0) {
+        EVA_LOG_ERROR("Framebuffer::Resize: 尺寸非法 ({}x{})", width, height);
+        return false;
+    }
+    if (width == m_Width && height == m_Height) {
+        return true;
+    }
+    if (m_Fbo == 0) {
+        return false;
+    }
+
+    // 先释放旧附件再重建：旧纹理可能在别处还被引用（Present 刚用过），
+    // shared_ptr 会等到最后一个使用者放手才真正删除。
+    m_Color.reset();
+
+    if (!CreateAttachments(m_Desc, width, height)) {
+        Destroy();
+        return false;
+    }
+
+    EVA_LOG_INFO("Framebuffer 已重建: {}x{}", m_Width, m_Height);
+    return true;
+}
+
+void GLFramebuffer::Destroy() {
+    m_Color.reset();
+    if (m_Fbo != 0) {
+        glDeleteFramebuffers(1, &m_Fbo);
+        m_Fbo = 0;
+    }
+    m_Width = 0;
+    m_Height = 0;
+}
+
+} // namespace
+
+std::unique_ptr<IFramebuffer> CreateFramebuffer(const FramebufferDesc& desc) {
+    auto framebuffer = std::make_unique<GLFramebuffer>(desc);
+    if (!framebuffer->IsValid()) {
+        return nullptr;
+    }
+    return framebuffer;
+}
+
+} // namespace eva

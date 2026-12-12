@@ -1,0 +1,221 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{1DD8B685-9EA0-5DD0-95EE-C7F33CAF02DB}</ProjectGuid>
+    <RootNamespace>GSEngine</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;SDL_MAIN_HANDLED;%%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <TreatSpecificWarningsAsErrors>4458</TreatSpecificWarningsAsErrors>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %%(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\include;%%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;SDL_MAIN_HANDLED;%%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <TreatSpecificWarningsAsErrors>4458</TreatSpecificWarningsAsErrors>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %%(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\include;%%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <None Include="assets\data\audio.json" />
+    <None Include="assets\data\input.json" />
+    <None Include="assets\shaders\sprite.vert" />
+    <None Include="assets\shaders\sprite.frag" />
+    <None Include="assets\textures\ui_atlas.png" />
+    <None Include="assets\fonts\yahei16.fnt" />
+    <None Include="assets\fonts\yahei16.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="third_party\src\glad.c" />
+    <ClCompile Include="src\app\AppCommands.cpp" />
+    <ClCompile Include="src\app\Application.cpp" />
+    <ClCompile Include="src\app\ConsoleLayer.cpp" />
+    <ClCompile Include="src\app\Layer.cpp" />
+    <ClCompile Include="src\assets\AssetPaths.cpp" />
+    <ClCompile Include="src\assets\FontData.cpp" />
+    <ClCompile Include="src\assets\TextureAtlas.cpp" />
+    <ClCompile Include="src\assets\loaders\BmFontLoader.cpp" />
+    <ClCompile Include="src\assets\loaders\StbImageLoader.cpp" />
+    <ClCompile Include="src\core\Log.cpp" />
+    <ClCompile Include="src\core\Profiler.cpp" />
+    <ClCompile Include="src\core\Time.cpp" />
+    <ClCompile Include="src\core\Utf8.cpp" />
+    <ClCompile Include="src\foundation\AudioSystem.cpp" />
+    <ClCompile Include="src\foundation\Console.cpp" />
+    <ClCompile Include="src\foundation\ConsoleRenderer.cpp" />
+    <ClCompile Include="src\foundation\DebugDraw.cpp" />
+    <ClCompile Include="src\foundation\DebugOverlay.cpp" />
+    <ClCompile Include="src\foundation\InputAction.cpp" />
+    <ClCompile Include="src\foundation\ProfilerCommands.cpp" />
+    <ClCompile Include="src\foundation\ResourceManager.cpp" />
+    <ClCompile Include="src\foundation\TextRenderer.cpp" />
+    <ClCompile Include="src\framework\Animator.cpp" />
+    <ClCompile Include="src\framework\Entity.cpp" />
+    <ClCompile Include="src\framework\Scene.cpp" />
+    <ClCompile Include="src\framework\SceneManager.cpp" />
+    <ClCompile Include="src\framework\SceneSerializer.cpp" />
+    <ClCompile Include="src\framework\Transform.cpp" />
+    <ClCompile Include="src\framework\data\DataTable.cpp" />
+    <ClCompile Include="src\framework\save\SaveGame.cpp" />
+    <ClCompile Include="src\framework\save\SaveMigrations.cpp" />
+    <ClCompile Include="src\framework\tilemap\TiledJsonLoader.cpp" />
+    <ClCompile Include="src\framework\tilemap\TilemapRenderer.cpp" />
+    <ClCompile Include="src\framework\ui\UIBar.cpp" />
+    <ClCompile Include="src\framework\ui\UIDialogue.cpp" />
+    <ClCompile Include="src\framework\ui\UIElement.cpp" />
+    <ClCompile Include="src\framework\ui\UILabel.cpp" />
+    <ClCompile Include="src\framework\ui\UIList.cpp" />
+    <ClCompile Include="src\framework\ui\UIManager.cpp" />
+    <ClCompile Include="src\framework\ui\UIPanel.cpp" />
+    <ClCompile Include="src\platform\FileSystem.cpp" />
+    <ClCompile Include="src\platform\FileWatcher.cpp" />
+    <ClCompile Include="src\platform\backend\SDLAudio.cpp" />
+    <ClCompile Include="src\platform\backend\SDLInput.cpp" />
+    <ClCompile Include="src\platform\backend\SDLWindow.cpp" />
+    <ClCompile Include="src\platform\backend\Win32Console.cpp" />
+    <ClCompile Include="src\platform\backend\Win32Timing.cpp" />
+    <ClCompile Include="src\render\Camera2D.cpp" />
+    <ClCompile Include="src\render\SpriteBatch.cpp" />
+    <ClCompile Include="src\render\backend\GLBuffer.cpp" />
+    <ClCompile Include="src\render\backend\GLDevice.cpp" />
+    <ClCompile Include="src\render\backend\GLFramebuffer.cpp" />
+    <ClCompile Include="src\render\backend\GLPresenter.cpp" />
+    <ClCompile Include="src\render\backend\GLRenderer2D.cpp" />
+    <ClCompile Include="src\render\backend\GLShader.cpp" />
+    <ClCompile Include="src\render\backend\GLTexture.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\app\AppCommands.h" />
+    <ClInclude Include="src\app\Application.h" />
+    <ClInclude Include="src\app\ConsoleLayer.h" />
+    <ClInclude Include="src\app\EngineContext.h" />
+    <ClInclude Include="src\app\Layer.h" />
+    <ClInclude Include="src\assets\AssetPaths.h" />
+    <ClInclude Include="src\assets\FontData.h" />
+    <ClInclude Include="src\assets\Image.h" />
+    <ClInclude Include="src\assets\TextureAtlas.h" />
+    <ClInclude Include="src\assets\loaders\BmFontLoader.h" />
+    <ClInclude Include="src\assets\loaders\StbImageLoader.h" />
+    <ClInclude Include="src\core\Assert.h" />
+    <ClInclude Include="src\core\Color.h" />
+    <ClInclude Include="src\core\Event.h" />
+    <ClInclude Include="src\core\Log.h" />
+    <ClInclude Include="src\core\Profiler.h" />
+    <ClInclude Include="src\core\Rng.h" />
+    <ClInclude Include="src\core\SlotMap.h" />
+    <ClInclude Include="src\core\Time.h" />
+    <ClInclude Include="src\core\Types.h" />
+    <ClInclude Include="src\core\Utf8.h" />
+    <ClInclude Include="src\foundation\AudioSystem.h" />
+    <ClInclude Include="src\foundation\Console.h" />
+    <ClInclude Include="src\foundation\ConsoleRenderer.h" />
+    <ClInclude Include="src\foundation\DebugDraw.h" />
+    <ClInclude Include="src\foundation\DebugOverlay.h" />
+    <ClInclude Include="src\foundation\InputAction.h" />
+    <ClInclude Include="src\foundation\ProfilerCommands.h" />
+    <ClInclude Include="src\foundation\Renderer2DFactory.h" />
+    <ClInclude Include="src\foundation\ResourceManager.h" />
+    <ClInclude Include="src\foundation\TextRenderer.h" />
+    <ClInclude Include="src\framework\Animator.h" />
+    <ClInclude Include="src\framework\Component.h" />
+    <ClInclude Include="src\framework\Components.h" />
+    <ClInclude Include="src\framework\Entity.h" />
+    <ClInclude Include="src\framework\Scene.h" />
+    <ClInclude Include="src\framework\SceneManager.h" />
+    <ClInclude Include="src\framework\SceneSerializer.h" />
+    <ClInclude Include="src\framework\Transform.h" />
+    <ClInclude Include="src\framework\data\DataTable.h" />
+    <ClInclude Include="src\framework\grid\GridMover.h" />
+    <ClInclude Include="src\framework\save\SaveGame.h" />
+    <ClInclude Include="src\framework\save\SaveMigrations.h" />
+    <ClInclude Include="src\framework\tilemap\TiledJsonLoader.h" />
+    <ClInclude Include="src\framework\tilemap\Tilemap.h" />
+    <ClInclude Include="src\framework\tilemap\TilemapRenderer.h" />
+    <ClInclude Include="src\framework\tilemap\Tileset.h" />
+    <ClInclude Include="src\framework\ui\UIBar.h" />
+    <ClInclude Include="src\framework\ui\UIDialogue.h" />
+    <ClInclude Include="src\framework\ui\UIElement.h" />
+    <ClInclude Include="src\framework\ui\UILabel.h" />
+    <ClInclude Include="src\framework\ui\UIList.h" />
+    <ClInclude Include="src\framework\ui\UIManager.h" />
+    <ClInclude Include="src\framework\ui\UIPanel.h" />
+    <ClInclude Include="src\framework\ui\UITheme.h" />
+    <ClInclude Include="src\platform\Audio.h" />
+    <ClInclude Include="src\platform\Console.h" />
+    <ClInclude Include="src\platform\FileSystem.h" />
+    <ClInclude Include="src\platform\FileWatcher.h" />
+    <ClInclude Include="src\platform\Input.h" />
+    <ClInclude Include="src\platform\Timing.h" />
+    <ClInclude Include="src\platform\Window.h" />
+    <ClInclude Include="src\platform\backend\SDLAudio.h" />
+    <ClInclude Include="src\platform\backend\SDLInput.h" />
+    <ClInclude Include="src\platform\backend\SDLWindow.h" />
+    <ClInclude Include="src\render\Buffer.h" />
+    <ClInclude Include="src\render\Camera2D.h" />
+    <ClInclude Include="src\render\Device.h" />
+    <ClInclude Include="src\render\Framebuffer.h" />
+    <ClInclude Include="src\render\Presenter.h" />
+    <ClInclude Include="src\render\Renderer2D.h" />
+    <ClInclude Include="src\render\Shader.h" />
+    <ClInclude Include="src\render\Sprite.h" />
+    <ClInclude Include="src\render\SpriteBatch.h" />
+    <ClInclude Include="src\render\Texture.h" />
+    <ClInclude Include="src\render\backend\GLDevice.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

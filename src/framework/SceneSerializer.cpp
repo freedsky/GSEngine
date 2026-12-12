@@ -1,0 +1,360 @@
+#include "framework/SceneSerializer.h"
+
+#include <algorithm>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
+
+#include "core/Log.h"
+#include "framework/Animator.h"
+#include "framework/Components.h"
+#include "framework/Scene.h"
+#include "platform/FileSystem.h"
+
+namespace eva {
+namespace {
+
+using Json = nlohmann::json;
+
+// ---- JSON 读取小工具 --------------------------------------------------------
+// 全部手写类型检查，不用 obj.value(key, default)：
+// 后者在类型不符时抛异常，而本工程从 FileSystem 起就用返回值表达失败
+// （与 Components.h 的 component_detail 同一套理由）。
+// 规则：字段缺失或类型不对 → 用默认值（能加载总比整份存档作废好）。
+
+std::string ReadString(const Json& object, const char* key) {
+    const auto it = object.find(key);
+    return (it != object.end() && it->is_string()) ? it->get<std::string>() : std::string{};
+}
+
+float ReadFloat(const Json& object, const char* key, float fallback) {
+    const auto it = object.find(key);
+    return (it != object.end() && it->is_number()) ? it->get<float>() : fallback;
+}
+
+glm::vec2 ReadVec2(const Json& object, const char* key, glm::vec2 fallback) {
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_array() || it->size() < 2) {
+        return fallback;
+    }
+    const Json& x = (*it)[0];
+    const Json& y = (*it)[1];
+    if (!x.is_number() || !y.is_number()) {
+        return fallback;
+    }
+    return glm::vec2{x.get<float>(), y.get<float>()};
+}
+
+// 读整数 id：允许有符号写法（"id": 3），但只接受 >= 1 的正数。
+bool ReadSerial(const Json& object, const char* key, u32& out) {
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_number_integer()) {
+        return false;
+    }
+    const i64 value = it->get<i64>();
+    if (value < 1 || value > static_cast<i64>(0xFFFFFFFFu)) {
+        return false;
+    }
+    out = static_cast<u32>(value);
+    return true;
+}
+
+} // namespace
+
+// ---- 组件注册表 -------------------------------------------------------------
+
+// 函数内 static：避免静态初始化顺序问题（跨编译单元的全局对象构造顺序未定义），
+// 也避免"注册表在 Save 之前被别的 TU 用掉"。
+std::unordered_map<std::string, SceneSerializer::ComponentFactory>&
+SceneSerializer::Registry() {
+    static std::unordered_map<std::string, ComponentFactory> s_Registry;
+    return s_Registry;
+}
+
+void SceneSerializer::Register(std::string_view typeName, ComponentFactory factory) {
+    Registry()[std::string{typeName}] = std::move(factory);
+}
+
+void SceneSerializer::RegisterBuiltinComponents() {
+    // 函数内 static 初始化在 C++11 起是线程安全的（magic static），
+    // 所以不需要额外加锁；重复调用只做一次注册。
+    static const bool s_Registered = [] {
+        Register<SpriteRenderer>();
+        Register<BoxCollider>();
+        Register<CameraTarget>();
+        Register<Animator>();
+        return true;
+    }();
+    (void)s_Registered;
+}
+
+// ---- 保存 -------------------------------------------------------------------
+
+std::string SceneSerializer::SaveToString(const Scene& scene) {
+    RegisterBuiltinComponents();
+
+    // 收集并按运行时槽位升序——存档序号（1 起）就是"创建顺序"，
+    // 与运行时 index 的实际数值无关（index 可能有空洞，序号不会）。
+    std::vector<const Entity*> entities;
+    entities.reserve(scene.EntityCount());
+    scene.ForEachEntity([&entities](const Entity& entity) { entities.push_back(&entity); });
+    std::sort(entities.begin(), entities.end(), [](const Entity* a, const Entity* b) {
+        return a->id.index < b->id.index;
+    });
+
+    // Transform* → 存档序号。Transform 不持有"所属 Entity"的反向指针
+    // （M4.2 的设计：层级只管父子，不管归属），所以 parent 的 id 得靠这张表反查。
+    std::unordered_map<const Transform*, u32> serialOf;
+    serialOf.reserve(entities.size());
+    for (usize i = 0; i < entities.size(); ++i) {
+        serialOf.emplace(&entities[i]->transform, static_cast<u32>(i + 1));
+    }
+
+    Json root;
+    root["version"] = kVersion;
+    Json& array = root["entities"] = Json::array();
+
+    for (usize i = 0; i < entities.size(); ++i) {
+        const Entity& entity = *entities[i];
+
+        Json item;
+        item["id"] = static_cast<u32>(i + 1);
+        item["name"] = entity.name;
+        item["tag"] = entity.tag;
+        item["active"] = entity.active;
+
+        const Transform& transform = entity.transform;
+        Json transformJson;
+        const glm::vec2 position = transform.GetLocalPosition();
+        const glm::vec2 scale = transform.GetLocalScale();
+        transformJson["pos"] = {position.x, position.y};
+        transformJson["rot"] = transform.GetLocalRotation();
+        transformJson["scale"] = {scale.x, scale.y};
+
+        u32 parentSerial = 0; // 0 = 没有父（id 从 1 起，所以 0 是安全哨兵）
+        if (const Transform* parent = transform.GetParent()) {
+            const auto it = serialOf.find(parent);
+            if (it != serialOf.end()) {
+                parentSerial = it->second;
+            } else {
+                // 理论上不该发生（父和子都在同一个场景里）。降级成"根节点"
+                // 而不是写一个指向不存在的 id，读回来才不会连到空处。
+                EVA_LOG_WARN("序列化: 实体 '{}' 的父不在本场景，按根节点保存",
+                             entity.name);
+            }
+        }
+        transformJson["parent"] = parentSerial;
+        item["transform"] = std::move(transformJson);
+
+        Json components = Json::array();
+        for (const auto& component : entity.Components()) {
+            Json one;
+            one["type"] = std::string{component->TypeName()};
+            component->ToJson(one); // 组件只写自己的参数，type 由这里加
+            components.push_back(std::move(one));
+        }
+        item["components"] = std::move(components);
+
+        array.push_back(std::move(item));
+    }
+
+    // 缩进 2 空格 + 末尾换行：为了人能读、git 能 diff。
+    return root.dump(2) + "\n";
+}
+
+bool SceneSerializer::Save(const Scene& scene, const std::string& path) {
+    const std::string text = SaveToString(scene);
+
+    // 用标准库直写，不经 FileSystem：后者定位是"资源只读接口"（见其头注释），
+    // 存档是运行时数据，也不需要资源根解析。（M5 编辑器要做统一文件 IO 时再抽。）
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+        EVA_LOG_ERROR("保存场景失败: 无法写入 {}", path);
+        return false;
+    }
+
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if (!file) {
+        EVA_LOG_ERROR("保存场景失败: 写入中断 {}", path);
+        return false;
+    }
+
+    EVA_LOG_INFO("场景已保存: {}（{} 个实体）", path, scene.EntityCount());
+    return true;
+}
+
+// ---- 读取 -------------------------------------------------------------------
+
+bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
+                                     std::string* error) {
+    RegisterBuiltinComponents();
+
+    // 失败收口：日志 + 可选 error 输出，统一返回 false。
+    const auto fail = [error](std::string reason) {
+        EVA_LOG_ERROR("场景加载失败: {}", reason);
+        if (error != nullptr) {
+            *error = std::move(reason);
+        }
+        return false;
+    };
+
+    // allow_exceptions = false：语法错误返回 discarded 值而不是抛异常
+    // （与 TextureAtlas / InputAction 的写法一致）。
+    const std::string buffer(text);
+    const Json root = Json::parse(buffer, nullptr, false);
+    if (root.is_discarded()) {
+        return fail("JSON 语法错误");
+    }
+    if (!root.is_object()) {
+        return fail("根节点不是对象");
+    }
+
+    // 版本先校验：不认识的版本一律拒绝，绝不"猜字段"——字段含义可能已经变了，
+    // 猜出来的场景比加载失败更难查。
+    const auto versionIt = root.find("version");
+    if (versionIt == root.end() || !versionIt->is_number_integer()) {
+        return fail("缺少整数 \"version\" 字段");
+    }
+    const i64 version = versionIt->get<i64>();
+    if (version != kVersion) {
+        return fail("不认识的存档版本 " + std::to_string(version) + "（本引擎只认 " +
+                    std::to_string(kVersion) + "）");
+    }
+
+    const auto entitiesIt = root.find("entities");
+    if (entitiesIt == root.end() || !entitiesIt->is_array()) {
+        return fail("缺少 \"entities\" 数组");
+    }
+
+    // ---- 以上全是"整份存档不可信"的检查，失败时 out 一个字节都没动过 ----
+    // 从这里开始才清空并填充；之后的失败按容错规则逐个跳过。
+    out.Clear();
+
+    std::unordered_map<u32, Entity*> bySerial;
+    // 父关系留到第二遍：父可能排在子后面，边读边建会漏。
+    std::vector<std::pair<Entity*, u32>> pendingParents;
+
+    usize loaded = 0;
+    usize skippedComponents = 0;
+
+    for (const Json& item : *entitiesIt) {
+        if (!item.is_object()) {
+            EVA_LOG_WARN("序列化: entities 里有一项不是对象，已跳过");
+            continue;
+        }
+
+        u32 serial = 0;
+        if (!ReadSerial(item, "id", serial)) {
+            EVA_LOG_WARN("序列化: 实体缺少合法 id（需 >= 1 的整数），已跳过");
+            continue;
+        }
+
+        Entity& entity = out.CreateEntity(ReadString(item, "name"), ReadString(item, "tag"));
+
+        const auto activeIt = item.find("active");
+        if (activeIt != item.end() && activeIt->is_boolean()) {
+            entity.active = activeIt->get<bool>();
+        }
+
+        const auto transformIt = item.find("transform");
+        if (transformIt != item.end() && transformIt->is_object()) {
+            entity.transform.SetLocalPosition(
+                ReadVec2(*transformIt, "pos", glm::vec2{0.0f, 0.0f}));
+            entity.transform.SetLocalRotation(ReadFloat(*transformIt, "rot", 0.0f));
+            entity.transform.SetLocalScale(ReadVec2(*transformIt, "scale", glm::vec2{1.0f, 1.0f}));
+
+            u32 parentSerial = 0;
+            if (ReadSerial(*transformIt, "parent", parentSerial)) {
+                pendingParents.emplace_back(&entity, parentSerial);
+            }
+        }
+
+        const auto componentsIt = item.find("components");
+        if (componentsIt != item.end() && componentsIt->is_array()) {
+            for (const Json& one : *componentsIt) {
+                if (!one.is_object()) {
+                    continue;
+                }
+                const std::string typeName = ReadString(one, "type");
+                if (typeName.empty()) {
+                    EVA_LOG_WARN("序列化: 组件缺少 \"type\" 字符串，已跳过");
+                    ++skippedComponents;
+                    continue;
+                }
+
+                const auto& registry = Registry();
+                const auto factoryIt = registry.find(typeName);
+                if (factoryIt == registry.end()) {
+                    // 未知组件不是错误：旧引擎读新存档、或插件组件缺失时，
+                    // 其余内容照样能用。跳过 + 一条告警即可。
+                    EVA_LOG_WARN("序列化: 未知组件 '{}'，已跳过", typeName);
+                    ++skippedComponents;
+                    continue;
+                }
+
+                std::unique_ptr<Component> component = factoryIt->second();
+                if (component == nullptr) {
+                    EVA_LOG_WARN("序列化: 组件 '{}' 的工厂返回空，已跳过", typeName);
+                    ++skippedComponents;
+                    continue;
+                }
+                if (!component->FromJson(one)) {
+                    EVA_LOG_WARN("序列化: 组件 '{}' 数据非法，已跳过", typeName);
+                    ++skippedComponents;
+                    continue;
+                }
+                // OnAttach 由 Add 负责调用（与 Add<T> 模板版同一语义）。
+                entity.Add(std::move(component));
+            }
+        }
+
+        if (!bySerial.emplace(serial, &entity).second) {
+            EVA_LOG_WARN("序列化: 实体 id {} 重复，后者不参与父子关系", serial);
+        }
+        ++loaded;
+    }
+
+    // 第二遍：建父子关系。SetParent 内部会拒绝成环与自环，这里只负责查表。
+    for (const auto& [child, parentSerial] : pendingParents) {
+        const auto it = bySerial.find(parentSerial);
+        if (it == bySerial.end()) {
+            EVA_LOG_WARN("序列化: 实体 '{}' 的父 id {} 不存在，按根节点处理",
+                         child->name, parentSerial);
+            continue;
+        }
+        if (it->second == child) {
+            EVA_LOG_WARN("序列化: 实体 '{}' 的父指向自己，已忽略", child->name);
+            continue;
+        }
+        child->transform.SetParent(&it->second->transform);
+    }
+
+    EVA_LOG_INFO("场景已加载: {} 个实体{}", loaded,
+                 skippedComponents > 0
+                     ? "（跳过 " + std::to_string(skippedComponents) + " 个组件）"
+                     : "");
+    return true;
+}
+
+bool SceneSerializer::Load(Scene& out, const std::string& path) {
+    const auto text = FileSystem::ReadText(path);
+    if (!text.has_value()) {
+        // ReadText 已经记了具体原因（打开失败 / 读失败），这里补一句上下文即可。
+        EVA_LOG_ERROR("加载场景失败: {}", path);
+        return false;
+    }
+
+    std::string error;
+    if (!LoadFromString(out, *text, &error)) {
+        return false; // 具体原因已由 LoadFromString 记录
+    }
+
+    EVA_LOG_INFO("场景已加载: {} → {} 个实体", path, out.EntityCount());
+    return true;
+}
+
+} // namespace eva

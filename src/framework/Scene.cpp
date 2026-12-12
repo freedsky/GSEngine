@@ -1,0 +1,149 @@
+#include "framework/Scene.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "framework/Components.h"
+#include "render/Renderer2D.h"
+#include "render/Sprite.h"
+#include "render/Texture.h"
+
+namespace eva {
+
+// ---- 实体 ----
+
+Entity& Scene::CreateEntity(std::string entityName, std::string entityTag) {
+    // 先构造成 unique_ptr 再进容器：Entity 禁止移动，容器里放指针。
+    auto entity = std::make_unique<Entity>(std::move(entityName));
+    entity->tag = std::move(entityTag);
+
+    const EntityId id = m_Entities.Create(std::move(entity));
+    Entity* created = m_Entities.Get(id)->get();
+    created->id = id;
+    return *created;
+}
+
+void Scene::DestroyEntity(EntityId id) {
+    // 只入队。真正的删除在 FlushDestroyQueue 里做——遍历中途删实体会崩。
+    // 重复入队无害：Flush 时第二次查不到就已经跳过了。
+    if (m_Entities.Valid(id)) {
+        m_PendingDestroy.push_back(id);
+    }
+}
+
+Entity* Scene::Find(EntityId id) {
+    std::unique_ptr<Entity>* slot = m_Entities.Get(id);
+    return (slot != nullptr) ? slot->get() : nullptr;
+}
+
+const Entity* Scene::Find(EntityId id) const {
+    const std::unique_ptr<Entity>* slot = m_Entities.Get(id);
+    return (slot != nullptr) ? slot->get() : nullptr;
+}
+
+Entity* Scene::FindByName(std::string_view entityName) {
+    Entity* found = nullptr;
+    m_Entities.ForEach([&found, entityName](std::unique_ptr<Entity>& entity) {
+        if (found == nullptr && entity->name == entityName) {
+            found = entity.get();
+        }
+    });
+    return found;
+}
+
+// ---- 驱动 ----
+
+void Scene::Update(float deltaSeconds) {
+    // 1) 世界矩阵：只从**根**出发（IsRoot 是 O(1)），递归覆盖整棵树。
+    //    不按实体数组顺序直接算 world = parent.world * local——父可能排在子后面，
+    //    子会用上一帧的父矩阵，表现为"子物体随机漂移，时好时坏"。
+    //    这里不判 active：矩阵刷新很便宜（脏才重算），禁用实体的子节点仍要正确显示。
+    m_Entities.ForEach([](std::unique_ptr<Entity>& entity) {
+        if (entity->transform.IsRoot()) {
+            entity->transform.UpdateWorldRecursive();
+        }
+    });
+
+    // 2) 组件更新（Entity::Update 内部会跳过 active=false 的实体）。
+    m_Entities.ForEach([deltaSeconds](std::unique_ptr<Entity>& entity) {
+        entity->Update(deltaSeconds);
+    });
+
+    // 3) 本帧的销毁请求统一兑现。
+    FlushDestroyQueue();
+}
+
+void Scene::Render(IRenderer2D& renderer) {
+    // 排序交给渲染器（layer|order|texture|y 的排序键在 SpriteBatch 里）。
+    // 这里不做 active 过滤：编辑器要能看见被禁用的对象，可见性属于上层策略。
+    m_Entities.ForEach([&renderer](std::unique_ptr<Entity>& entity) {
+        if (entity->Get<SpriteRenderer>() != nullptr) {
+            renderer.DrawSprite(MakeSprite(*entity));
+        }
+    });
+}
+
+void Scene::Clear() {
+    // 先让每个组件收到 OnDetach，再整体清空。
+    m_Entities.ForEach([](std::unique_ptr<Entity>& entity) {
+        entity->ClearComponents();
+    });
+    m_Entities.Clear();
+    m_PendingDestroy.clear();
+}
+
+// ---- 私有 ----
+
+Sprite Scene::MakeSprite(Entity& entity) {
+    const SpriteRenderer& renderer = *entity.Get<SpriteRenderer>();
+
+    Sprite sprite;
+    sprite.texture = renderer.texture;
+    sprite.position = entity.transform.WorldPosition(); // 中心点（Transform 即中心）
+    sprite.rotation = entity.transform.WorldRotation();
+    sprite.uv = renderer.uv;
+    sprite.tint = renderer.color;
+    sprite.layer = static_cast<u8>(std::clamp(renderer.layer, 0, 255));
+
+    // 尺寸：显式 size 优先；否则用纹理原始尺寸。最后乘世界缩放——
+    // 父节点放大 2× 时子精灵必须是 2× 的，这是层级意义的落点。
+    glm::vec2 baseSize = renderer.size;
+    if (baseSize.x <= 0.0f || baseSize.y <= 0.0f) {
+        if (renderer.texture != nullptr) {
+            baseSize = glm::vec2{static_cast<float>(renderer.texture->Width()),
+                                 static_cast<float>(renderer.texture->Height())};
+        } else {
+            baseSize = glm::vec2{1.0f, 1.0f}; // 无纹理纯色块：给个可见的默认尺寸
+        }
+    }
+    sprite.size = baseSize * entity.transform.WorldScale();
+
+    return sprite;
+}
+
+void Scene::FlushDestroyQueue() {
+    for (const EntityId id : m_PendingDestroy) {
+        std::unique_ptr<Entity>* slot = m_Entities.Get(id);
+        if (slot == nullptr) {
+            continue; // 已被销毁（重复入队）
+        }
+        Entity* entity = slot->get();
+
+        // 先处理好层级再删：直接删会让两边的指针悬空——
+        //   - 父的 children 里留着一个已释放的 Transform；
+        //   - 子节点的 parent 指向已释放的 Transform，之后任何世界坐标查询都是
+        //     在解引用野指针。
+        // 先拷贝 children 再操作：SetParent 会修改这个 vector。
+        const std::vector<Transform*> children = entity->transform.GetChildren();
+        for (Transform* child : children) {
+            child->SetParent(nullptr);
+        }
+        entity->transform.SetParent(nullptr);
+
+        entity->ClearComponents();
+        m_Entities.Destroy(id);
+    }
+    m_PendingDestroy.clear();
+}
+
+} // namespace eva

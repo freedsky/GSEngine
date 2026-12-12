@@ -1,0 +1,22 @@
+{
+  "_comment": "动作绑定表。改键只改这里，不用重新编译。键名大小写敏感，支持的名字见 foundation/InputAction.h。",
+  "_pause_comment": "Pause 不要绑 Escape：ESC 在游戏层是'退出'，两个语义会打架。",
+
+  "actions": {
+    "Confirm":  { "keys": ["Space", "Enter"], "mouse": ["Left"] },
+    "Cancel":   { "keys": ["Escape", "Backspace"] },
+
+    "Up":       { "keys": ["W", "Up"] },
+    "Down":     { "keys": ["S", "Down"] },
+    "Left":     { "keys": ["A", "Left"] },
+    "Right":    { "keys": ["D", "Right"] },
+
+    "P1Up":     { "keys": ["W"] },
+    "P1Down":   { "keys": ["S"] },
+    "P2Up":     { "keys": ["Up"] },
+    "P2Down":   { "keys": ["Down"] },
+
+    "Pause":    { "keys": ["P"] },
+    "Restart":  { "keys": ["R"] }
+  }
+}

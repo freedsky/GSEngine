@@ -1,0 +1,127 @@
+# GSEngine
+
+一个从 `EVAEngine` 里剥出来的**纯引擎**：C++20 + SDL3 + OpenGL 3.3，Windows 桌面优先，
+静态库形态（`GSEngine.lib`）。
+
+**它不含任何玩法。** 游戏规则、战斗、事件剧情、菜单配置都由下游的游戏工程（以及后续的脚本层）
+提供，引擎只负责"让东西出现在屏幕上、让按键被翻译成动作、让文件被读进内存"。
+
+---
+
+## 边界：什么算引擎，什么不算
+
+| 搬进来了 | 职责 | 代表文件 |
+|---|---|---|
+| `core/` | 类型、日志、断言、时间、事件、RNG、SlotMap、UTF-8 | `Log.h` `Event.h` `Utf8.h` |
+| `platform/` | 窗口、输入、文件、音频设备、高精度睡眠（SDL 只在这里） | `backend/SDLWindow.cpp` |
+| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 | `SpriteBatch.cpp` `backend/GLRenderer2D.cpp` |
+| `assets/` | 资源根寻址、图片解码、BMFont、图集 | `AssetPaths.h` `TextureAtlas.h` |
+| `foundation/` | 资源管理、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` |
+| `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
+| `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、UI 组件 | `Scene.h` `Tilemap.h` `UIElement.h` |
+
+| 留在游戏侧（**没有搬**） | 为什么 |
+|---|---|
+| `framework/battle/`（回合制状态机、伤害公式、BattleUnit） | 「速度决定先手」「atk − def/2」是玩法规则，换一个游戏就不成立。后续用脚本重建 |
+| `framework/event/`（JSON 事件脚本解释器及其指令集） | 不同游戏有不同的事件模型；它属于内容层，不属于引擎 |
+| `framework/ui/` 里 6 个游戏菜单（主菜单/道具/状态/存档/装备/法术） | 菜单的条目就是玩法定义；引擎只提供 `UIElement / UIPanel / UILabel / UIList / UIBar / UIDialogue / UIManager / UITheme` 这些零件 |
+| `src/game/**` 全部 | 游戏逻辑与内容（`FieldLayer`、`GameState`、`GameDatabase`、`PartyJoin`、`EquipItem`、`FieldSpell`、`LevelUp`…） |
+| `tests/**` | 引擎抽取是一次性的结构动作；行为由原工程 `EVAEngine` 的 686 个用例继续守着（tag `m7.0-loop`） |
+| 游戏资源（地图 / 音频 / 角色贴图 / 数据表） | 引擎只带最小自检资源，见下 |
+
+---
+
+## 目录
+
+```
+GSEngine/
+├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式；只有工程）
+├── GSEngine.vcxproj         静态库工程（Debug/Release · x64）
+├── src/
+│   ├── core/  platform/  render/  assets/  foundation/  app/
+│   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
+├── assets/                  引擎运行时需要的最小资源
+│   ├── shaders/sprite.vert|frag     Renderer2DFactory / ConsoleLayer 读它
+│   ├── textures/ui_atlas.png        UITheme 的九宫格图集
+│   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
+│   └── data/input.json              动作绑定表（改键不用重编译）
+│       data/audio.json              音频登记表（默认是空的，游戏工程替换）
+└── third_party/             SDL3 / glad / glm / stb / nlohmann（imgui 已剔除：零引用）
+```
+
+---
+
+## 构建
+
+用 VS 打开 `GSEngine.slnx`（或直接打开 `GSEngine.vcxproj`），选 `Debug|x64` 或 `Release|x64` 生成，
+产物是 `x64/<Config>/GSEngine.lib`。
+
+工程选项与母工程一致：`/std:c++20`、`/utf-8`、`/W3`、`/we4458`（局部变量遮蔽成员直接报错）、
+`SDL_MAIN_HANDLED`、静态库、Release 开全程序优化。
+
+---
+
+## 下游游戏工程怎么用它
+
+1. 新建一个 exe 工程，把 `GSEngine.lib` 与 `third_party/lib/x64/SDL3.lib` 链进去，
+   运行时把 `third_party/bin/SDL3.dll` 放到 exe 旁边。
+2. 包含目录指向 `GSEngine/src` 与 `GSEngine/third_party/include`。
+3. 把引擎的 `assets/` 作为资源根（`AssetPaths` 会在工作目录与 exe 目录上级找 `assets`）。
+4. 写一个 `main`，挂上自己的 Layer：
+
+```cpp
+#include "app/Application.h"
+#include "app/ConsoleLayer.h"
+#include "platform/Console.h"
+
+int main() {
+    eva::EnableUtf8Console();   // 必须早于任何日志输出
+    eva::Log::Init();
+
+    eva::Application app({.width = 1280, .height = 720, .title = "MyGame",
+                          .virtualWidth = 320, .virtualHeight = 240});
+    if (!app.IsValid()) { return 1; }
+
+    app.PushLayer(std::make_unique<MyGameLayer>());      // 游戏侧：自己实现 Layer
+    app.PushOverlay(std::make_unique<eva::ConsoleLayer>());
+    app.Run();
+
+    eva::Log::Shutdown();
+    return 0;
+}
+```
+
+引擎能力全部通过 `Layer` 扩展：`OnAttach / OnUpdate / OnRender / OnEvent`，拿到的 `EngineContext`
+里有 device、renderer、input、audio、资源管理器。
+
+---
+
+## 资源要求（少一样就少一块画面）
+
+| 文件 | 缺了会怎样 |
+|---|---|
+| `assets/shaders/sprite.vert` + `.frag` | `Renderer2DFactory` 直接失败，画面全黑并打错误日志 |
+| `assets/textures/ui_atlas.png` | UI 面板/光标/九宫格画不出来 |
+| `assets/fonts/yahei16.fnt` + `.png` | 控制台与 UI 文本一个字都没有（`pixel8` 只有 ASCII，不能画中文） |
+| `assets/data/input.json` | 按键映射为空，所有 `InputAction` 都读不到 |
+| `assets/data/audio.json` | 只影响"按名字播放"；可以完全不提供，改用路径直接播 |
+
+> 字体说明：`yahei16` 是从系统字体烘焙出的**位图产物**，仓库里不含 TTF。
+> 若要公开发布，请换成 OFL/CC0 授权的字体重新烘焙（母工程的 `tools/fonts/FontBaker` 可以做这件事）。
+
+---
+
+## 两条约定（继承自母工程，别推翻）
+
+1. **SDL 只出现在 `platform/backend/`，glad 只出现在 `render/backend/`。** 其它层拿到的是接口
+   （`IWindow` / `IInput` / `IDevice` / `IShader` / `ITexture` / `IRenderer2D`），换后端不用动上层。
+2. **`render/` 层不读文件。** 着色器源码由调用方传入——这样渲染器能脱离磁盘单测。
+
+命名空间沿用 `eva`（历史命名，来自 EVAEngine）。要改名是一次纯机械替换，等有第二个使用者时再决定。
+
+---
+
+## 出处
+
+从 `D:/EngineProject/EVAEngine` 提取，基线 tag `m7.0-loop`（2026-12-11）。
+提取时的取舍全部记录在上面的边界表里；母工程继续演进游戏部分，本工程独立演进引擎部分。

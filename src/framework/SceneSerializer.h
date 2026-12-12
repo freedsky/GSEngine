@@ -1,0 +1,91 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+
+#include "framework/Component.h"
+
+namespace eva {
+
+class Scene;
+
+// ---- SceneSerializer --------------------------------------------------------
+// 场景 ⇄ JSON 文本。version 1 的格式：
+//
+//   {
+//     "version": 1,
+//     "entities": [
+//       { "id": 1, "name": "player", "tag": "player", "active": true,
+//         "transform": { "pos": [160,120], "rot": 0, "scale": [1,1], "parent": 0 },
+//         "components": [ { "type": "SpriteRenderer", ... } ] }
+//     ]
+//   }
+//
+// 四条规则（计划 M4.6）：
+//   1. version 必须存在且认识；不认识 → 报错拒绝，不猜。
+//   2. 未知组件 → 警告 + 跳过，不阻塞整个场景（旧存档遇到新组件不该全废）。
+//   3. parent 存实体 id，**加载后二次遍历**建立父子关系（父可能排在子后面）。
+//   4. 保存前按 id 排序 → 两次保存的文本可比对（便于 diff / 版本管理）。
+//
+// 关于 id 的语义（重要）：
+//   存档里的 id 是**文本内的序号**（按运行时槽位升序编号，1 起），不是运行时
+//   的 Handle.index。这样存档文本紧凑稳定（1..n 无空洞），加载后由 SlotMap
+//   重新分配真实句柄，二者解耦。0 表示"没有父"。
+//
+// 组件分发用注册表 + 工厂：加新组件 = Register<T>() 一行，序列化层不认识任何
+// 具体字段（字段由组件自己的 ToJson/FromJson 负责）。
+class SceneSerializer {
+public:
+    using ComponentFactory = std::function<std::unique_ptr<Component>()>;
+
+    static constexpr int kVersion = 1;
+
+    // ---- 组件注册 ----
+
+    // 注册"类型名 → 工厂"。同名重复注册以最后一次为准（便于测试替换）。
+    static void Register(std::string_view typeName, ComponentFactory factory);
+
+    // 用 T::TypeName() 作键。要求 T 可默认构造（从 JSON 建实例后由 FromJson 填字段）。
+    template <class T>
+    static void Register() {
+        static_assert(std::is_base_of_v<Component, T>, "Register<T> 的 T 必须是 Component 子类");
+        static_assert(std::is_default_constructible_v<T>, "组件工厂需要默认构造");
+        // 用临时实例取类型名：TypeName() 已经是权威来源，若再要求组件声明一个
+        // 静态类型名常量就有了两份真相，改名时迟早漏改一处。
+        const std::string typeName{T{}.TypeName()};
+        Register(typeName, [] { return std::make_unique<T>(); });
+    }
+
+    // 内置组件（SpriteRenderer / BoxCollider / CameraTarget / Animator）。
+    // Save/Load 内部会自动确保注册过，调用方不需要手动调。
+    static void RegisterBuiltinComponents();
+
+    // ---- 存 / 读 ----
+
+    // 保存到文件。打不开文件 → false（日志里有原因）。
+    [[nodiscard]] static bool Save(const Scene& scene, const std::string& path);
+
+    // 从文件加载到 out。
+    // **失败时 out 保持原样**：文件读不到 / JSON 语法错 / version 不认识，
+    // 这几种失败都发生在清空 out 之前——不会留下半个场景。
+    // 只有进入填充阶段才 Clear()，那时的失败按"容错"规则逐个跳过。
+    [[nodiscard]] static bool Load(Scene& out, const std::string& path);
+
+    // ---- 文本版（单测不落盘用；Save/Load 内部也走这两个） ----
+
+    [[nodiscard]] static std::string SaveToString(const Scene& scene);
+
+    // error 非空时写入失败原因（中文短句，供上层日志/测试断言）。
+    [[nodiscard]] static bool LoadFromString(Scene& out, std::string_view text,
+                                             std::string* error = nullptr);
+
+private:
+    // 类型名 → 工厂表。函数内 static（见 .cpp）：避免静态初始化顺序问题。
+    static std::unordered_map<std::string, ComponentFactory>& Registry();
+};
+
+} // namespace eva
