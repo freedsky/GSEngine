@@ -99,18 +99,18 @@
       <Project>{1DD8B685-9EA0-5DD0-95EE-C7F33CAF02DB}</Project>
     </ProjectReference>
   </ItemGroup>
-  <ItemGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <PostBuildEvent>
       <Command>copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul</Command>
       <Message>拷贝 SDL3.dll 到输出目录（缺它 exe 起不来）</Message>
     </PostBuildEvent>
-  </ItemGroup>
-  <ItemGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <PostBuildEvent>
       <Command>copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul</Command>
       <Message>拷贝 SDL3.dll 到输出目录（缺它 exe 起不来）</Message>
     </PostBuildEvent>
-  </ItemGroup>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
