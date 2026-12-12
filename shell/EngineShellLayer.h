@@ -39,6 +39,11 @@ public:
     void OnRender() override;
     bool OnEvent(eva::Event& event) override;
 
+    // 必须报名字：Application 挂载时打的就是这一行。
+    // 不覆盖的话日志里会是基类默认值「Layer attached: Layer」——
+    // 两个无名层挂在一起，排查时根本分不清是谁。
+    [[nodiscard]] const char* GetName() const noexcept override { return "EngineShellLayer"; }
+
 private:
     // 本层自己的渲染器。引擎不提供"全局 renderer"：谁画谁有，
     // 统计（draw call / quad）才归属清楚。
