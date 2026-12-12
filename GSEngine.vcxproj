@@ -47,12 +47,12 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;SDL_MAIN_HANDLED;%%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;SDL_MAIN_HANDLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <TreatSpecificWarningsAsErrors>4458</TreatSpecificWarningsAsErrors>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalOptions>/utf-8 %%(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\include;%%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\include;$(ProjectDir)third_party\include\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -61,12 +61,12 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;SDL_MAIN_HANDLED;%%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;SDL_MAIN_HANDLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <TreatSpecificWarningsAsErrors>4458</TreatSpecificWarningsAsErrors>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalOptions>/utf-8 %%(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\include;%%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)third_party\include;$(ProjectDir)third_party\include\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -80,6 +80,13 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="third_party\src\glad.c" />
+    <ClCompile Include="third_party\include\imgui\imgui.cpp" />
+    <ClCompile Include="third_party\include\imgui\imgui_draw.cpp" />
+    <ClCompile Include="third_party\include\imgui\imgui_tables.cpp" />
+    <ClCompile Include="third_party\include\imgui\imgui_widgets.cpp" />
+    <ClCompile Include="third_party\include\imgui\imgui_demo.cpp" />
+    <ClCompile Include="third_party\include\imgui\backends\imgui_impl_sdl3.cpp" />
+    <ClCompile Include="third_party\include\imgui\backends\imgui_impl_opengl3.cpp" />
     <ClCompile Include="src\app\AppCommands.cpp" />
     <ClCompile Include="src\app\Application.cpp" />
     <ClCompile Include="src\app\ConsoleLayer.cpp" />

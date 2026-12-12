@@ -46,7 +46,7 @@ GSEngine/
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
-└── third_party/             SDL3 / glad / glm / stb / nlohmann（imgui 已剔除：零引用）
+└── third_party/             SDL3 / glad / glm / stb / nlohmann / **imgui 1.93**（编辑器用，已编进库）
 ```
 
 ---
@@ -93,6 +93,37 @@ int main() {
 
 引擎能力全部通过 `Layer` 扩展：`OnAttach / OnUpdate / OnRender / OnEvent`，拿到的 `EngineContext`
 里有 device、renderer、input、audio、资源管理器。
+
+---
+
+## 编辑器与 imgui
+
+**imgui 1.93 是引擎的正式依赖，不是可选件。** 游戏编辑器（场景编辑、数值调参、资源浏览）会以它为主界面，
+所以它被**编进 `GSEngine.lib`**，下游工程只要链接库就能直接用 `ImGui::*`，不必自己再编一遍。
+
+随库提供的内容（精简过的发行版，不是整包）：
+
+```
+third_party/include/imgui/
+├── imgui.h  imgui_internal.h  imconfig.h
+├── imgui.cpp  imgui_draw.cpp  imgui_tables.cpp  imgui_widgets.cpp  imgui_demo.cpp
+├── imstb_rectpack.h  imstb_textedit.h  imstb_truetype.h
+└── backends/imgui_impl_sdl3.{h,cpp}  imgui_impl_opengl3.{h,cpp}
+```
+
+删掉的是用不上的部分：`examples/`、`docs/`、`misc/`，以及 dx9–dx12 / vulkan / metal / glfw / win32 / sdlgpu3 等
+其它平台后端（本引擎只有 SDL3 + OpenGL 3.3 一条后端路径）。需要哪个再摘回来即可，`LICENSE.txt` 保留在原处。
+
+接入方式（一个 Layer 里就能跑）：
+
+```cpp
+ImGui_ImplSDL3_InitForOpenGL(window, glContext);
+ImGui_ImplOpenGL3_Init("#version 330 core");
+// 每帧：ImGui_ImplOpenGL3_NewFrame(); ImGui_ImplSDL3_NewFrame(); ImGui::NewFrame(); ... ImGui::Render();
+```
+
+> 注意：引擎主渲染走 320×240 虚拟分辨率 + 整数倍呈现；编辑器 UI 一般想按窗口实际像素画，
+> 两者需要在 Presenter 之后单独一遍（或换一个不缩放的 FBO）。这一点等真正做编辑器时再定方案。
 
 ---
 
