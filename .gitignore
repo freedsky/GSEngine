@@ -47,3 +47,12 @@ desktop.ini
 !third_party/lib/*.lib
 !third_party/lib/*.dll
 !third_party/include/**
+
+# ---- 第三方二进制：SDL3 必须入库，否则换台机器编译不了 ----
+# 注意：目录一旦被上面的 `bin/` / `*.lib` 规则忽略，子文件就算写了 ! 也进不来，
+# 所以要把目录本身先"解禁"，再逐个放行。
+!third_party/bin/
+!third_party/lib/
+!third_party/lib/x64/
+!third_party/bin/*.dll
+!third_party/lib/x64/*.lib
