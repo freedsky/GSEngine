@@ -35,11 +35,13 @@
 
 ```
 GSEngine/
-├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式；只有工程）
-├── GSEngine.vcxproj         静态库工程（Debug/Release · x64）
+├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，两个工程）
+├── GSEngine.vcxproj         ① 静态库工程（Debug/Release · x64）
+├── GSEngineShell.vcxproj    ② 宿主 exe（按 F5 能跑起来的那一个）
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
 │   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
+├── shell/                   宿主层：main.cpp + EngineShellLayer（清屏/文本/HUD 自检）
 ├── assets/                  引擎运行时需要的最小资源
 │   ├── shaders/sprite.vert|frag     Renderer2DFactory / ConsoleLayer 读它
 │   ├── textures/ui_atlas.png        UITheme 的九宫格图集
@@ -53,11 +55,22 @@ GSEngine/
 
 ## 构建
 
-用 VS 打开 `GSEngine.slnx`（或直接打开 `GSEngine.vcxproj`），选 `Debug|x64` 或 `Release|x64` 生成，
-产物是 `x64/<Config>/GSEngine.lib`。
+用 VS 打开 `GSEngine.slnx`，选 `Debug|x64` 或 `Release|x64`：
+
+| 工程 | 类型 | 产物 | 怎么用 |
+|---|---|---|---|
+| `GSEngine` | 静态库 | `x64/<Config>/GSEngine.lib` | 给下游游戏/编辑器链接，**不能直接运行** |
+| `GSEngineShell` | 控制台 exe | `x64/<Config>/GSEngineShell.exe` | 按 F5 直接跑；生成后自动把 `SDL3.dll` 拷到输出目录 |
+
+> **`.lib` 按 F5 会报「不是有效的 Win32 应用程序」** —— 静态库是零件箱，不是车。
+> 想验证引擎装好了没，把 `GSEngineShell` 设为启动项目再按 F5。
+
+`GSEngineShell` 里的 `EngineShellLayer` 刻意做得极简：开窗 → 深色清屏 → 用引擎自己的字体画三行字
+→ 叠上调试 HUD（F2 开关）。它串起窗口、渲染器、字体排版、资源缓存四条主干，坏一条屏幕上就少东西。
+它不是 demo 也不是游戏；真正的游戏层落地后，这个文件可以整份删掉。
 
 工程选项与母工程一致：`/std:c++20`、`/utf-8`、`/W3`、`/we4458`（局部变量遮蔽成员直接报错）、
-`SDL_MAIN_HANDLED`、静态库、Release 开全程序优化。
+`SDL_MAIN_HANDLED`、Release 开全程序优化。
 
 ---
 

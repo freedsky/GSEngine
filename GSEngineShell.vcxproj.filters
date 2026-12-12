@@ -1,0 +1,21 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="shell">
+      <UniqueIdentifier>{43B9311E-4449-5131-9616-B8AE45C1435D}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="shell\main.cpp">
+      <Filter>shell</Filter>
+    </ClCompile>
+    <ClCompile Include="shell\EngineShellLayer.cpp">
+      <Filter>shell</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="shell\EngineShellLayer.h">
+      <Filter>shell</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>
