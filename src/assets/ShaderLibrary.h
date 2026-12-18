@@ -21,6 +21,8 @@ namespace gs {
 class ShaderLibrary {
 public:
     [[nodiscard]] static std::optional<ShaderSource> LoadSpriteShader();
+    // 3D 网格着色器（shaders/<gl|vk>/mesh.{vert,frag} 及 vk 版 .spv）。
+    [[nodiscard]] static std::optional<ShaderSource> LoadMeshShader();
     [[nodiscard]] static std::optional<ShaderSource> LoadShader(std::string_view name);
 };
 

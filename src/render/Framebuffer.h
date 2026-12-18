@@ -11,9 +11,9 @@ class ITexture;
 
 // 离屏渲染目标的描述。
 //
-// 故意**没有** depth attachment 字段：M2 是纯 2D，用不到深度缓冲；
-// 加一个"永远被忽略"的字段，只会让人以为写了 true 就有效果。
-// 3D 真正需要时再一起加深度纹理、深度测试状态与对应的完整性检查。
+// depth 默认 false：2D 不需要深度缓冲，保持 M2–M6 的单颜色附件行为不变。
+// 3D 渲染需要 depth = true（带深度附件），并在渲染前调用 IFramebuffer::ClearDepth()。
+// 只影响离屏目标；Vulkan 的交换链默认 pass（直接渲染到窗口）仍然只有颜色附件。
 struct FramebufferDesc {
     int width = 320;
     int height = 240;
@@ -24,6 +24,10 @@ struct FramebufferDesc {
 
     // 颜色附件的内部格式是否走 sRGB。2D 管线默认关（与 TextureDesc 一致）。
     bool sRGB = false;
+
+    // 是否附带深度附件（GL：GL_DEPTH_COMPONENT24 renderbuffer；VK：D32_SFLOAT 图像）。
+    // 默认 false：不分配深度存储；true 时可 ClearDepth() 并开启深度测试做 3D 遮挡。
+    bool depth = false;
 };
 
 // 离屏渲染目标接口。上层只依赖它，不认识 GLuint。
@@ -52,6 +56,15 @@ public:
     // 颜色附件，用于呈现（Present）或作为纹理采样。
     // 返回的指针由 Framebuffer 拥有，生命周期与它相同。
     [[nodiscard]] virtual const ITexture* ColorAttachment() const = 0;
+
+    // 把深度附件清到 1.0（远平面值），不触碰颜色附件。
+    // 约定调用顺序：Bind() → device.Clear()（颜色）→ ClearDepth() → 3D 绘制 → 2D 绘制。
+    // 没有深度附件（depth=false）或不在帧内时是无操作。
+    // 不要把它合并进 device.Clear()：那会改变 2D 路径的既有清屏语义。
+    virtual void ClearDepth() const = 0;
+
+    // 是否带深度附件（depth=true 创建成功时为 true）。
+    [[nodiscard]] virtual bool HasDepth() const noexcept = 0;
 
     [[nodiscard]] virtual int Width() const noexcept = 0;
     [[nodiscard]] virtual int Height() const noexcept = 0;

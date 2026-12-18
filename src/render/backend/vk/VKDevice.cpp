@@ -31,6 +31,7 @@ bool VKDevice::Init(IWindow& window) {
     m_FrameHadRenderPass = false;
     m_ActivePass = VK_NULL_HANDLE;
     m_PassFormat = VK_FORMAT_UNDEFINED;
+    m_PassHasDepth = false;
     m_Initialized = true;
     return true;
 }
@@ -52,6 +53,7 @@ void VKDevice::Shutdown() {
     m_FrameHadRenderPass = false;
     m_ActivePass = VK_NULL_HANDLE;
     m_PassFormat = VK_FORMAT_UNDEFINED;
+    m_PassHasDepth = false;
     m_InFrame = false;
     m_SwapchainDirty = false;
     m_Initialized = false;
@@ -137,6 +139,7 @@ void VKDevice::BeginFrame() {
     m_PassIsDefault = false;
     m_ActivePass = VK_NULL_HANDLE;
     m_PassFormat = VK_FORMAT_UNDEFINED;
+    m_PassHasDepth = false;
     m_FrameHadRenderPass = false;
 }
 
@@ -168,6 +171,7 @@ void VKDevice::EndFrame() {
         m_PassIsDefault = false;
         m_ActivePass = VK_NULL_HANDLE;
         m_PassFormat = VK_FORMAT_UNDEFINED;
+        m_PassHasDepth = false;
     }
 
     m_InFrame = false;
@@ -239,9 +243,11 @@ void VKDevice::OnResize(Extent2D size) {
 
 bool VKDevice::BeginOffscreenPass(VkRenderPass pass, VkFormat format,
                                   VkFramebuffer framebuffer, VkExtent2D extent,
-                                  const VkClearValue& clearValue) {
+                                  const VkClearValue* clearValues, u32 clearValueCount,
+                                  bool hasDepth) {
     if (!m_InFrame || m_Context == nullptr || pass == VK_NULL_HANDLE ||
-        framebuffer == VK_NULL_HANDLE || extent.width == 0 || extent.height == 0) {
+        framebuffer == VK_NULL_HANDLE || extent.width == 0 || extent.height == 0 ||
+        clearValues == nullptr || clearValueCount == 0 || (hasDepth && clearValueCount < 2)) {
         return false;
     }
     const VkCommandBuffer cmd = m_Context->CommandBuffer();
@@ -259,6 +265,7 @@ bool VKDevice::BeginOffscreenPass(VkRenderPass pass, VkFormat format,
         m_PassIsDefault = false;
         m_ActivePass = VK_NULL_HANDLE;
         m_PassFormat = VK_FORMAT_UNDEFINED;
+        m_PassHasDepth = false;
     }
 
     VkRenderPassBeginInfo beginInfo{};
@@ -267,8 +274,8 @@ bool VKDevice::BeginOffscreenPass(VkRenderPass pass, VkFormat format,
     beginInfo.framebuffer = framebuffer;
     beginInfo.renderArea.offset = {0, 0};
     beginInfo.renderArea.extent = extent;
-    beginInfo.clearValueCount = 1;
-    beginInfo.pClearValues = &clearValue;
+    beginInfo.clearValueCount = clearValueCount;
+    beginInfo.pClearValues = clearValues;
     vkCmdBeginRenderPass(cmd, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
     m_PassOpen = true;
@@ -276,6 +283,7 @@ bool VKDevice::BeginOffscreenPass(VkRenderPass pass, VkFormat format,
     m_PassExtent = extent;
     m_ActivePass = pass;
     m_PassFormat = format;
+    m_PassHasDepth = hasDepth;
     m_FrameHadRenderPass = true;
 
     // 与 GLFramebuffer::Bind 的 glViewport(0,0,w,h) 等价：把设备视口改成 FBO 尺寸。
@@ -297,6 +305,7 @@ void VKDevice::EndOffscreenPass() {
     m_PassIsDefault = false;
     m_ActivePass = VK_NULL_HANDLE;
     m_PassFormat = VK_FORMAT_UNDEFINED;
+    m_PassHasDepth = false;
 }
 
 void VKDevice::EndActivePass() {
@@ -311,6 +320,31 @@ void VKDevice::EndActivePass() {
     m_PassIsDefault = false;
     m_ActivePass = VK_NULL_HANDLE;
     m_PassFormat = VK_FORMAT_UNDEFINED;
+    m_PassHasDepth = false;
+}
+
+void VKDevice::ClearDepthAttachment(float depth) {
+    if (!m_InFrame || !m_PassOpen || !m_PassHasDepth || m_Context == nullptr) {
+        return;
+    }
+    const VkCommandBuffer cmd = m_Context->CommandBuffer();
+    if (cmd == VK_NULL_HANDLE) {
+        return;
+    }
+
+    // Vulkan 没有全局的"清深度"命令：在 pass 内用 vkCmdClearAttachments 清当前 renderArea。
+    VkClearAttachment attachment{};
+    attachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    attachment.colorAttachment = 0;   // 深度清理时忽略
+    attachment.clearValue.depthStencil.depth = depth;
+    attachment.clearValue.depthStencil.stencil = 0;
+
+    VkClearRect rect{};
+    rect.rect.offset = {0, 0};
+    rect.rect.extent = m_PassExtent;
+    rect.baseArrayLayer = 0;
+    rect.layerCount = 1;
+    vkCmdClearAttachments(cmd, 1, &attachment, 1, &rect);
 }
 
 VkRenderPass VKDevice::EnsureDrawPass(VkFormat* formatOut) {
@@ -465,6 +499,7 @@ bool VKDevice::BeginDefaultPass(const VkClearValue& clearValue) {
     m_PassExtent = extent;
     m_ActivePass = m_DefaultPass;
     m_PassFormat = swapchain->Format();
+    m_PassHasDepth = false;   // 交换链默认 pass 只有颜色附件
     m_FrameHadRenderPass = true;
 
     // GL 的 glViewport 是立即状态；Vulkan 的 viewport/scissor 是动态状态，只能在 pass 内设置，

@@ -69,6 +69,20 @@ public:
 
     bool Resize(int width, int height) override;
 
+    // 只有 depth=true 时才有深度 renderbuffer；没有时清深度是无操作（不报错）。
+    void ClearDepth() const override {
+        if (m_DepthRbo == 0) {
+            return;
+        }
+        // glClear 的深度写入由 depthMask 控制，与深度测试开关无关：
+        // 先确保可写，再清到 1.0（远平面值）。不改变深度测试开关/比较函数。
+        glDepthMask(GL_TRUE);
+        glClearDepth(1.0);
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
+
+    [[nodiscard]] bool HasDepth() const noexcept override { return m_DepthRbo != 0; }
+
     [[nodiscard]] const ITexture* ColorAttachment() const override {
         return m_Color.get();
     }
@@ -79,11 +93,13 @@ public:
     }
 
 private:
-    // 按 desc 重建颜色附件并挂到 FBO 上；失败时返回 false 并清理。
+    // 按 desc 重建颜色（以及可选深度）附件并挂到 FBO 上；失败时返回 false 并清理。
     bool CreateAttachments(const FramebufferDesc& desc, int width, int height);
+    void DestroyAttachments();
     void Destroy();
 
     GLuint m_Fbo = 0;
+    GLuint m_DepthRbo = 0;   // GL_DEPTH_COMPONENT24 渲染缓冲；depth=false 时为 0
     std::shared_ptr<ColorAttachmentTexture> m_Color;
     FramebufferDesc m_Desc;
     int m_Width = 0;
@@ -162,17 +178,47 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
                            textureId, 0);
 
+    // 可选深度附件：depth 默认 false 时这里完全不建（保持 2D 的单颜色附件布局）。
+    GLuint depthRbo = 0;
+    if (desc.depth) {
+        glGenRenderbuffers(1, &depthRbo);
+        if (depthRbo == 0) {
+            GS_LOG_ERROR("Framebuffer: glGenRenderbuffers(深度) 失败");
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteTextures(1, &textureId);
+            return false;
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                  depthRbo);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+        const GLenum depthError = glGetError();
+        if (depthError != GL_NO_ERROR) {
+            GS_LOG_ERROR("Framebuffer: 深度附件创建失败 (GL error 0x{:X})", depthError);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteRenderbuffers(1, &depthRbo);
+            glDeleteTextures(1, &textureId);
+            return false;
+        }
+    }
+
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         GS_LOG_ERROR("Framebuffer 不完整 (status 0x{:X})", status);
+        if (depthRbo != 0) {
+            glDeleteRenderbuffers(1, &depthRbo);
+        }
         glDeleteTextures(1, &textureId);
         return false;
     }
 
-    // 没有深度/模板附件，2D 足够；glClear 只清颜色位。
+    // 颜色附件始终存在；深度附件按 desc.depth 决定。
     m_Color = std::make_shared<ColorAttachmentTexture>(textureId, width, height);
+    m_DepthRbo = depthRbo;
     m_Width = width;
     m_Height = height;
     return true;
@@ -190,9 +236,9 @@ bool GLFramebuffer::Resize(int width, int height) {
         return false;
     }
 
-    // 先释放旧附件再重建：旧纹理可能在别处还被引用（Present 刚用过），
-    // shared_ptr 会等到最后一个使用者放手才真正删除。
-    m_Color.reset();
+    // 先释放旧附件（颜色纹理 + 深度 renderbuffer）再重建：旧纹理可能在别处还被引用
+    // （Present 刚用过），shared_ptr 会等到最后一个使用者放手才真正删除。
+    DestroyAttachments();
 
     if (!CreateAttachments(m_Desc, width, height)) {
         Destroy();
@@ -203,8 +249,16 @@ bool GLFramebuffer::Resize(int width, int height) {
     return true;
 }
 
-void GLFramebuffer::Destroy() {
+void GLFramebuffer::DestroyAttachments() {
     m_Color.reset();
+    if (m_DepthRbo != 0) {
+        glDeleteRenderbuffers(1, &m_DepthRbo);
+        m_DepthRbo = 0;
+    }
+}
+
+void GLFramebuffer::Destroy() {
+    DestroyAttachments();
     if (m_Fbo != 0) {
         glDeleteFramebuffers(1, &m_Fbo);
         m_Fbo = 0;

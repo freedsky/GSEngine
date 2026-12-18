@@ -7,6 +7,7 @@
 #include "render/Framebuffer.h"
 #include "render/Presenter.h"
 #include "render/Renderer2D.h"
+#include "render/Renderer3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
 #include "render/backend/vk/VKBuffer.h"
@@ -15,6 +16,7 @@
 #include "render/backend/vk/VKFramebuffer.h"
 #include "render/backend/vk/VKPresenter.h"
 #include "render/backend/vk/VKRenderer2D.h"
+#include "render/backend/vk/VKRenderer3D.h"
 #include "render/backend/vk/VKShader.h"
 #include "render/backend/vk/VKTexture.h"
 
@@ -125,6 +127,14 @@ std::unique_ptr<IRenderer2D> VKBackend::CreateRenderer2D(const ShaderSource& spr
         return nullptr;
     }
     return vk::CreateRenderer2D(*m_Context, *m_Device, spriteShader);
+}
+
+std::unique_ptr<IRenderer3D> VKBackend::CreateRenderer3D(const ShaderSource& meshShader) {
+    if (m_Context == nullptr || !m_Context->IsValid() || m_Device == nullptr) {
+        GS_LOG_ERROR("Vulkan 后端: CreateRenderer3D 时后端尚未初始化");
+        return nullptr;
+    }
+    return vk::CreateRenderer3D(*m_Context, *m_Device, meshShader);
 }
 
 std::shared_ptr<IVertexBuffer> VKBackend::CreateVertexBuffer(BufferUsage usage) {

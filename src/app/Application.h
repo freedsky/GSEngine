@@ -36,6 +36,10 @@ struct AppConfig {
     int virtualWidth = 0;
     int virtualHeight = 0;
 
+    // 离屏目标是否附带深度附件（FramebufferDesc::depth）。默认 false：2D 不需要深度，
+    // 保持 M1–M6 的单颜色附件布局。3D 渲染需要设为 true 并开启虚拟分辨率。
+    bool depthBuffer = false;
+
     // 帧率上限。
     //   -1（默认）= 自动：有 vsync 时取显示器刷新率，取不到则不限制；
     //    0        = 不限制（完全交给 vsync）；

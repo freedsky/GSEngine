@@ -14,7 +14,7 @@
 |---|---|---|
 | `core/` | 类型、日志、断言、时间、事件、RNG、SlotMap、UTF-8 | `Log.h` `Event.h` `Utf8.h` |
 | `platform/` | 窗口、输入、文件、音频设备、高精度睡眠（SDL 只在这里） | `backend/SDLWindow.cpp` |
-| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 | `SpriteBatch.cpp` `backend/gl/GLRenderer2D.cpp` `backend/vk/VKBackend.cpp` |
+| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 / Camera3D / Renderer3D / Mesh | `SpriteBatch.cpp` `Mesh.cpp` `backend/gl/GLRenderer2D.cpp` `backend/gl/GLRenderer3D.cpp` `backend/vk/VKBackend.cpp` `backend/vk/VKRenderer3D.cpp` |
 | `assets/` | 资源根寻址、图片解码、BMFont、图集 | `AssetPaths.h` `TextureAtlas.h` |
 | `foundation/` | 资源管理、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
@@ -41,10 +41,12 @@ GSEngine/
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
 │   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
-├── shell/                   宿主层：main.cpp + EngineShellLayer（清屏/文本/HUD 自检）
+├── shell/                   宿主层：main.cpp + EngineShellLayer（2D 自检）+ Scene3DLayer（--scene=3d 的 3D 示例 + 2D HUD）
 ├── assets/                  引擎运行时需要的最小资源
 │   ├── shaders/gl/sprite.vert|frag   OpenGL 副本（GLSL 330）；Renderer2DFactory / ConsoleLayer 经 ShaderLibrary 读它
+│   ├── shaders/gl/mesh.vert|frag     3D 网格着色器 OpenGL 副本（GLSL 330）
 │   ├── shaders/vk/sprite.vert|frag   Vulkan 副本（GLSL 450，诊断用）；*.spv 为预编译 SPIR-V（提交进仓库）
+│   ├── shaders/vk/mesh.vert|frag     3D 网格着色器 Vulkan 副本（GLSL 450）+ mesh.vert.spv / mesh.frag.spv
 │   ├── textures/ui_atlas.png        UITheme 的九宫格图集
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
 │   └── data/input.json              动作绑定表（改键不用重编译）
@@ -149,6 +151,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 |---|---|
 | `assets/shaders/gl/sprite.vert` + `.frag`（OpenGL） | `Renderer2DFactory` 直接失败，画面全黑并打错误日志 |
 | `assets/shaders/vk/sprite.vert.spv` + `.frag.spv`（Vulkan） | 同上（Vulkan 后端只吃 SPIR-V；`tools/compile_shaders.bat` 重新生成） |
+| `assets/shaders/gl/mesh.vert` + `.frag`（OpenGL） | `CreateMeshRenderer()` 失败返回 nullptr，3D 画面不可用（2D 不受影响） |
+| `assets/shaders/vk/mesh.vert.spv` + `.frag.spv`（Vulkan） | 同上（`tools/compile_shaders.bat` 重新生成） |
 | `assets/textures/ui_atlas.png` | UI 面板/光标/九宫格画不出来 |
 | `assets/fonts/yahei16.fnt` + `.png` | 控制台与 UI 文本一个字都没有（`pixel8` 只有 ASCII，不能画中文） |
 | `assets/data/input.json` | 按键映射为空，所有 `InputAction` 都读不到 |
@@ -162,7 +166,7 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 ## 两条约定（继承自母工程，别推翻）
 
 1. **SDL 只出现在 `platform/backend/`，glad 只出现在 `render/backend/gl/`，Vulkan 只出现在 `render/backend/vk/`。** 其它层拿到的是接口
-   （`IWindow` / `IInput` / `IDevice` / `IShader` / `ITexture` / `IRenderer2D`），换后端不用动上层。
+   （`IWindow` / `IInput` / `IDevice` / `IShader` / `ITexture` / `IRenderer2D` / `IRenderer3D`），换后端不用动上层。
 2. **`render/` 层不读文件。** 着色器源码由调用方传入——这样渲染器能脱离磁盘单测。
    跨后端着色器由 `assets/ShaderLibrary` 按当前激活后端读取（GL → `shaders/gl/`，VK → `shaders/vk/*.spv`）。
 
@@ -174,6 +178,34 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 
 ---
 
+## 3D 渲染
+
+3D 与 2D 是两套**互相独立**的接口与实现，但共享同一套基础设施（着色器双轨库、纹理、缓冲、离屏 FBO、Presenter、后端切换）。
+上层只依赖 `src/render/` 的公共抽象，不感知当前是 OpenGL 还是 Vulkan：
+
+- 接口：`Camera3D`（透视相机，GL 约定，Vulkan 的坐标修正集中在 `VKRenderer3D` 一处）、`IRenderer3D`（`BeginScene / DrawMesh / EndScene / Stats / IsValid`）、
+  `Mesh`（顶点 `position + normal + uv` 32 字节，程序化 `MakeBoxMeshData` / `MakePlaneMeshData`）、`CreateRenderer3D(source)` 公共工厂，
+  以及 `src/foundation/Renderer3DFactory.h` 的 `CreateMeshRenderer()`（自动加载 `mesh` 着色器）。
+- MVP 能力：深度测试（`FramebufferDesc::depth = true` + `IFramebuffer::ClearDepth()`）、单方向光 Lambert（环境光 0.28 + 漫反射 0.72，顶点法线）、
+  贴图 × 颜色 tint；两个后端（`GLRenderer3D` / `VKRenderer3D`）行为一致。暂不含模型加载器、PBR、骨骼、阴影。
+- 3D 需要带深度的离屏目标：`AppConfig{ .virtualWidth = 1280, .virtualHeight = 720, .depthBuffer = true }`；
+  同一个 FBO 里先 3D 后 2D（HUD/文字）时，2D 管线不参与深度测试，状态互不污染。
+- 示例：`GSEngineShell.exe --scene=3d`（默认 `--scene=2d` 是 M6 的 2D 基线）；`Scene3DLayer` 旋转立方体 + 棋盘格地面 + 漂浮块 + 2D HUD，
+  可与 `--api=vulkan` / `--api=opengl` / `--api=auto` 任意组合。
+
+```cpp
+// 创建（任何激活后端下都可用；失败返回 nullptr，只影响 3D）
+auto renderer3d = gs::CreateMeshRenderer();
+auto box = gs::Mesh::Create(gs::MakeBoxMeshData({1.0f, 1.0f, 1.0f}));
+
+// 每帧（Application 已 Bind 离屏目标）
+ctx.device.Clear();
+ctx.framebuffer->ClearDepth();
+renderer3d->BeginScene(camera3d);
+renderer3d->DrawMesh(*box, model, /*texture=*/nullptr, /*tint=*/{1.0f, 0.9f, 0.75f, 1.0f});
+renderer3d->EndScene();   // 之后照常 BeginScene(Camera2D) 画 2D HUD
+```
+
 ## 稳定性与验证
 
 - Debug 构建下 Vulkan 后端会自动启用 `VK_LAYER_KHRONOS_validation`（找不到校验层时照常运行），
@@ -181,6 +213,10 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 - GL 与 VK 两路的画面已逐像素对比一致，`Renderer2DStats`（drawCalls / quadCount / textureBinds）同场景数字一致。
 - 稳定性回归覆盖：长时间运行、反复窗口 resize（含小于虚拟分辨率的小窗口与最小化恢复）、
   控制台 F1 开关、纹理热重载（同尺寸原地更新与尺寸变化重建）、超单批自动冲批；全程零校验错误、退出路径干净。
+- 3D 验收（M7）：确定性 3D 探针（固定相机/几何/变换 + 3D 上叠加 2D 面板与文字）GL 与 VK 1280×720 逐像素对比
+  921600 像素中仅 56 个像素相差 1 LSB（最大差值 1），`Renderer3DStats` 两后端相同（`drawCalls=5 triangles=50`）；
+  乱序提交（地面最后画）验证深度测试近盖远正确；`--scene=3d` 下 resize / 最小化恢复 / F1 / 网格重建 / 纹理热重载
+  与 5 分钟 Debug + 校验层长跑均 0 校验消息 / 0 ERROR / 0 WARN，退出干净。
 - 方案、里程碑与每轮实施记录见 `log/添加Vulkan图形库支持.md`。
 
 ---

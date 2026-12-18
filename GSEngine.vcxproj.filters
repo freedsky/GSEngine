@@ -177,7 +177,13 @@
     <ClCompile Include="src\render\Camera2D.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="src\render\Camera3D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="src\render\SpriteBatch.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\Mesh.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\BackendRegistry.cpp">
@@ -199,6 +205,9 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLRenderer2D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\gl\GLRenderer3D.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLShader.cpp">
@@ -226,6 +235,9 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKRenderer2D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKRenderer3D.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKShader.cpp">
@@ -356,6 +368,9 @@
     <ClInclude Include="src\foundation\Renderer2DFactory.h">
       <Filter>foundation</Filter>
     </ClInclude>
+    <ClInclude Include="src\foundation\Renderer3DFactory.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
     <ClInclude Include="src\foundation\ResourceManager.h">
       <Filter>foundation</Filter>
     </ClInclude>
@@ -470,6 +485,9 @@
     <ClInclude Include="src\render\Camera2D.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\Camera3D.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\Device.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -480,6 +498,12 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\Renderer2D.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Renderer3D.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\Mesh.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\Shader.h">
@@ -530,6 +554,9 @@
     <ClInclude Include="src\render\backend\vk\VKRenderer2D.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKRenderer3D.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKShader.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -563,6 +590,24 @@
       <Filter>资源文件</Filter>
     </None>
     <None Include="assets\shaders\vk\sprite.frag.spv">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\gl\mesh.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\gl\mesh.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh.vert.spv">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh.frag.spv">
       <Filter>资源文件</Filter>
     </None>
     <None Include="assets\textures\ui_atlas.png">

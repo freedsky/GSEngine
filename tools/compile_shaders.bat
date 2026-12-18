@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal EnableExtensions
 
 rem ============================================================================
-rem 重新编译 Vulkan 着色器：assets\shaders\vk\sprite.{vert,frag} -> *.spv
+rem 重新编译 Vulkan 着色器：assets\shaders\vk\{sprite,mesh}.{vert,frag} -> *.spv
 rem
 rem 需要本机已安装 Vulkan SDK（提供 Bin\glslc.exe）。
 rem 构建 GSEngine 本身**不需要**这个脚本，也不需要 SDK：
@@ -37,6 +37,10 @@ if errorlevel 1 exit /b 1
 "%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\sprite.frag" -o "%ROOT%\assets\shaders\vk\sprite.frag.spv"
 if errorlevel 1 exit /b 1
 
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\mesh.vert" -o "%ROOT%\assets\shaders\vk\mesh.vert.spv"
+if errorlevel 1 exit /b 1
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\mesh.frag" -o "%ROOT%\assets\shaders\vk\mesh.frag.spv"
+if errorlevel 1 exit /b 1
 echo.
-echo 完成：已更新 assets\shaders\vk\sprite.vert.spv 与 sprite.frag.spv
+echo 完成：已更新 assets\shaders\vk\sprite 与 mesh 的 .spv
 endlocal

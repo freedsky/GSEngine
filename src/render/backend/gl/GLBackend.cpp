@@ -7,6 +7,7 @@
 #include "render/Framebuffer.h"
 #include "render/Presenter.h"
 #include "render/Renderer2D.h"
+#include "render/Renderer3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
 #include "render/backend/gl/GLInternal.h"
@@ -69,6 +70,10 @@ std::unique_ptr<IPresenter> GLBackend::CreatePresenter() {
 
 std::unique_ptr<IRenderer2D> GLBackend::CreateRenderer2D(const ShaderSource& spriteShader) {
     return gl::CreateRenderer2D(spriteShader);
+}
+
+std::unique_ptr<IRenderer3D> GLBackend::CreateRenderer3D(const ShaderSource& meshShader) {
+    return gl::CreateRenderer3D(meshShader);
 }
 
 std::shared_ptr<IVertexBuffer> GLBackend::CreateVertexBuffer(BufferUsage usage) {

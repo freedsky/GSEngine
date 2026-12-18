@@ -1,8 +1,12 @@
 #pragma once
 
-// Vulkan 离屏渲染目标（虚拟分辨率）：
-//   VkImage(R8G8B8A8_UNORM/SRGB) + VkImageView + VkRenderPass + VkFramebuffer + VMA 分配。
+// Vulkan 离屏渲染目标（虚拟分辨率 / 3D）：
+//   VkImage(R8G8B8A8_UNORM/SRGB) + 可选深度 VkImage(D32_SFLOAT / D24_UNORM_S8_UINT)
+//   + VkImageView + VkRenderPass + VkFramebuffer + VMA 分配。
 // Bind/Unbind 翻译成当前命令缓冲上的 vkCmdBeginRenderPass / vkCmdEndRenderPass。
+//
+// depth=true 时 render pass 有两个附件（颜色 + 深度，均 loadOp=CLEAR），Bind 传两个 clearValue；
+// depth=false 时与 M4–M6 完全一致（单颜色附件）。深度附件从不需要 CPU 上传或 blit。
 //
 // 只属于 render/backend/vk/。上层只通过 IFramebuffer 使用；
 // VKPresenter 通过内部包装类型 VKColorAttachment 取回本对象以拿到 VkImage（同在 vk 命名空间）。
@@ -20,14 +24,13 @@ class VKContext;
 class VKDevice;
 class VKFramebuffer;
 
-// ColorAttachment() 返回的只读纹理视图。M4 只服务 VKPresenter 的 blit：
+// ColorAttachment() 返回的只读纹理视图。M4 只服务 VKPresenter 的 blit / 2D 呈现视图：
 // 所有权在 VKFramebuffer，Width/Height/IsValid 委托给它（Resize 后自动跟随新尺寸）。
 class VKColorAttachment final : public ITexture {
 public:
     explicit VKColorAttachment(VKFramebuffer& owner) noexcept : m_Owner(&owner) {}
 
-    // M4 还没有纹理采样（描述符集留到 M5 的 VKTexture/VKRenderer2D 接入）；
-    // Presenter 直接 blit 图像，不经过采样器，所以这里不做事。
+    // 不经过采样器（没有描述符集）：Presenter 直接 blit 图像。
     void Bind(u32 slot) const override;
     [[nodiscard]] int Width() const noexcept override;
     [[nodiscard]] int Height() const noexcept override;
@@ -59,10 +62,15 @@ public:
     void Bind() const override;
     void Unbind() const override;
 
-    // 重建颜色附件与 framebuffer（render pass 随新的一组一并重建，旧的一组走延迟删除）。
+    // 重建颜色/深度附件与 framebuffer（render pass 随新的一组一并重建，旧的一组走延迟删除）。
     bool Resize(int width, int height) override;
 
     [[nodiscard]] const ITexture* ColorAttachment() const override;
+    // 仅在本 FBO 的离屏 pass 当前处于打开状态时清深度（1.0）；没有深度附件时无操作。
+    void ClearDepth() const override;
+    [[nodiscard]] bool HasDepth() const noexcept override {
+        return m_DepthImage != VK_NULL_HANDLE;
+    }
     [[nodiscard]] int Width() const noexcept override { return m_Width; }
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
     [[nodiscard]] bool IsValid() const noexcept override;
@@ -76,21 +84,30 @@ public:
     }
 
 private:
-    // 创建 render pass（若尚未创建）+ 离屏图像 + 视图 + framebuffer。
+    // 创建 render pass（若尚未创建）+ 颜色/深度图像 + 视图 + framebuffer。
     // 中途失败时由调用方负责 DeferDestroyResources 收尾。
     [[nodiscard]] bool CreateResources(int width, int height);
     // 把当前这一组 GPU 资源整体交给延迟删除队列并清空成员（可重复调用）。
     void DeferDestroyResources();
+    // 选择并校验深度格式（D32_SFLOAT 优先，回退 D24_UNORM_S8_UINT）；失败返回 VK_NULL_HANDLE。
+    [[nodiscard]] VkFormat PickDepthFormat() const;
 
     VKContext* m_Context = nullptr;
     VKDevice* m_Device = nullptr;
 
     VkFormat m_Format = VK_FORMAT_R8G8B8A8_UNORM;
+    VkFormat m_DepthFormat = VK_FORMAT_UNDEFINED;
+    bool m_UseDepth = false;
+
     VkRenderPass m_RenderPass = VK_NULL_HANDLE;
     VkFramebuffer m_Framebuffer = VK_NULL_HANDLE;
     VkImage m_Image = VK_NULL_HANDLE;
     VkImageView m_ImageView = VK_NULL_HANDLE;
     VmaAllocation m_Allocation = VK_NULL_HANDLE;
+
+    VkImage m_DepthImage = VK_NULL_HANDLE;
+    VkImageView m_DepthImageView = VK_NULL_HANDLE;
+    VmaAllocation m_DepthAllocation = VK_NULL_HANDLE;
 
     std::shared_ptr<VKColorAttachment> m_Attachment;
     int m_Width = 0;

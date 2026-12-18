@@ -55,12 +55,15 @@ public:
     }
     [[nodiscard]] u32 CurrentImageIndex() const noexcept { return m_ImageIndex; }
 
-    // 在当前帧命令缓冲上开启离屏 render pass（loadOp=CLEAR，clearValue 由 FBO 按设备清屏色给出），
+    // 在当前帧命令缓冲上开启离屏 render pass（loadOp=CLEAR，clearValues 由 FBO 给出：
+    // 第 1 项是颜色清屏值，带深度的 FBO 第 2 项是 depthStencil.depth），
     // 并把设备视口设为 FBO 尺寸（对应 GLFramebuffer::Bind 里的 glViewport(0,0,w,h)）。
     // format 是该 pass 颜色附件的格式：M5 起 VKRenderer2D 需要按"当前 pass + 格式"缓存管线。
+    // hasDepth 表示该 pass 带深度附件（3D 管线需要；默认 pass 始终为 false）。
     [[nodiscard]] bool BeginOffscreenPass(VkRenderPass pass, VkFormat format,
                                           VkFramebuffer framebuffer, VkExtent2D extent,
-                                          const VkClearValue& clearValue);
+                                          const VkClearValue* clearValues, u32 clearValueCount,
+                                          bool hasDepth);
     // 确保当前有一个可以录制绘制的 render pass：已开着（离屏或默认）直接返回；
     // 都没开时惰性开启交换链默认 pass（loadOp=CLEAR，清屏色 = 设备当前 m_ClearColor）。
     // 返回当前 pass 句柄与（可选）其颜色格式；失败返回 VK_NULL_HANDLE。
@@ -69,6 +72,13 @@ public:
         return m_PassOpen ? m_ActivePass : VK_NULL_HANDLE;
     }
     [[nodiscard]] VkFormat CurrentPassFormat() const noexcept { return m_PassFormat; }
+    // 当前开着的 pass 是否带深度附件（3D 渲染器据此拒绝在无深度目标上开启深度测试）。
+    [[nodiscard]] bool CurrentPassHasDepth() const noexcept {
+        return m_PassOpen && m_PassHasDepth;
+    }
+    // 在当前 pass 内把深度附件清到 depth（通常 1.0）：vkCmdClearAttachments，
+    // 范围是当前 pass 的 renderArea。要求当前 pass 带深度附件，否则无操作。
+    void ClearDepthAttachment(float depth = 1.0f);
     // 结束 Unbind 打开的离屏 pass；若当前开着的是默认 pass 则不归 Unbind 管（保持不动）。
     void EndOffscreenPass();
     // 结束任何还开着的 pass（Presenter 的防御性兜底：Vulkan 的 pass 不能并存/嵌套）。
@@ -101,9 +111,10 @@ private:
     bool m_PassIsDefault = false;    // 该 pass 是否是交换链默认 pass
     bool m_FrameHadRenderPass = false;
     VkExtent2D m_PassExtent{};
-    // 当前开着的 pass 句柄与颜色格式（供 VKRenderer2D 按兼容的 pass 创建/复用管线）。
+    // 当前开着的 pass 句柄、颜色格式与是否有深度附件（供渲染器按兼容的 pass 创建/复用管线）。
     VkRenderPass m_ActivePass = VK_NULL_HANDLE;
     VkFormat m_PassFormat = VK_FORMAT_UNDEFINED;
+    bool m_PassHasDepth = false;
 
     // 默认 render pass / framebuffer 随交换链格式与图像数量缓存，交换链重建后按需重建。
     VkRenderPass m_DefaultPass = VK_NULL_HANDLE;

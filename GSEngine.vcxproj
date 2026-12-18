@@ -86,6 +86,12 @@
     <None Include="assets\shaders\vk\sprite.frag" />
     <None Include="assets\shaders\vk\sprite.vert.spv" />
     <None Include="assets\shaders\vk\sprite.frag.spv" />
+    <None Include="assets\shaders\gl\mesh.vert" />
+    <None Include="assets\shaders\gl\mesh.frag" />
+    <None Include="assets\shaders\vk\mesh.vert" />
+    <None Include="assets\shaders\vk\mesh.frag" />
+    <None Include="assets\shaders\vk\mesh.vert.spv" />
+    <None Include="assets\shaders\vk\mesh.frag.spv" />
     <None Include="assets\textures\ui_atlas.png" />
     <None Include="assets\fonts\yahei16.fnt" />
     <None Include="assets\fonts\yahei16.png" />
@@ -149,7 +155,9 @@
     <ClCompile Include="src\platform\backend\Win32Console.cpp" />
     <ClCompile Include="src\platform\backend\Win32Timing.cpp" />
     <ClCompile Include="src\render\Camera2D.cpp" />
+    <ClCompile Include="src\render\Camera3D.cpp" />
     <ClCompile Include="src\render\SpriteBatch.cpp" />
+    <ClCompile Include="src\render\Mesh.cpp" />
     <ClCompile Include="src\render\backend\BackendRegistry.cpp" />
     <ClCompile Include="src\render\backend\gl\GLBackend.cpp" />
     <ClCompile Include="src\render\backend\gl\GLBuffer.cpp" />
@@ -157,6 +165,7 @@
     <ClCompile Include="src\render\backend\gl\GLFramebuffer.cpp" />
     <ClCompile Include="src\render\backend\gl\GLPresenter.cpp" />
     <ClCompile Include="src\render\backend\gl\GLRenderer2D.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLRenderer3D.cpp" />
     <ClCompile Include="src\render\backend\gl\GLShader.cpp" />
     <ClCompile Include="src\render\backend\gl\GLTexture.cpp" />
     <ClCompile Include="src\render\backend\vk\VKBackend.cpp" />
@@ -166,6 +175,7 @@
     <ClCompile Include="src\render\backend\vk\VKFramebuffer.cpp" />
     <ClCompile Include="src\render\backend\vk\VKPresenter.cpp" />
     <ClCompile Include="src\render\backend\vk\VKRenderer2D.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKRenderer3D.cpp" />
     <ClCompile Include="src\render\backend\vk\VKShader.cpp" />
     <ClCompile Include="src\render\backend\vk\VKSwapchain.cpp" />
     <ClCompile Include="src\render\backend\vk\VKTexture.cpp" />
@@ -201,6 +211,7 @@
     <ClInclude Include="src\foundation\InputAction.h" />
     <ClInclude Include="src\foundation\ProfilerCommands.h" />
     <ClInclude Include="src\foundation\Renderer2DFactory.h" />
+    <ClInclude Include="src\foundation\Renderer3DFactory.h" />
     <ClInclude Include="src\foundation\ResourceManager.h" />
     <ClInclude Include="src\foundation\TextRenderer.h" />
     <ClInclude Include="src\framework\Animator.h" />
@@ -239,10 +250,13 @@
     <ClInclude Include="src\platform\backend\SDLWindow.h" />
     <ClInclude Include="src\render\Buffer.h" />
     <ClInclude Include="src\render\Camera2D.h" />
+    <ClInclude Include="src\render\Camera3D.h" />
     <ClInclude Include="src\render\Device.h" />
     <ClInclude Include="src\render\Framebuffer.h" />
     <ClInclude Include="src\render\Presenter.h" />
     <ClInclude Include="src\render\Renderer2D.h" />
+    <ClInclude Include="src\render\Renderer3D.h" />
+    <ClInclude Include="src\render\Mesh.h" />
     <ClInclude Include="src\render\Shader.h" />
     <ClInclude Include="src\render\Sprite.h" />
     <ClInclude Include="src\render\SpriteBatch.h" />
@@ -259,6 +273,7 @@
     <ClInclude Include="src\render\backend\vk\VKFramebuffer.h" />
     <ClInclude Include="src\render\backend\vk\VKPresenter.h" />
     <ClInclude Include="src\render\backend\vk\VKRenderer2D.h" />
+    <ClInclude Include="src\render\backend\vk\VKRenderer3D.h" />
     <ClInclude Include="src\render\backend\vk\VKShader.h" />
     <ClInclude Include="src\render\backend\vk\VKSwapchain.h" />
     <ClInclude Include="src\render\backend\vk\VKTexture.h" />

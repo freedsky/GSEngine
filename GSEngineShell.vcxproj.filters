@@ -12,9 +12,15 @@
     <ClCompile Include="shell\EngineShellLayer.cpp">
       <Filter>shell</Filter>
     </ClCompile>
+    <ClCompile Include="shell\Scene3DLayer.cpp">
+      <Filter>shell</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="shell\EngineShellLayer.h">
+      <Filter>shell</Filter>
+    </ClInclude>
+    <ClInclude Include="shell\Scene3DLayer.h">
       <Filter>shell</Filter>
     </ClInclude>
   </ItemGroup>

@@ -1501,3 +1501,150 @@ GSEngine 现在是一套**只有 2D 渲染**的引擎骨架：
 3. 就 27.10 的 5 个问题拍板（或按推荐默认推进），把决定写进本日志新一节。
 4. 按 M7.1 → M7.2 → M7.3 → M7.4 推进，每个里程碑都做：GL/VK 对比探针 + 2D 回归 + 校验层检查 + 日志/记忆更新。
 5. 收尾时删除 `.tmpbuild/` 等临时文件，保持 `git status` 只有正式改动。
+
+---
+
+## 28. M7 实施记录：3D 渲染（2026-12-18 晚～夜）
+
+目标（§27.4）：在 M1–M6 双后端 2D 基线上加入 3D 渲染，与 2D **相互独立、互不冲突、同帧可共存**；上层只依赖 `src/render/*.h` 公共抽象；OpenGL 与 Vulkan 两个后端都实现 3D；不引新三方库，MVP = 程序化几何 + 深度测试 + 单方向光 Lambert + 贴图 × tint。
+
+开工前已提交 M1–M6 基线 `a6c0e7e`。本轮按 §27.9 一口气推进 M7.1 → M7.4，以下按交付面合并记录。
+
+### 28.1 新增 / 修改文件
+
+**公共接口层 `src/render/`（后端无关，无任何 GL/VK 类型）**
+
+| 文件 | 内容 |
+| --- | --- |
+| `Camera3D.h/.cpp`（新） | 透视相机：`SetPosition / SetTarget / SetUp / SetPerspective(fovY, near, far) / SetAspect / SetViewport`、`GetView / GetProjection / GetViewProjection`；统一 GL 约定（右手系 y 向上、NDC z∈[-1,1]）；默认 (0,2.5,6) → 原点、fovY 60°、near 0.1、far 100、aspect 16:9；非法参数按 `!(x > 0)` 钳制（同时接住 NaN）并只 WARN 一次，退化 up/零方向告警一次后兜底 |
+| `Renderer3D.h`（新） | `Renderer3DStats{ drawCalls, triangleCount }`；`IRenderer3D`：`BeginScene(const Camera3D&)`、`DrawMesh(const Mesh&, const glm::mat4& model, const ITexture* texture, const glm::vec4& tint = {1,1,1,1})`、`EndScene()`、`Stats()`、`IsValid()`；公共 `CreateRenderer3D(const ShaderSource&)` |
+| `Mesh.h/.cpp`（新） | `MeshVertex{ vec3 position; vec3 normal; vec2 uv; }`（32 字节 static_assert）；`MeshData`；`Mesh::Create` 复用现有 `IVertexBuffer / IIndexBuffer / IVertexArray`（Static；location 0/1/2 = Float3/Float3/Float2），校验索引不越界、上传后核对 `Size()==vertexBytes && Count()==indices.size()`；程序化 `MakeBoxMeshData(size)`（24 顶点/36 索引，每面独立法线/UV，逆时针）与 `MakePlaneMeshData(w, d, subdiv)`（XZ 平面 y=0，法线 +Y，u 沿 +X、v 沿 +Z）；析构顺序 vertexArray → index → vertex |
+| `GraphicsBackend.h` | `IGraphicsBackend` 新增纯虚 `CreateRenderer3D(const ShaderSource&)`（两后端必须实现） |
+| `Framebuffer.h` | `FramebufferDesc` 新增 `bool depth = false;`（默认 false，2D 旧行为零变化）；`IFramebuffer` 新增 `ClearDepth() const` 与 `HasDepth() const` |
+| `backend/BackendRegistry.cpp` | 公共 `CreateRenderer3D` 转发 `ActiveBackend()->CreateRenderer3D` |
+| `src/foundation/Renderer3DFactory.h`（新） | header-only `CreateMeshRenderer()`：`ShaderLibrary::LoadMeshShader()` → `CreateRenderer3D`，失败 ERROR 返回 nullptr |
+
+**着色器资产（双轨）与脚本**
+
+- `assets/shaders/gl/mesh.vert|frag`（GLSL 330）：顶点 `a_Position@0 / a_Normal@1 / a_UV@2`；uniform `u_ViewProjection`、`u_Model`、`u_Texture`、`u_Tint`；片元 `base = texture(u_Texture, v_UV) * u_Tint`，法线 `normalize(v_Normal)`，光源方向 `normalize(vec3(0.45, 0.8, 0.35))`，`ndl = max(dot(n, L), 0)`，`light = 0.28 + 0.72 * ndl`，`FragColor = vec4(base.rgb * light, base.a)`。
+- `assets/shaders/vk/mesh.vert|frag`（GLSL 450）+ 预编译 `mesh.vert.spv`（1472 字节）/ `mesh.frag.spv`（1268 字节）：逻辑与 GL 版逐行对应；push_constant `MeshPush{ mat4 u_ViewProjection; mat4 u_Model; vec4 u_Tint; }`（144 字节）+ `set=0,binding=0` 采样器。
+- `tools/compile_shaders.bat`：保留 CRLF，新增 mesh.vert / mesh.frag 两条 `glslc --target-env=vulkan1.1 -O`，完成文案改为"已更新 assets\shaders\vk\sprite 与 mesh 的 .spv"。
+- `src/assets/ShaderLibrary.h/.cpp`：新增 `LoadMeshShader()` 便捷函数（复用通用 `LoadShader("mesh")`）。
+
+**OpenGL 后端 `src/render/backend/gl/`**
+
+- `GLFramebuffer.cpp`：`GLFramebuffer` 新增 `m_DepthRbo`；`CreateAttachments` 在 `desc.depth` 时 `glGenRenderbuffers + glRenderbufferStorage(GL_DEPTH_COMPONENT24) + glFramebufferRenderbuffer(GL_DEPTH_ATTACHMENT)`（失败清理并 ERROR）；新增 `DestroyAttachments` 统一释放（`Destroy/Resize` 复用）；`ClearDepth()`（`glDepthMask(GL_TRUE); glClearDepth(1.0); glClear(GL_DEPTH_BUFFER_BIT)`）；`HasDepth()`。
+- `GLRenderer3D.cpp`（新）：匿名命名空间实现 `IRenderer3D`；构造 `gl::CreateShader(meshShader)` + 1×1 白纹理（Nearest/ClampToEdge，`u_Texture = 0`）。`BeginScene`：`glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glDepthMask(GL_TRUE); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);`。`DrawMesh`：未场景/无效网格/无效纹理 WARN 一次并跳过；`Bind` shader → 设 `u_ViewProjection / u_Model / u_Tint / u_Texture` → 绑纹理 → 绑 VAO → `glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr)` → `Unbind`；累计 `drawCalls`、`triangleCount += indexCount/3`。`EndScene`：`Unbind` + 恢复 2D 状态（`glDisable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glEnable(GL_BLEND); glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA); glDisable(GL_CULL_FACE)`）。
+- `GLInternal.h / GLBackend.h/.cpp`：声明并转发 `gl::CreateRenderer3D`。
+
+**Vulkan 后端 `src/render/backend/vk/`**
+
+- `VKFramebuffer.h/.cpp`：支持 `desc.depth`——`PickDepthFormat()` 依次查 `D32_SFLOAT`、`D24_UNORM_S8_UINT` 的 `DEPTH_STENCIL_ATTACHMENT` 特性；深度 image + view + VMA allocation；render pass 变两附件（颜色 + 深度 loadOp=CLEAR / storeOp=DONT_CARE / finalLayout=DEPTH_STENCIL_ATTACHMENT_OPTIMAL，子通道依赖加 `EARLY/LATE_FRAGMENT_TESTS` 阶段与 `DEPTH_STENCIL_ATTACHMENT_WRITE` 访问）；framebuffer 挂两 view；`Bind` 传 `clearValues[2]`（颜色 + depth=1.0）、`count = hasDepth ? 2 : 1`；`ClearDepth()` 仅在 `CurrentPass()==m_RenderPass` 时 `vkCmdClearAttachments(VK_IMAGE_ASPECT_DEPTH_BIT)`；`HasDepth()`；`DeferDestroyResources` 一并延迟销毁深度资源；`Resize` 同路重建。
+- `VKDevice.h/.cpp`：新增 `m_PassHasDepth` 与 `CurrentPassHasDepth()`；`BeginOffscreenPass` 改为接受 `const VkClearValue* clearValues, u32 clearValueCount, bool hasDepth`（要求非空、hasDepth 时 ≥2）；所有结束 pass 处同步 `m_PassHasDepth=false`；`BeginDefaultPass` 无深度；新增 `ClearDepthAttachment(float depth = 1.0f)`。
+- `VKShader.h/.cpp`：新增 `VKShaderKind{ Sprite, Mesh }`（构造参数，默认 Sprite，公共 `CreateShader` 不变）与 `kMeshPushConstantBytes = 144`；Mesh 布局 push range = `VERTEX|FRAGMENT`、size 144，构造时检查 `maxPushConstantsSize`；`SetMat4` 支持 `u_ViewProjection`（0）与 `u_Model`（64）、`SetVec4` 支持 `u_Tint`（128，仅 Mesh），`PushConstants` 一次写入 144 字节（static_assert 偏移 0/64/128）；Sprite 路径保持 64 字节原样。
+- `VKRenderer3D.h/.cpp`（新）：匿名命名空间实现；构造检查 `maxPushConstantsSize >= 144`，建 Mesh 布局 `VKShader` + 白纹理（1×1 Nearest/ClampToEdge）；`m_Pipelines` 按 `(VkRenderPass, VkFormat)` 缓存（上限 8，跟踪 `SwapchainGeneration`，析构最先 `DestroyCachedPipelines()` 入延迟队列）；**坐标修正集中一处**：`m_ClipCorrection`（`[1][1] = -1; [2][2] = 0.5; [3][2] = 0.5`，即 y' = -y、z' = 0.5z + 0.5w）在 DrawMesh 时左乘到 `u_ViewProjection` 上，公共 `Camera3D` 与顶点数据保持纯 GL 约定，不用 `GLM_FORCE_DEPTH_ZERO_TO_ONE`；`DrawMesh`：未场景 WARN 一次、`!InFrame()` 静默跳帧、无效网格/纹理/无 pass/无深度 pass WARN 一次并跳过（带深度 FBO 之外不画，避免管线与无深度 pass 不兼容触发校验错误）；`vkCmdBindPipeline` → push 144 字节 → 绑 VBO/IBO → 每物体绑一次纹理描述符集 → `vkCmdDrawIndexed` → 累计 stats；管线状态：`depthTestEnable/depthWriteEnable=TRUE`、`compareOp=LESS`、`blendEnable=FALSE`、`cullMode=NONE`、动态 viewport/scissor；顶点输入按 `VKVertexArray::Attributes()` 生成。
+- `VKBackend.h/.cpp`：接入 `CreateRenderer3D`（上下文未初始化 ERROR 返回 nullptr）。
+
+**应用层与宿主**
+
+- `src/app/EngineContext.h`：前向声明 `IFramebuffer`，新增只读字段 `IFramebuffer* framebuffer = nullptr;`（Application 每帧 Bind 后即有效，层用它判断 `HasDepth()` 与 `ClearDepth()`）。
+- `src/app/Application.h/.cpp`：`AppConfig` 新增 `bool depthBuffer = false;`（注释写明 3D 需要设为 true 并开启虚拟分辨率）；构造 `FramebufferDesc` 时 `desc.depth = m_Config.depthBuffer`；FBO 建好后写入 `EngineContext::framebuffer`。
+- `shell/Scene3DLayer.h/.cpp`（新）：独立 3D 示例层（不动 `EngineShellLayer`）：`CreateMeshRenderer()` + `CreateSpriteRenderer()`，程序化单位立方体/14×14 地面，64×64 棋盘格贴图（Linear + mipmap + Repeat，8×8 像素一格，浅色 (212,204,188)/深色 (104,116,136)），固定斜俯视相机 (5.2,4.2,7.5) → (0,0.9,-0.3)，fovY 45；每帧：`device.Clear()` + `framebuffer->ClearDepth()` → 3D 阶段（地面棋盘格、后方小立方体、左高柱、中央旋转立方体、环绕青色立方体、右上悬浮金色立方体）→ 2D 阶段（半透明 HUD 底板 `DrawQuad` + `TextRenderer` 标题/统计/操作提示）；3D 不可用（渲染器/网格失败或目标无深度）时**只跳过 3D 阶段**：清屏后 2D HUD 照常显示（统计显示 0/0）；`m_Scene3DReady` 与 `m_Renderer2D` 判据分离。
+- `shell/main.cpp`：新增 `--scene=2d|3d`（默认 2d，未知值 ERROR 回退 2d）；3d 时窗口标题 "GSEngine 3D"、虚拟分辨率 1280×720、`depthBuffer = true`、push `Scene3DLayer`；2d 时保持 M6 的 320×240 + `EngineShellLayer` 不变。
+- `GSEngine.vcxproj/.filters`、`GSEngineShell.vcxproj/.filters`：加入全部新 cpp/h 与 6 个 mesh 着色器 `None`（`资源文件`），filters 与工程条目一致、无重复；`README.md` 增加"3D 渲染"一节、目录树/资源表/稳定性小节同步。
+
+### 28.2 关键设计决定（含 §27.10 开放问题拍板）
+
+| 问题 | 决定 | 理由 |
+| --- | --- | --- |
+| 3D 范围 | **MVP 基础管线**：透视相机 + 程序化网格 + 深度测试 + 单方向光 Lambert + 贴图/tint | 不引三方库、保持轻量；模型加载/PBR/骨骼/阴影/法线切线后置 |
+| 3D+2D 共存形态 | **同一个带深度离屏 FBO**：3D 先画、2D/HUD 后画；默认交换链直渲 pass 仍无深度 | 2D 管线 `depthTestEnable=FALSE` 天然不受深度影响；不改默认 pass 创建/EndFrame 兜底，风险最小 |
+| `VKShader` uniform 方案 | **A：push constant 布局变体**（`VKShaderKind::Mesh`，144 字节 = VP 64 + Model 64 + Tint 16）；2D `Sprite` 布局 64 字节原样 | 无 UBO/新描述符集；`sprite.*` 与已验收 2D 管线零回归 |
+| 示例入口 | **独立 `Scene3DLayer` + 宿主 `--scene=3d` 开关** | 不改 `EngineShellLayer`；`--scene=2d` 即 M6 基线 |
+| git 基线 | 开工前已提交 `a6c0e7e`（M1–M6） | 历史清晰，本轮改动可独立审阅 |
+| 深度格式 | GL：`GL_DEPTH_COMPONENT24` RBO；VK：`D32_SFLOAT` 优先、`D24_UNORM_S8_UINT` 兜底 | 不引入模板逻辑，DEPTH stencil 位不用 |
+| 光照 | 世界空间固定方向光 `normalize(0.45, 0.8, 0.35)`，环境 0.28 + 漫反射 0.72；片元 `mat3(u_Model) * a_Normal` 后归一化 | 只支持旋转/平移/等比缩放（非等比缩放法线会偏，已在 shader 注释说明） |
+| 坐标修正 | `VKRenderer3D::m_ClipCorrection * VP`（y 翻转 + z 映射），公共层不分支 | 与 `VKRenderer2D` 的 `flipY` 同一思路；已用解析探针验证（见 28.4） |
+| 剔除 | 两后端均关闭背面剔除（GL `glDisable(GL_CULL_FACE)`，VK `VK_CULL_MODE_NONE`） | y 翻转后绕序变化不影响画面；程序化盒子每面独立顶点无遮挡问题 |
+
+### 28.3 构建、工程文件与隔离核对
+
+- **全量重建**：85 个编译单元（`GSEngine.vcxproj` 82 个 ClCompile［73 自有 + imgui 7 + `glad.c` + `volk.c`］/ 96 个 ClInclude + `GSEngineShell.vcxproj` 3 个 ClCompile / 2 个 ClInclude），较 M6 基线 +5 TU（`Camera3D`、`Mesh`、`GLRenderer3D`、`VKRenderer3D`、`Scene3DLayer`），**0 error 0 warning**（MSVC 14.52.37025 + SDK 10.0.26100.0，`/W3 /we4458 /permissive- /std:c++20`；全量 29 s）。
+- **工程文件**：脚本解析 vcxproj 与 `.filters`，ClCompile / ClInclude / None 三组条目排序后完全一致、无重复；新增 6 个着色器资产以 `None + 资源文件` 登记。
+- **SPIR-V 一致性**：用 `glslc --target-env=vulkan1.1 -O` 重编 `mesh.vert/frag` 与仓库内 `.spv` 逐字节相同；`tools/compile_shaders.bat` 全 CRLF、两条新命令齐全。
+- **后端隔离**：`src/render/backend/vk/` 不 include 任何 gl/glad 头；`src/render/backend/gl/` 不 include 任何 vk/volk 头（仅自身 `glad/glad.h`）；`src/render/*.h`、`src/foundation/Renderer3DFactory.h`、`shell/Scene3DLayer.h` 不含 GL/VK 类型、不 include `backend/`。
+
+### 28.4 确定性 3D 探针验收（临时 `.tmpbuild/probe3d.cpp`，随 `.tmpbuild` 删除）
+
+探针 = `Application`（1280×720 窗口，虚拟分辨率 1280×720，`depthBuffer=true`，`targetFps=0`）+ 一个固定层：
+
+- **固定相机**：(3.4, 2.8, 6.2) → (0, 0.9, -0.6)，up (0,1,0)，fovY 45°，near 0.1，far 100；**无任何时间项**，每帧画面完全相同。
+- **固定几何与提交顺序（故意乱序）**：① 前方大立方体（1.6 等比，ry 25° rx 15°，tint (1, 0.9, 0.75)）→ ② 后方立方体 (0.15, 0.5, -2.2)（ry 20°，tint (0.62, 0.55, 0.95)）→ ③ 左高柱 (-2.4, 1.2, -0.5)（0.7×2.4×0.7，tint (0.95, 0.48, 0.42)）→ ④ 右侧小立方体（棋盘格贴图 × tint (0.35, 0.85, 0.95)）→ ⑤ **地面最后提交**（12×12 棋盘格）。先后顺序颠倒，只有深度测试正确时近物才不被后提交的远物/地面覆盖。
+- **2D 同帧叠加**：半透明 HUD 面板（alpha 0.65）+ 红/绿两块半透明矩形 + 两行中文文字（`fonts/yahei16.fnt`，`TextRenderer`）。
+
+| 项目 | OpenGL | Vulkan |
+| --- | --- | --- |
+| `Renderer3DStats` | `drawCalls=5 triangles=50` | `drawCalls=5 triangles=50`（相同） |
+| `Renderer2DStats` | `drawCalls=2 quadCount=32 textureBinds=2` | 同左 |
+| 窗口捕获 1280×720 逐像素对比 | — | **921600 像素中 56 个不同，全部 \|diff\| = 1 LSB，最大差值 1**（均落在贴图地面区域，浮点舍入；diff > 8 的像素 0 个） |
+| 日志 | 0 ERROR / 0 WARN / exit 0 / `PROBE: 已干净退出` | 0 ERROR / 0 WARN / **0 条 `[VK validation]`** / exit 0 / `PROBE: 已干净退出` |
+
+解析式采样验证（CPU 端按同一相机投影已知世界点，按 `tint × (0.28 + 0.72·max(dot(n, L), 0))` 算期望值，两后端采样结果一致）：
+
+| 采样点 | 实测 RGB | 期望 RGB | 误差 |
+| --- | --- | --- | --- |
+| 前立方体 +Y 顶面 | (240, 216, 180) | (240, 216, 180) | 0 |
+| 前立方体 +Z 面 | (124, 112, 93) | (124, 112, 93) | 0 |
+| 前立方体 +X 面 | (124, 112, 93) | (120, 108, 90) | 4（旋转面法线精度） |
+| 左柱 +Z 面上部 / 下部 | (130, 66, 57) / (130, 66, 57) | (130, 66, 57) | 0 / 0 |
+| 左柱 +X 面 | (148, 75, 65) | (148, 75, 65) | 0 |
+| 后立方体 +Y 顶面 | (137, 121, 210) | (137, 122, 210) | 1 |
+| 地面近点（贴图） | 非清屏色（棋盘格亮/暗格混合） | — | — |
+
+- **无上下翻转 / 光照方向正确**：顶面最亮 (240,216,180)、+Z 面次之 (124,112,93)、柱子立于地面之上、HUD 面板位于左上、红绿条位于底部 —— 解析采样值与 GL 约定公式逐项吻合。
+- **深度遮挡（近盖远）**：在后立方体投影轮廓内统计 11137 个着色像素——其中 9208 个是后立方体的紫色（可见部分），**787 个是前立方体的暖色（被近物正确覆盖）**；该轮廓矩形内 GL 与 VK 差异像素 **0**。地面最后提交未覆盖柱子下部（左柱下部采样仍为红色 130,66,57），Y 翻转/Z 映射无深度反相。
+- **资源动态路径**：第 2 帧重建 `Mesh`（新建立方体、旧 GPU 缓冲走延迟销毁）、第 3 帧 `ResourceManager::ReloadAllTextures()` 原地热重载字体图集 1 张——两后端画面与统计不受影响，VK 校验层 0 条消息。
+
+### 28.5 宿主冒烟、稳定性、故障隔离与长跑
+
+**三路 API × 两场景冒烟**（`GSEngineShell.exe --api=… --scene=…`，各约 4.5 s，自动 WM_CLOSE）：
+
+| API | scene=2d | scene=3d |
+| --- | --- | --- |
+| `auto` | exit 0，0/0/0，`EngineShellLayer` + `ConsoleLayer`，fps≈165 | 选 **Vulkan**，exit 0，0/0/0，`Scene3D` + `ConsoleLayer` |
+| `vulkan` | exit 0，0/0/0 | exit 0，0/0/0（校验层启用） |
+| `opengl` | exit 0，0/0/0 | exit 0，0/0/0 |
+
+（0/0/0 = 0 ERROR / 0 WARN / 0 条 `[VK validation]`；2D 场景回归包含在表内，Layer 与 M6 基线一致。）
+
+**3D 场景稳定性（两后端各约 10 s）**：resize 960×540 → 1600×900 → 1280×720、最小化 1.5 s 后恢复、F1 控制台开/关 —— 两后端均 exit 0、0/0/0、fps≈165；`ConsoleLayer` 日志完整记录开/关与输入抢占切换。**2D 压力回归**（Vulkan 2D，同套 resize/最小化/F1）：exit 0、0/0/0。
+
+**故障隔离**：临时移走 `assets/shaders/vk/mesh.frag.spv` 运行 `--api=vulkan --scene=3d`（约 16 s，已还原文件）——日志 4 条 ERROR（FileSystem 打不开 spv → ShaderLibrary 缺片段着色器 → Renderer3DFactory 读 mesh 失败 → Scene3D 渲染器创建失败）、`Scene3D: 就绪=否`、**0 条校验消息**、fps≈165、窗口正常关闭退出码 0；截屏检查：整屏为清屏色 (14,19,27)，HUD 面板与两行中文文字正常显示，无 3D 残留。`Renderer2D 已就绪` 两次（Scene3D 的 HUD 渲染器 + ConsoleLayer）不受影响。
+
+**5 分钟长跑**（最终构建，Debug + Vulkan 校验层，`--api=vulkan --scene=3d`，302 s）：
+
+| 时长 | 帧数 | 平均 fps | [VK validation] | ERROR | WARN | 交换链尺寸为 0 | 退出 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 302.2 s（22:40:16 → 22:45:18） | **49562** | 164.94（min 156.5 / max 165.4） | **0** | **0** | **0** | 0 | exit 0，`主循环结束` → `ResourceManager 已释放 1 张纹理、0 个着色器` → `Application 已销毁，进程退出` |
+
+日志含 `Renderer3D 已就绪` 1 次、`Renderer2D 已就绪` 2 次、`Scene3D: 就绪=是` 1 次；150 条 `fps≈` 心跳全部正常。全量强制重建后（同源码）冒烟仍为 0/0/0。
+
+### 28.6 本轮踩坑与修正
+
+| 问题（实测） | 根因 | 处理 |
+| --- | --- | --- |
+| 早期 GDI `BitBlt` 抓 Vulkan 窗口得到全黑（750 字节 PNG） | DWM 合成交换链 BitBlt 取不到像素 | 改 `PrintWindow(hwnd, dc, 2)`（PW_RENDERFULLCONTENT） |
+| `PrintWindow(..., 2)` 截图顶部出现 31 px 浅色横条（标题栏文字）、底边缺 31 px | 该 flag 未带 `PW_CLIENTONLY`，DC 内容是整个窗口（标题栏 31 px + 边框）；直接拷贝客户区尺寸导致整体下移被裁 | 先 `PrintWindow(hwnd, fullDC, 3)`（CLIENTONLY\|FULLCONTENT），失败再 `2` + 按 `ClientToScreen - GetWindowRect` 偏移裁剪；框选后探针截图才得到正确客户区（对比 diff 从 148 px 伪差异降到 56 px 1-LSB） |
+| 并行 `cl.exe` 报 `C1041 无法打开程序数据库 vc140.pdb` | 多进程同时写同一 PDB | 编译参数加 `/FS` |
+| 探针 `unique_ptr<IRenderer3D>` 成员在只有前向声明的 TU 里析构触发 `can't delete an incomplete type` | 默认析构内联展开需完整类型 | `Scene3DLayer` 构造/析构定义在 `.cpp`（已含完整头）；探针同理由 `Render3DFactory.h` 引入完整类型 |
+| 宿主日志 `u8 layer` 写 1000/1001 触发 C4305/C4309 截断警告 | 2D 排序层只有 8 位 | HUD 用 200 / 201 |
+| `Scene3DLayer` 注释写"2D HUD 仍可显示"但 `m_Ready=false` 时 `OnRender` 提前返回，HUD 实际不画 | 3D 与 2D 就绪判据耦合 | 拆分 `m_Scene3DReady` 与 `m_Renderer2D`；3D 条件不满足时只跳过 3D 阶段并 `device.Clear()`，HUD 阶段照常执行（已用缺着色器场景截屏验证） |
+| 探针第一版捕获到 148 px 差异（含 max diff 249） | 标题栏文字随窗口标题（GL/VK 不同）进入截图 | 精确定位为客户区抓取；剩余 56 px 全为 1 LSB，属 GL/VK 光栅化/纹理过滤舍入，不再追求位级同一 |
+
+### 28.7 遗留与后续（未纳入本轮 MVP）
+
+- 模型加载器（OBJ/GLB 等）、PBR/法线切线、骨骼动画、阴影贴图、多光源；实例化/合批优化。
+- Vulkan 3D 每物体绑定一次纹理描述符集（2D 按纹理切批去重，3D 未做跨 DrawMesh 去重）；GL 未做背面剔除。
+- 3D 直接渲染到窗口（默认交换链 pass 带深度）：当前仅支持带深度离屏 FBO；`VKRenderer3D` 在无深度 pass 上拒绝绘制并 WARN 一次（因此 `Scene3DLayer` 必须在 `--scene=3d` 的配置下运行）。
+- 非等比缩放法线修正（需逆转置矩阵，MVP 按模型矩阵 3×3 变换并注释说明）。
+- 收尾：`.tmpbuild/`（构建脚本、探针、截图与日志）全部删除，不提交；正式改动仅保留 `src/`、`shell/`、`assets/shaders/`、`tools/compile_shaders.bat`、两个 `.vcxproj` 及 `.filters`、`README.md`、本日志与 `.workbuddy/memory/`。

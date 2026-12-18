@@ -9,6 +9,7 @@ namespace gs {
 class IWindow;
 class IInput;
 class IDevice;
+class IFramebuffer;
 class AudioSystem;
 class ResourceManager;
 
@@ -62,6 +63,12 @@ struct EngineContext {
 
     // 窗口尺寸（物理像素）。只有 UI / 调试层需要按屏幕像素绘制时才用得到。
     Extent2D windowSize;
+
+    // 当前离屏渲染目标（开启虚拟分辨率时非空；直接渲染到窗口时为 nullptr）。
+    // 只读借用，由 Application 拥有，生命周期与 renderSize 一致。
+    // 3D 层用它判断是否有带深度的目标（HasDepth()）并在 Bind 之后 ClearDepth()；
+    // 2D 层不需要碰它（Application 已经在每帧开头 Bind 好）。
+    IFramebuffer* framebuffer = nullptr;
 };
 
 } // namespace gs

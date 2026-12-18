@@ -6,6 +6,7 @@
 #include "render/Framebuffer.h"
 #include "render/Presenter.h"
 #include "render/Renderer2D.h"
+#include "render/Renderer3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
 #include "render/backend/gl/GLBackend.h"
@@ -104,6 +105,11 @@ std::unique_ptr<IPresenter> CreatePresenter() {
 std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader) {
     IGraphicsBackend* backend = RequireActive("CreateRenderer2D");
     return backend != nullptr ? backend->CreateRenderer2D(spriteShader) : nullptr;
+}
+
+std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader) {
+    IGraphicsBackend* backend = RequireActive("CreateRenderer3D");
+    return backend != nullptr ? backend->CreateRenderer3D(meshShader) : nullptr;
 }
 
 std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) {

@@ -194,6 +194,7 @@ bool Application::Initialize() {
         desc.width = m_Config.virtualWidth;
         desc.height = m_Config.virtualHeight;
         desc.filter = TextureFilter::Nearest;   // 像素图放大必须最近邻
+        desc.depth = m_Config.depthBuffer;      // 3D 需要深度附件；2D 默认 false
 
         m_Framebuffer = CreateFramebuffer(desc);
         m_Presenter = CreatePresenter();
@@ -206,6 +207,8 @@ bool Application::Initialize() {
             m_Presenter.reset();
         } else {
             m_Context->renderSize = Extent2D{desc.width, desc.height};
+            // Layer 通过 EngineContext 只读拿到离屏目标（3D 层据此 ClearDepth / 判断 HasDepth）。
+            m_Context->framebuffer = m_Framebuffer.get();
             const PresentRect rect =
                 ComputePresentRect(m_Context->renderSize, m_Context->windowSize);
             GS_LOG_INFO("虚拟分辨率 {}x{} → 窗口 {}x{}（{:g} 倍，偏移 {},{})",

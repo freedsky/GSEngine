@@ -14,6 +14,7 @@ class IShader;
 class IFramebuffer;
 class IPresenter;
 class IRenderer2D;
+class IRenderer3D;
 class IVertexBuffer;
 class IIndexBuffer;
 class IVertexArray;
@@ -63,6 +64,9 @@ public:
     [[nodiscard]] virtual std::unique_ptr<IPresenter> CreatePresenter() = 0;
     [[nodiscard]] virtual std::unique_ptr<IRenderer2D> CreateRenderer2D(
         const ShaderSource& spriteShader) = 0;
+    // 3D 渲染器工厂（与 2D 完全独立；失败返回 nullptr，只降级 3D 层）。
+    [[nodiscard]] virtual std::unique_ptr<IRenderer3D> CreateRenderer3D(
+        const ShaderSource& meshShader) = 0;
     [[nodiscard]] virtual std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) = 0;
     [[nodiscard]] virtual std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage) = 0;
     [[nodiscard]] virtual std::shared_ptr<IVertexArray> CreateVertexArray() = 0;

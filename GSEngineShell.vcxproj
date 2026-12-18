@@ -90,9 +90,11 @@
   <ItemGroup>
     <ClCompile Include="shell\main.cpp" />
     <ClCompile Include="shell\EngineShellLayer.cpp" />
+    <ClCompile Include="shell\Scene3DLayer.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="shell\EngineShellLayer.h" />
+    <ClInclude Include="shell\Scene3DLayer.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="GSEngine.vcxproj">
