@@ -27,6 +27,9 @@ obj/
 
 # ---- 运行产物 ----
 *.log
+# 例外：log/ 目录下的是团队协作日志，需要入库、供后续开发者查阅
+!log/
+!log/*.log
 framebuffer.tga
 screenshot_*.png
 assets/saves/
