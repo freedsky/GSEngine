@@ -42,7 +42,7 @@ std::optional<std::string> DetectRoot() {
     std::error_code error;
     fs::path dir = fs::current_path(error);
     if (error) {
-        EVA_LOG_ERROR("获取当前工作目录失败: {}", error.message());
+        GS_LOG_ERROR("获取当前工作目录失败: {}", error.message());
         return std::nullopt;
     }
 
@@ -69,12 +69,12 @@ bool g_LoggedMissing = false;
 
 std::optional<std::string> ResolveRoot() {
     // 环境变量优先，但必须真的是目录，否则退回自动探测。
-    if (const auto env = GetEnv("EVA_ASSETS"); env && !env->empty()) {
+    if (const auto env = GetEnv("GS_ASSETS"); env && !env->empty()) {
         std::error_code error;
         if (fs::is_directory(fs::path(*env), error) && !error) {
             return env;
         }
-        EVA_LOG_WARN("EVA_ASSETS 指向的目录不存在，忽略: {}", *env);
+        GS_LOG_WARN("GS_ASSETS 指向的目录不存在，忽略: {}", *env);
     }
 
     return DetectRoot();
@@ -88,9 +88,9 @@ std::optional<std::string> AssetPaths::AssetsRoot() {
         g_Resolved = true;
 
         if (g_Root) {
-            EVA_LOG_INFO("资源根目录: {}", *g_Root);
+            GS_LOG_INFO("资源根目录: {}", *g_Root);
         } else if (!g_LoggedMissing) {
-            EVA_LOG_ERROR("未找到 assets/ 目录（可用 EVA_ASSETS 指定绝对路径）");
+            GS_LOG_ERROR("未找到 assets/ 目录（可用 GS_ASSETS 指定绝对路径）");
             g_LoggedMissing = true;
         }
     }

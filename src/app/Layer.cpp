@@ -14,7 +14,7 @@ LayerStack::~LayerStack() {
 
 void LayerStack::PushLayer(std::unique_ptr<Layer> layer) {
     if (!layer) {
-        EVA_LOG_WARN("LayerStack::PushLayer 收到空指针，已忽略");
+        GS_LOG_WARN("LayerStack::PushLayer 收到空指针，已忽略");
         return;
     }
 
@@ -26,7 +26,7 @@ void LayerStack::PushLayer(std::unique_ptr<Layer> layer) {
 
 void LayerStack::PushOverlay(std::unique_ptr<Layer> overlay) {
     if (!overlay) {
-        EVA_LOG_WARN("LayerStack::PushOverlay 收到空指针，已忽略");
+        GS_LOG_WARN("LayerStack::PushOverlay 收到空指针，已忽略");
         return;
     }
     m_Layers.push_back(std::move(overlay));
@@ -41,7 +41,7 @@ void LayerStack::PopLayer(Layer* layer) {
     });
 
     if (it == end) {
-        EVA_LOG_WARN("LayerStack::PopLayer: 未找到目标层（可能传错指针或已移除）");
+        GS_LOG_WARN("LayerStack::PopLayer: 未找到目标层（可能传错指针或已移除）");
         return;
     }
 
@@ -61,7 +61,7 @@ void LayerStack::PopOverlay(Layer* overlay) {
     });
 
     if (it == end) {
-        EVA_LOG_WARN("LayerStack::PopOverlay: 未找到目标层（可能传错指针或已移除）");
+        GS_LOG_WARN("LayerStack::PopOverlay: 未找到目标层（可能传错指针或已移除）");
         return;
     }
 

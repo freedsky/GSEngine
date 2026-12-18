@@ -30,7 +30,7 @@ void ConsoleLayer::OnAttach(EngineContext& ctx) {
     const auto vertexSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.vert"));
     const auto fragmentSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.frag"));
     if (!vertexSource || !fragmentSource) {
-        EVA_LOG_ERROR("ConsoleLayer: 读取着色器源码失败，控制台不会显示");
+        GS_LOG_ERROR("ConsoleLayer: 读取着色器源码失败，控制台不会显示");
         return;
     }
 
@@ -41,24 +41,24 @@ void ConsoleLayer::OnAttach(EngineContext& ctx) {
 
     m_Renderer2D = CreateRenderer2D(source);
     if (!m_Renderer2D) {
-        EVA_LOG_ERROR("ConsoleLayer: Renderer2D 创建失败，控制台不会显示");
+        GS_LOG_ERROR("ConsoleLayer: Renderer2D 创建失败，控制台不会显示");
         return;
     }
 
     const auto font = BmFontLoader::LoadFromFile(m_FontPath);
     if (!font) {
-        EVA_LOG_ERROR("ConsoleLayer: 字体加载失败 {}（控制台需要含中文的字体）", m_FontPath);
+        GS_LOG_ERROR("ConsoleLayer: 字体加载失败 {}（控制台需要含中文的字体）", m_FontPath);
         return;
     }
     m_Font = *font;
 
     const ITexture* atlas = m_Ctx->resources.LoadTexture(m_Font.PagePath());
     if (!m_Renderer.Init(m_Font, atlas)) {
-        EVA_LOG_ERROR("ConsoleLayer: 字体绑定失败 {}", m_Font.PagePath());
+        GS_LOG_ERROR("ConsoleLayer: 字体绑定失败 {}", m_Font.PagePath());
         return;
     }
 
-    EVA_LOG_INFO("ConsoleLayer: 就绪 | F1 打开控制台 | 滚动：PageUp/PageDown、Ctrl/Shift+↑↓、鼠标滚轮");
+    GS_LOG_INFO("ConsoleLayer: 就绪 | F1 打开控制台 | 滚动：PageUp/PageDown、Ctrl/Shift+↑↓、鼠标滚轮");
 }
 
 void ConsoleLayer::OnDetach() {
@@ -197,7 +197,7 @@ bool ConsoleLayer::OnEvent(Event& event) {
     if (!m_Console.IsOpen()) {
         m_Renderer.ScrollToBottom();
         SyncInputCapture();
-        EVA_LOG_INFO("控制台已关闭（Esc）");
+        GS_LOG_INFO("控制台已关闭（Esc）");
         return true;
     }
 
@@ -222,7 +222,7 @@ void ConsoleLayer::Toggle() {
         m_Renderer.ScrollToBottom(); // 下次打开从最新输出看起
     }
     SyncInputCapture();
-    EVA_LOG_INFO("控制台{}（F1 切换）", m_Console.IsOpen() ? "已打开" : "已关闭");
+    GS_LOG_INFO("控制台{}（F1 切换）", m_Console.IsOpen() ? "已打开" : "已关闭");
 }
 
 void ConsoleLayer::SyncInputCapture() {
@@ -244,7 +244,7 @@ void ConsoleLayer::SyncInputCapture() {
     // 每次开关都留一行"到底把输入恢复成什么样了"。
     // 这类 bug（关掉控制台后按键失灵）最难受的地方是：日志里只有"控制台已关闭"，
     // 看不出输入有没有跟着恢复。有这一行，"关掉了但输入还是屏蔽的"立刻现形。
-    EVA_LOG_INFO("输入抢占: {} | 游戏输入 {} | 文本输入 {}", open ? "开" : "关",
+    GS_LOG_INFO("输入抢占: {} | 游戏输入 {} | 文本输入 {}", open ? "开" : "关",
                  open ? "屏蔽" : "恢复", open ? "开启" : "关闭");
 }
 

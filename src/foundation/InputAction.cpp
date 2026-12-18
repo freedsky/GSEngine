@@ -97,7 +97,7 @@ bool ParseBinding(const Json& node, ActionBinding& out) {
             const std::string name = value.get<std::string>();
             const Key key = KeyFromName(name);
             if (key == Key::Unknown) {
-                EVA_LOG_WARN("绑定表: 不认识的键名 \"{}\"（已跳过）", name);
+                GS_LOG_WARN("绑定表: 不认识的键名 \"{}\"（已跳过）", name);
                 continue;
             }
             out.keys.push_back(key);
@@ -112,7 +112,7 @@ bool ParseBinding(const Json& node, ActionBinding& out) {
             const std::string name = value.get<std::string>();
             const MouseButton button = MouseButtonFromName(name);
             if (button == MouseButton::Unknown) {
-                EVA_LOG_WARN("绑定表: 不认识的鼠标键 \"{}\"（已跳过）", name);
+                GS_LOG_WARN("绑定表: 不认识的鼠标键 \"{}\"（已跳过）", name);
                 continue;
             }
             out.mouseButtons.push_back(button);
@@ -132,17 +132,17 @@ bool InputActionMap::LoadFromJson(std::string_view json) {
     // 关掉异常：本工程从 FileSystem 开始就用返回值表达失败。
     const Json root = Json::parse(json, nullptr, false);
     if (root.is_discarded()) {
-        EVA_LOG_ERROR("动作表: JSON 语法错误");
+        GS_LOG_ERROR("动作表: JSON 语法错误");
         return false;
     }
     if (!root.is_object()) {
-        EVA_LOG_ERROR("动作表: 根节点不是对象");
+        GS_LOG_ERROR("动作表: 根节点不是对象");
         return false;
     }
 
     const auto actionsIt = root.find("actions");
     if (actionsIt == root.end() || !actionsIt->is_object()) {
-        EVA_LOG_ERROR("动作表: 缺少 \"actions\" 对象");
+        GS_LOG_ERROR("动作表: 缺少 \"actions\" 对象");
         return false;
     }
 
@@ -155,14 +155,14 @@ bool InputActionMap::LoadFromJson(std::string_view json) {
     for (const auto& [name, value] : actionsIt->items()) {
         ActionBinding binding;
         if (!ParseBinding(value, binding)) {
-            EVA_LOG_WARN("动作表: \"{}\" 不是对象（已跳过）", name);
+            GS_LOG_WARN("动作表: \"{}\" 不是对象（已跳过）", name);
             ++skipped;
             continue;
         }
         if (binding.Empty()) {
             // 空绑定是个几乎肯定写错了的动作：定义了一个永远不触发的意图。
             // 与其让它静默存在、将来在游戏逻辑里查不出问题，不如这里就报出来。
-            EVA_LOG_WARN("动作表: \"{}\" 没有任何有效绑定（已跳过）", name);
+            GS_LOG_WARN("动作表: \"{}\" 没有任何有效绑定（已跳过）", name);
             ++skipped;
             continue;
         }
@@ -173,11 +173,11 @@ bool InputActionMap::LoadFromJson(std::string_view json) {
     }
 
     if (m_Actions.empty()) {
-        EVA_LOG_ERROR("动作表: 没有任何有效动作");
+        GS_LOG_ERROR("动作表: 没有任何有效动作");
         return false;
     }
 
-    EVA_LOG_INFO("动作表已加载: {} 个动作（跳过 {} 个）", m_Actions.size(), skipped);
+    GS_LOG_INFO("动作表已加载: {} 个动作（跳过 {} 个）", m_Actions.size(), skipped);
     return true;
 }
 
@@ -230,7 +230,7 @@ void InputActionMap::WarnMissingOnce(std::string_view action) const {
     // insert().second 为 true 表示第一次插入，也就是第一次遇到这个名字。
     // 用名字作 key（而不是一个布尔标志）：拼错三个不同的动作名，各提醒一次。
     if (m_WarnedMissing.insert(std::string(action)).second) {
-        EVA_LOG_WARN("动作表: 不存在 \"{}\"（拼写错误？）", action);
+        GS_LOG_WARN("动作表: 不存在 \"{}\"（拼写错误？）", action);
     }
 }
 

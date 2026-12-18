@@ -29,7 +29,7 @@ void Camera2D::SetZoom(float zoom) noexcept {
         // 这样 NaN 也会走进这个分支（NaN 的比较恒为 false），
         // 否则 NaN 会一路传到 ortho 里，得到一个全 NaN 的矩阵。
         if (!g_LoggedZoomClamp) {
-            EVA_LOG_WARN("Camera2D: zoom={} 非法，已钳制到 {}", zoom, kMinZoom);
+            GS_LOG_WARN("Camera2D: zoom={} 非法，已钳制到 {}", zoom, kMinZoom);
             g_LoggedZoomClamp = true;
         }
         m_Zoom = kMinZoom;
@@ -38,7 +38,7 @@ void Camera2D::SetZoom(float zoom) noexcept {
 
     if (zoom < kMinZoom || zoom > kMaxZoom) {
         if (!g_LoggedZoomClamp) {
-            EVA_LOG_WARN("Camera2D: zoom={} 超出 [{}, {}]，已钳制", zoom, kMinZoom, kMaxZoom);
+            GS_LOG_WARN("Camera2D: zoom={} 超出 [{}, {}]，已钳制", zoom, kMinZoom, kMaxZoom);
             g_LoggedZoomClamp = true;
         }
     }
@@ -51,7 +51,7 @@ glm::mat4 Camera2D::GetViewProjection() const {
         // 之后所有顶点都变成 NaN，且报错点离原因很远。
         // 这里提前返回单位矩阵：画面是错的，但至少是有限值，配合日志能立刻定位。
         if (!g_LoggedEmptyViewport) {
-            EVA_LOG_WARN("Camera2D: viewport 为空 ({}x{})，返回单位矩阵",
+            GS_LOG_WARN("Camera2D: viewport 为空 ({}x{})，返回单位矩阵",
                          m_Viewport.width, m_Viewport.height);
             g_LoggedEmptyViewport = true;
         }

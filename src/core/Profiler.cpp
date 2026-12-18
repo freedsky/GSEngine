@@ -84,7 +84,7 @@ bool Profiler::BeginScope(double* outStartMs, u16* outDepth) {
     if (!m_FrameOpen) {
         if (!g_WarnedNoFrameMark) {
             g_WarnedNoFrameMark = true;
-            EVA_LOG_WARN("Profiler: 还没调用过 FrameMark()，本次及之后的样本都会被丢弃");
+            GS_LOG_WARN("Profiler: 还没调用过 FrameMark()，本次及之后的样本都会被丢弃");
         }
         return false;
     }
@@ -148,13 +148,13 @@ double Profiler::AverageFrameMs(usize frames) const {
 bool Profiler::SaveCsv(std::string_view path, usize frames) const {
     const usize count = std::min(frames, m_Count);
     if (count == 0) {
-        EVA_LOG_WARN("Profiler: 没有可导出的帧数据（FrameMark 是否在跑？）");
+        GS_LOG_WARN("Profiler: 没有可导出的帧数据（FrameMark 是否在跑？）");
         return false;
     }
 
     std::ofstream out{std::string{path}, std::ios::binary | std::ios::trunc};
     if (!out) {
-        EVA_LOG_WARN("Profiler: 无法写入 CSV {}", path);
+        GS_LOG_WARN("Profiler: 无法写入 CSV {}", path);
         return false;
     }
 
@@ -175,9 +175,9 @@ bool Profiler::SaveCsv(std::string_view path, usize frames) const {
 
     const bool ok = out.good();
     if (ok) {
-        EVA_LOG_INFO("Profiler: 已导出 {} 帧到 {}", count, path);
+        GS_LOG_INFO("Profiler: 已导出 {} 帧到 {}", count, path);
     } else {
-        EVA_LOG_WARN("Profiler: 写入 CSV 时出错 {}", path);
+        GS_LOG_WARN("Profiler: 写入 CSV 时出错 {}", path);
     }
     return ok;
 }

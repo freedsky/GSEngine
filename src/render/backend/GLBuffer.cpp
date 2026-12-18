@@ -37,7 +37,7 @@ GLenum ToGLType(ShaderDataType type) noexcept {
 void LogGLErrors(const char* operation) {
     GLenum error = GL_NO_ERROR;
     while ((error = glGetError()) != GL_NO_ERROR) {
-        EVA_LOG_ERROR("{}: GL 错误 0x{:04X}", operation, static_cast<unsigned>(error));
+        GS_LOG_ERROR("{}: GL 错误 0x{:04X}", operation, static_cast<unsigned>(error));
     }
 }
 
@@ -46,7 +46,7 @@ public:
     explicit GLVertexBuffer(BufferUsage usage) : m_Usage(ToGLUsage(usage)) {
         glGenBuffers(1, &m_Id);
         if (m_Id == 0) {
-            EVA_LOG_ERROR("glGenBuffers(vertex) 失败");
+            GS_LOG_ERROR("glGenBuffers(vertex) 失败");
         }
     }
 
@@ -84,7 +84,7 @@ public:
     explicit GLIndexBuffer(BufferUsage usage) : m_Usage(ToGLUsage(usage)) {
         glGenBuffers(1, &m_Id);
         if (m_Id == 0) {
-            EVA_LOG_ERROR("glGenBuffers(index) 失败");
+            GS_LOG_ERROR("glGenBuffers(index) 失败");
         }
     }
 
@@ -123,7 +123,7 @@ public:
     GLVertexArray() {
         glGenVertexArrays(1, &m_Id);
         if (m_Id == 0) {
-            EVA_LOG_ERROR("glGenVertexArrays 失败");
+            GS_LOG_ERROR("glGenVertexArrays 失败");
         }
     }
 
@@ -142,7 +142,7 @@ public:
 
     void SetVertexBuffer(std::shared_ptr<IVertexBuffer> buffer) override {
         if (!buffer) {
-            EVA_LOG_WARN("VertexArray::SetVertexBuffer: 空指针");
+            GS_LOG_WARN("VertexArray::SetVertexBuffer: 空指针");
             return;
         }
         Bind();
@@ -152,7 +152,7 @@ public:
 
     void SetIndexBuffer(std::shared_ptr<IIndexBuffer> buffer) override {
         if (!buffer) {
-            EVA_LOG_WARN("VertexArray::SetIndexBuffer: 空指针");
+            GS_LOG_WARN("VertexArray::SetIndexBuffer: 空指针");
             return;
         }
         Bind();
@@ -163,7 +163,7 @@ public:
     void AddAttribute(u32 location, ShaderDataType type, bool normalized,
                       u32 stride, std::size_t offset) override {
         if (!m_VertexBuffer) {
-            EVA_LOG_ERROR("VertexArray::AddAttribute: 尚未设置顶点缓冲");
+            GS_LOG_ERROR("VertexArray::AddAttribute: 尚未设置顶点缓冲");
             return;
         }
 
@@ -184,7 +184,7 @@ public:
 
     void Draw() const override {
         if (m_IndexBuffer == nullptr || m_IndexBuffer->Count() == 0) {
-            EVA_LOG_WARN("VertexArray::Draw: 没有索引缓冲或索引为空");
+            GS_LOG_WARN("VertexArray::Draw: 没有索引缓冲或索引为空");
             return;
         }
 

@@ -25,7 +25,7 @@ bool FileWatcher::ReadMtime(const std::string& path, std::filesystem::file_time_
 
 bool FileWatcher::Watch(std::string path, Callback callback) {
     if (path.empty() || !callback) {
-        EVA_LOG_WARN("FileWatcher::Watch 忽略空路径或空回调");
+        GS_LOG_WARN("FileWatcher::Watch 忽略空路径或空回调");
         return false;
     }
 
@@ -46,7 +46,7 @@ bool FileWatcher::Watch(std::string path, Callback callback) {
 
     m_Entries.push_back(Entry{std::move(path), std::move(callback), mtime, 0.0f});
     if (!exists) {
-        EVA_LOG_WARN("FileWatcher: 监视的文件当前不存在，等它出现 {}", m_Entries.back().path);
+        GS_LOG_WARN("FileWatcher: 监视的文件当前不存在，等它出现 {}", m_Entries.back().path);
     }
     return true;
 }

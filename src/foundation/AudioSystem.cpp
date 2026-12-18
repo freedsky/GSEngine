@@ -35,7 +35,7 @@ void ParsePathTable(const Json& root, const char* key,
         return;
     }
     if (!it->is_object()) {
-        EVA_LOG_ERROR("Audio: audio.json 的 \"{}\" 不是对象，已忽略", key);
+        GS_LOG_ERROR("Audio: audio.json 的 \"{}\" 不是对象，已忽略", key);
         return;
     }
 
@@ -45,7 +45,7 @@ void ParsePathTable(const Json& root, const char* key,
             continue;
         }
         if (!item.value().is_string()) {
-            EVA_LOG_WARN("Audio: {} 表的 \"{}\" 不是字符串，已跳过", key, name);
+            GS_LOG_WARN("Audio: {} 表的 \"{}\" 不是字符串，已跳过", key, name);
             continue;
         }
         out[name] = item.value().get<std::string>();
@@ -72,7 +72,7 @@ bool AudioSystem::Init() {
     }
     if (!m_Device || !m_Device->Init()) {
         // 没有声卡、被独占、或音频子系统坏了——都不该阻止游戏启动。
-        EVA_LOG_WARN("Audio: 设备不可用，本次运行将无声");
+        GS_LOG_WARN("Audio: 设备不可用，本次运行将无声");
         m_Device.reset();
         return false;
     }
@@ -80,10 +80,10 @@ bool AudioSystem::Init() {
 
     // 登记表是可选的：读不到只降级成"只能按路径播放"，不影响设备。
     if (!LoadConfig("data/audio.json")) {
-        EVA_LOG_WARN("Audio: 未能读取 data/audio.json，音效需要用路径调用");
+        GS_LOG_WARN("Audio: 未能读取 data/audio.json，音效需要用路径调用");
     }
 
-    EVA_LOG_INFO("Audio: 已就绪 | 音效池 {} 路 | 登记音效 {} 个、BGM {} 个", kMaxSfxVoices,
+    GS_LOG_INFO("Audio: 已就绪 | 音效池 {} 路 | 登记音效 {} 个、BGM {} 个", kMaxSfxVoices,
                  m_SfxPaths.size(), m_BgmPaths.size());
     return true;
 }
@@ -197,7 +197,7 @@ void AudioSystem::PlayBgm(std::string_view name, float fadeSeconds) {
     const float startVolume = fadeSeconds > 0.0f ? 0.0f : 1.0f;
     const SoundHandle handle = m_Device->Play(*sound, AudioBus::Bgm, startVolume, /*loop=*/true);
     if (handle == kInvalidSound) {
-        EVA_LOG_ERROR("Audio: BGM 播放失败: {}", name);
+        GS_LOG_ERROR("Audio: BGM 播放失败: {}", name);
         return;
     }
 
@@ -206,7 +206,7 @@ void AudioSystem::PlayBgm(std::string_view name, float fadeSeconds) {
     m_BgmIn.volume = startVolume;
     SetTrackFade(m_BgmIn, /*target=*/1.0f, fadeSeconds);
 
-    EVA_LOG_INFO("Audio: BGM -> {}（淡化 {:.2f}s）", m_BgmIn.name, static_cast<double>(fadeSeconds));
+    GS_LOG_INFO("Audio: BGM -> {}（淡化 {:.2f}s）", m_BgmIn.name, static_cast<double>(fadeSeconds));
 }
 
 void AudioSystem::StopBgm(float fadeSeconds) {
@@ -221,7 +221,7 @@ void AudioSystem::StopBgm(float fadeSeconds) {
     m_BgmOut = std::move(m_BgmIn);
     m_BgmIn = Track{};
     SetTrackFade(m_BgmOut, /*target=*/0.0f, fadeSeconds);
-    EVA_LOG_INFO("Audio: BGM 停止（淡化 {:.2f}s）", static_cast<double>(fadeSeconds));
+    GS_LOG_INFO("Audio: BGM 停止（淡化 {:.2f}s）", static_cast<double>(fadeSeconds));
 }
 
 void AudioSystem::SetBusVolume(AudioBus bus, float volume) {
@@ -255,13 +255,13 @@ std::size_t AudioSystem::ActiveSfxCount() const {
 bool AudioSystem::LoadConfig(std::string_view relativePath) {
     const std::string full = AssetPaths::PathOf(relativePath);
     if (full.empty()) {
-        EVA_LOG_ERROR("Audio: 资源根不可用，无法读取 {}", relativePath);
+        GS_LOG_ERROR("Audio: 资源根不可用，无法读取 {}", relativePath);
         return false;
     }
 
     const std::optional<std::string> text = FileSystem::ReadText(full);
     if (!text) {
-        EVA_LOG_WARN("Audio: 读不到配置文件 {}", full);
+        GS_LOG_WARN("Audio: 读不到配置文件 {}", full);
         return false;
     }
 
@@ -272,7 +272,7 @@ bool AudioSystem::LoadConfigFromJson(std::string_view json) {
     // 关掉异常：本工程从 FileSystem 开始就用返回值表达失败。
     const Json root = Json::parse(json, nullptr, false);
     if (root.is_discarded() || !root.is_object()) {
-        EVA_LOG_ERROR("Audio: 配置不是合法的 JSON 对象");
+        GS_LOG_ERROR("Audio: 配置不是合法的 JSON 对象");
         return false;
     }
 
@@ -316,7 +316,7 @@ const SoundData* AudioSystem::Resolve(std::string_view name, bool bgm) {
         // 每个未登记的名字只警告一次：PlaySfx 可能每帧都被调用，
         // 每次都打一行日志会把控制台冲掉，反而盖住真正的错误。
         if (m_MissingWarned.insert(std::string(name)).second) {
-            EVA_LOG_WARN("Audio: 未登记的名字 \"{}\"（audio.json 的 {} 表里没有，也不像路径）", name,
+            GS_LOG_WARN("Audio: 未登记的名字 \"{}\"（audio.json 的 {} 表里没有，也不像路径）", name,
                          bgm ? "bgm" : "sfx");
         }
         return nullptr;
@@ -330,7 +330,7 @@ const SoundData* AudioSystem::Resolve(std::string_view name, bool bgm) {
 
     const std::string full = AssetPaths::PathOf(path);
     if (full.empty()) {
-        EVA_LOG_ERROR("Audio: 资源根不可用，无法解析 {}", path);
+        GS_LOG_ERROR("Audio: 资源根不可用，无法解析 {}", path);
         return nullptr;
     }
 

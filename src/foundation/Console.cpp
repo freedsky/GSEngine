@@ -122,14 +122,14 @@ Console::Console() {
 
 void Console::Register(std::string name, std::string help, CommandFn fn) {
     if (name.empty() || !fn) {
-        EVA_LOG_WARN("Console: 注册命令被忽略（名字为空或回调为空）");
+        GS_LOG_WARN("Console: 注册命令被忽略（名字为空或回调为空）");
         return;
     }
 
     for (Command& existing : m_Commands) {
         if (existing.name == name) {
             // 重名覆盖而不是报错：脚本/调试面板重复注册是常见需求。
-            EVA_LOG_WARN("Console: 命令 '{}' 被重新注册，旧实现被替换", name);
+            GS_LOG_WARN("Console: 命令 '{}' 被重新注册，旧实现被替换", name);
             existing.help = std::move(help);
             existing.fn = std::move(fn);
             return;

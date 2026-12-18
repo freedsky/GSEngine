@@ -67,11 +67,11 @@ bool TextRenderer::SetFont(const FontData* font, const ITexture* texture) {
         return true; // 显式解绑
     }
     if (font == nullptr || texture == nullptr) {
-        EVA_LOG_ERROR("TextRenderer::SetFont: 字体与图集纹理必须同时提供");
+        GS_LOG_ERROR("TextRenderer::SetFont: 字体与图集纹理必须同时提供");
         return false;
     }
     if (!font->IsValid()) {
-        EVA_LOG_ERROR("TextRenderer::SetFont: 字体数据无效（{} 个字形，lineHeight {}）",
+        GS_LOG_ERROR("TextRenderer::SetFont: 字体数据无效（{} 个字形，lineHeight {}）",
                       font->GlyphCount(), font->LineHeight());
         return false;
     }

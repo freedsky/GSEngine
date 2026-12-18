@@ -34,13 +34,13 @@ ConsoleRenderer::~ConsoleRenderer() {
 
 bool ConsoleRenderer::Init(const FontData& font, const ITexture* atlas) {
     if (!m_Text.SetFont(&font, atlas)) {
-        EVA_LOG_ERROR("ConsoleRenderer: 字体或图集无效，控制台无法显示");
+        GS_LOG_ERROR("ConsoleRenderer: 字体或图集无效，控制台无法显示");
         return false;
     }
 
     // 字形数是个有用的自检：pixel8 只有 95 个（无中文），
     // 有人把它传进来时，这行日志能立刻解释"为什么中文不显示"。
-    EVA_LOG_INFO("ConsoleRenderer: 已就绪 | 字形 {} 个 | 行高 {}", font.GlyphCount(),
+    GS_LOG_INFO("ConsoleRenderer: 已就绪 | 字形 {} 个 | 行高 {}", font.GlyphCount(),
                  font.LineHeight());
     return true;
 }

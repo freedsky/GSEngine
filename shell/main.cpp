@@ -29,7 +29,7 @@ int main() {
         });
 
         if (!app.IsValid()) {
-            EVA_LOG_ERROR("Application 初始化失败，退出");
+            GS_LOG_ERROR("Application 初始化失败，退出");
             gs::Log::Shutdown();
             return 1;
         }
@@ -44,7 +44,7 @@ int main() {
         app.Run();
     }
 
-    EVA_LOG_INFO("Application 已销毁，进程退出");
+    GS_LOG_INFO("Application 已销毁，进程退出");
     gs::Log::Shutdown();
     return 0;
 }

@@ -129,7 +129,7 @@ public:
     [[nodiscard]] bool WasReleased(std::string_view action) const;
 
     // 动作是否已定义。用于启动自检：
-    //   EVA_ASSERT(actions.HasAction("Confirm"), "input.json 缺少 Confirm");
+    //   GS_ASSERT(actions.HasAction("Confirm"), "input.json 缺少 Confirm");
     // 这类检查放在加载之后一次性做，比在游戏逻辑里判空好得多。
     [[nodiscard]] bool HasAction(std::string_view action) const;
 

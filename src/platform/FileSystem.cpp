@@ -26,14 +26,14 @@ fs::path ToPath(std::string_view path) {
 std::optional<std::string> FileSystem::ReadText(std::string_view path) {
     std::ifstream file(ToPath(path), std::ios::binary);
     if (!file) {
-        EVA_LOG_ERROR("打开文件失败: {}", path);
+        GS_LOG_ERROR("打开文件失败: {}", path);
         return std::nullopt;
     }
 
     file.seekg(0, std::ios::end);
     const std::streamoff size = file.tellg();
     if (size < 0) {
-        EVA_LOG_ERROR("读取文件大小失败: {}", path);
+        GS_LOG_ERROR("读取文件大小失败: {}", path);
         return std::nullopt;
     }
     file.seekg(0, std::ios::beg);
@@ -44,7 +44,7 @@ std::optional<std::string> FileSystem::ReadText(std::string_view path) {
     if (size > 0) {
         file.read(data.data(), static_cast<std::streamsize>(size));
         if (!file) {
-            EVA_LOG_ERROR("读取文件失败: {}", path);
+            GS_LOG_ERROR("读取文件失败: {}", path);
             return std::nullopt;
         }
     }
@@ -55,14 +55,14 @@ std::optional<std::string> FileSystem::ReadText(std::string_view path) {
 std::optional<std::vector<u8>> FileSystem::ReadBinary(std::string_view path) {
     std::ifstream file(ToPath(path), std::ios::binary);
     if (!file) {
-        EVA_LOG_ERROR("打开文件失败: {}", path);
+        GS_LOG_ERROR("打开文件失败: {}", path);
         return std::nullopt;
     }
 
     file.seekg(0, std::ios::end);
     const std::streamoff size = file.tellg();
     if (size < 0) {
-        EVA_LOG_ERROR("读取文件大小失败: {}", path);
+        GS_LOG_ERROR("读取文件大小失败: {}", path);
         return std::nullopt;
     }
     file.seekg(0, std::ios::beg);
@@ -72,7 +72,7 @@ std::optional<std::vector<u8>> FileSystem::ReadBinary(std::string_view path) {
     if (size > 0) {
         file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(size));
         if (!file) {
-            EVA_LOG_ERROR("读取文件失败: {}", path);
+            GS_LOG_ERROR("读取文件失败: {}", path);
             return std::nullopt;
         }
     }
@@ -91,7 +91,7 @@ std::optional<i64> FileSystem::LastWriteTime(std::string_view path) {
     std::error_code error;
     const fs::file_time_type fileTime = fs::last_write_time(ToPath(path), error);
     if (error) {
-        EVA_LOG_WARN("查询修改时间失败: {} ({})", path, error.message());
+        GS_LOG_WARN("查询修改时间失败: {} ({})", path, error.message());
         return std::nullopt;
     }
 

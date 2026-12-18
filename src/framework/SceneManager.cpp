@@ -28,7 +28,7 @@ void SceneManager::Replace(std::unique_ptr<Scene> scene) {
     if (IsTransitioning()) {
         // 排队换场景会让 m_PendingScene 被覆盖、旧目标泄漏，
         // 状态机也会出现"淡出中换目标"的重入分支。忽略并告警更安全。
-        EVA_LOG_WARN("SceneManager: 过渡进行中，Replace 请求被忽略");
+        GS_LOG_WARN("SceneManager: 过渡进行中，Replace 请求被忽略");
         return;
     }
 

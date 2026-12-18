@@ -42,7 +42,7 @@ bool TilemapRenderer::Bind(const Tilemap& map, ResourceManager& resources, std::
     m_LayerOrders.clear();
 
     const auto fail = [error](std::string reason) {
-        EVA_LOG_ERROR("[tilemap] 渲染器绑定失败: {}", reason);
+        GS_LOG_ERROR("[tilemap] 渲染器绑定失败: {}", reason);
         if (error != nullptr) {
             *error = std::move(reason);
         }
@@ -81,7 +81,7 @@ bool TilemapRenderer::Bind(const Tilemap& map, ResourceManager& resources, std::
     }
 
     m_Map = &map;
-    EVA_LOG_INFO("[tilemap] 渲染器已绑定: 图层 {} | 图块集 {} 个纹理", map.Layers().size(),
+    GS_LOG_INFO("[tilemap] 渲染器已绑定: 图层 {} | 图块集 {} 个纹理", map.Layers().size(),
                  m_TilesetTextures.size());
     return true;
 }

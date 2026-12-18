@@ -23,7 +23,7 @@ bool Animator::HasClip(std::string_view clipName) const {
 bool Animator::Play(std::string_view clipName) {
     const auto it = m_Clips.find(std::string(clipName));
     if (it == m_Clips.end()) {
-        EVA_LOG_WARN("Animator: 片段不存在 '{}'", clipName);
+        GS_LOG_WARN("Animator: 片段不存在 '{}'", clipName);
         return false;
     }
 

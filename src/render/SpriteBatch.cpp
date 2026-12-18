@@ -82,7 +82,7 @@ void SpriteBatch::Clear() {
 bool SpriteBatch::Submit(const Sprite& sprite) {
     if (m_Entries.size() >= kMaxQuads) {
         if (!m_LoggedFull) {
-            EVA_LOG_ERROR("SpriteBatch 已满（{} 个四边形），后续精灵被丢弃；"
+            GS_LOG_ERROR("SpriteBatch 已满（{} 个四边形），后续精灵被丢弃；"
                           "应在 Renderer2D 层检测 Submit 返回值并提前 Flush",
                           kMaxQuads);
             m_LoggedFull = true;

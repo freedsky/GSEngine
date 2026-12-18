@@ -96,13 +96,13 @@ private:
 GLRenderer2D::GLRenderer2D(const ShaderSource& spriteShader) {
     m_Shader = CreateShader(spriteShader);
     if (!m_Shader) {
-        EVA_LOG_ERROR("Renderer2D: 精灵着色器创建失败");
+        GS_LOG_ERROR("Renderer2D: 精灵着色器创建失败");
         return;
     }
 
     m_WhiteTexture = CreateWhiteTexture();
     if (!m_WhiteTexture) {
-        EVA_LOG_ERROR("Renderer2D: 1x1 白纹理创建失败");
+        GS_LOG_ERROR("Renderer2D: 1x1 白纹理创建失败");
         return;
     }
 
@@ -111,7 +111,7 @@ GLRenderer2D::GLRenderer2D(const ShaderSource& spriteShader) {
     m_IndexBuffer = CreateIndexBuffer(BufferUsage::Static);      // 一次生成、永不修改
 
     if (!m_VertexArray || !m_VertexBuffer || !m_IndexBuffer) {
-        EVA_LOG_ERROR("Renderer2D: 缓冲创建失败");
+        GS_LOG_ERROR("Renderer2D: 缓冲创建失败");
         return;
     }
 
@@ -137,7 +137,7 @@ GLRenderer2D::GLRenderer2D(const ShaderSource& spriteShader) {
     m_Shader->Unbind();
 
     m_Valid = true;
-    EVA_LOG_INFO("Renderer2D 已就绪 | 单批上限 {} 四边形 | 顶点 {} 字节",
+    GS_LOG_INFO("Renderer2D 已就绪 | 单批上限 {} 四边形 | 顶点 {} 字节",
                  SpriteBatch::kMaxQuads, sizeof(SpriteVertex));
 }
 
@@ -184,7 +184,7 @@ void GLRenderer2D::SubmitOrFlush(const Sprite& sprite) {
 
     if (!m_Batch.Submit(sprite)) {
         if (!g_LoggedSubmitFail) {
-            EVA_LOG_ERROR("Renderer2D: 冲批后仍无法提交，精灵被丢弃");
+            GS_LOG_ERROR("Renderer2D: 冲批后仍无法提交，精灵被丢弃");
             g_LoggedSubmitFail = true;
         }
     }
@@ -196,7 +196,7 @@ void GLRenderer2D::DrawSprite(const Sprite& sprite) {
     }
     if (!m_InScene) {
         if (!g_LoggedNotInScene) {
-            EVA_LOG_WARN("Renderer2D: DrawSprite 在 BeginScene/EndScene 之外调用，已忽略");
+            GS_LOG_WARN("Renderer2D: DrawSprite 在 BeginScene/EndScene 之外调用，已忽略");
             g_LoggedNotInScene = true;
         }
         return;
@@ -235,7 +235,7 @@ u16 GLRenderer2D::AllocateOrderRange(u16 count) {
         static bool g_LoggedOrderExhausted = false;
         if (!g_LoggedOrderExhausted) {
             g_LoggedOrderExhausted = true;
-            EVA_LOG_WARN("Renderer2D: 本场景 order 已用尽（{}），后续元素共用末尾 order", kLimit);
+            GS_LOG_WARN("Renderer2D: 本场景 order 已用尽（{}），后续元素共用末尾 order", kLimit);
         }
         return static_cast<u16>(kLimit);
     }

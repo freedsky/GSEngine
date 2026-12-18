@@ -143,7 +143,7 @@ std::string SceneSerializer::SaveToString(const Scene& scene) {
             } else {
                 // 理论上不该发生（父和子都在同一个场景里）。降级成"根节点"
                 // 而不是写一个指向不存在的 id，读回来才不会连到空处。
-                EVA_LOG_WARN("序列化: 实体 '{}' 的父不在本场景，按根节点保存",
+                GS_LOG_WARN("序列化: 实体 '{}' 的父不在本场景，按根节点保存",
                              entity.name);
             }
         }
@@ -173,17 +173,17 @@ bool SceneSerializer::Save(const Scene& scene, const std::string& path) {
     // 存档是运行时数据，也不需要资源根解析。（M5 编辑器要做统一文件 IO 时再抽。）
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file) {
-        EVA_LOG_ERROR("保存场景失败: 无法写入 {}", path);
+        GS_LOG_ERROR("保存场景失败: 无法写入 {}", path);
         return false;
     }
 
     file.write(text.data(), static_cast<std::streamsize>(text.size()));
     if (!file) {
-        EVA_LOG_ERROR("保存场景失败: 写入中断 {}", path);
+        GS_LOG_ERROR("保存场景失败: 写入中断 {}", path);
         return false;
     }
 
-    EVA_LOG_INFO("场景已保存: {}（{} 个实体）", path, scene.EntityCount());
+    GS_LOG_INFO("场景已保存: {}（{} 个实体）", path, scene.EntityCount());
     return true;
 }
 
@@ -195,7 +195,7 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
 
     // 失败收口：日志 + 可选 error 输出，统一返回 false。
     const auto fail = [error](std::string reason) {
-        EVA_LOG_ERROR("场景加载失败: {}", reason);
+        GS_LOG_ERROR("场景加载失败: {}", reason);
         if (error != nullptr) {
             *error = std::move(reason);
         }
@@ -243,13 +243,13 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
 
     for (const Json& item : *entitiesIt) {
         if (!item.is_object()) {
-            EVA_LOG_WARN("序列化: entities 里有一项不是对象，已跳过");
+            GS_LOG_WARN("序列化: entities 里有一项不是对象，已跳过");
             continue;
         }
 
         u32 serial = 0;
         if (!ReadSerial(item, "id", serial)) {
-            EVA_LOG_WARN("序列化: 实体缺少合法 id（需 >= 1 的整数），已跳过");
+            GS_LOG_WARN("序列化: 实体缺少合法 id（需 >= 1 的整数），已跳过");
             continue;
         }
 
@@ -281,7 +281,7 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
                 }
                 const std::string typeName = ReadString(one, "type");
                 if (typeName.empty()) {
-                    EVA_LOG_WARN("序列化: 组件缺少 \"type\" 字符串，已跳过");
+                    GS_LOG_WARN("序列化: 组件缺少 \"type\" 字符串，已跳过");
                     ++skippedComponents;
                     continue;
                 }
@@ -291,19 +291,19 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
                 if (factoryIt == registry.end()) {
                     // 未知组件不是错误：旧引擎读新存档、或插件组件缺失时，
                     // 其余内容照样能用。跳过 + 一条告警即可。
-                    EVA_LOG_WARN("序列化: 未知组件 '{}'，已跳过", typeName);
+                    GS_LOG_WARN("序列化: 未知组件 '{}'，已跳过", typeName);
                     ++skippedComponents;
                     continue;
                 }
 
                 std::unique_ptr<Component> component = factoryIt->second();
                 if (component == nullptr) {
-                    EVA_LOG_WARN("序列化: 组件 '{}' 的工厂返回空，已跳过", typeName);
+                    GS_LOG_WARN("序列化: 组件 '{}' 的工厂返回空，已跳过", typeName);
                     ++skippedComponents;
                     continue;
                 }
                 if (!component->FromJson(one)) {
-                    EVA_LOG_WARN("序列化: 组件 '{}' 数据非法，已跳过", typeName);
+                    GS_LOG_WARN("序列化: 组件 '{}' 数据非法，已跳过", typeName);
                     ++skippedComponents;
                     continue;
                 }
@@ -313,7 +313,7 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
         }
 
         if (!bySerial.emplace(serial, &entity).second) {
-            EVA_LOG_WARN("序列化: 实体 id {} 重复，后者不参与父子关系", serial);
+            GS_LOG_WARN("序列化: 实体 id {} 重复，后者不参与父子关系", serial);
         }
         ++loaded;
     }
@@ -322,18 +322,18 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
     for (const auto& [child, parentSerial] : pendingParents) {
         const auto it = bySerial.find(parentSerial);
         if (it == bySerial.end()) {
-            EVA_LOG_WARN("序列化: 实体 '{}' 的父 id {} 不存在，按根节点处理",
+            GS_LOG_WARN("序列化: 实体 '{}' 的父 id {} 不存在，按根节点处理",
                          child->name, parentSerial);
             continue;
         }
         if (it->second == child) {
-            EVA_LOG_WARN("序列化: 实体 '{}' 的父指向自己，已忽略", child->name);
+            GS_LOG_WARN("序列化: 实体 '{}' 的父指向自己，已忽略", child->name);
             continue;
         }
         child->transform.SetParent(&it->second->transform);
     }
 
-    EVA_LOG_INFO("场景已加载: {} 个实体{}", loaded,
+    GS_LOG_INFO("场景已加载: {} 个实体{}", loaded,
                  skippedComponents > 0
                      ? "（跳过 " + std::to_string(skippedComponents) + " 个组件）"
                      : "");
@@ -344,7 +344,7 @@ bool SceneSerializer::Load(Scene& out, const std::string& path) {
     const auto text = FileSystem::ReadText(path);
     if (!text.has_value()) {
         // ReadText 已经记了具体原因（打开失败 / 读失败），这里补一句上下文即可。
-        EVA_LOG_ERROR("加载场景失败: {}", path);
+        GS_LOG_ERROR("加载场景失败: {}", path);
         return false;
     }
 
@@ -353,7 +353,7 @@ bool SceneSerializer::Load(Scene& out, const std::string& path) {
         return false; // 具体原因已由 LoadFromString 记录
     }
 
-    EVA_LOG_INFO("场景已加载: {} → {} 个实体", path, out.EntityCount());
+    GS_LOG_INFO("场景已加载: {} → {} 个实体", path, out.EntityCount());
     return true;
 }
 

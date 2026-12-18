@@ -36,7 +36,7 @@ bool Entity::Add(std::unique_ptr<Component> component) {
     const std::string_view typeName = component->TypeName();
     for (auto it = m_Components.begin(); it != m_Components.end(); ++it) {
         if ((*it)->TypeName() == typeName) {
-            EVA_LOG_WARN("Entity '{}': 重复添加组件 '{}'，旧组件被替换", name, typeName);
+            GS_LOG_WARN("Entity '{}': 重复添加组件 '{}'，旧组件被替换", name, typeName);
             (*it)->OnDetach();
             m_Components.erase(it);
             break;

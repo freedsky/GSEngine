@@ -169,7 +169,7 @@ TiledLoadReport ParseMapText(std::string_view json, std::string_view sourceName,
     const auto fail = [&report, &where](std::string reason) {
         report.ok = false;
         report.error = std::move(reason);
-        EVA_LOG_ERROR("[tiled] {}: {}", where, report.error);
+        GS_LOG_ERROR("[tiled] {}: {}", where, report.error);
         return report;
     };
 
@@ -415,9 +415,9 @@ TiledLoadReport ParseMapText(std::string_view json, std::string_view sourceName,
     report.ok = true;
 
     for (const std::string& warning : report.warnings) {
-        EVA_LOG_WARN("[tiled] {}: {}", where, warning);
+        GS_LOG_WARN("[tiled] {}: {}", where, warning);
     }
-    EVA_LOG_INFO("[tiled] 地图 {}: {}x{} 格（{}x{}px）| 图层 {} | 对象 {} | 图块集 {}", where,
+    GS_LOG_INFO("[tiled] 地图 {}: {}x{} 格（{}x{}px）| 图层 {} | 对象 {} | 图块集 {}", where,
                  width, height, width * tileWidth, height * tileHeight, out.Layers().size(),
                  out.Objects().size(), out.Tilesets().size());
     return report;
@@ -439,7 +439,7 @@ TiledLoadReport TiledJsonLoader::LoadText(std::string_view json, std::string_vie
         const std::string where =
             sourceName.empty() ? std::string("(内存)") : std::string(sourceName);
         report.error = std::format("地图数据格式错误（字段类型不符？）: {}", e.what());
-        EVA_LOG_ERROR("[tiled] {}: {}", where, report.error);
+        GS_LOG_ERROR("[tiled] {}: {}", where, report.error);
         return report;
     }
 }
@@ -450,7 +450,7 @@ TiledLoadReport TiledJsonLoader::LoadFile(std::string_view path, Tilemap& out) {
         TiledLoadReport report;
         // ReadText 已经打了"打开文件失败"，这里补"哪个地图"这层上下文。
         report.error = std::format("读取地图文件失败: {}", path);
-        EVA_LOG_ERROR("[tiled] {}", report.error);
+        GS_LOG_ERROR("[tiled] {}", report.error);
         return report;
     }
     return LoadText(*text, path, out);

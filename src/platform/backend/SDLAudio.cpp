@@ -94,7 +94,7 @@ bool SDLAudioDevice::Init() {
     // SDL_InitSubSystem 在 SDL 尚未初始化时会先把 SDL 本身拉起来，
     // 所以这里不依赖 SDLWindow 的初始化顺序。
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        EVA_LOG_ERROR("SDLAudio: SDL_INIT_AUDIO 失败: {}", SDL_GetError());
+        GS_LOG_ERROR("SDLAudio: SDL_INIT_AUDIO 失败: {}", SDL_GetError());
         return false;
     }
 
@@ -106,7 +106,7 @@ bool SDLAudioDevice::Init() {
 
     const SDL_AudioDeviceID device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want);
     if (device == 0) {
-        EVA_LOG_ERROR("SDLAudio: 打开默认输出设备失败: {}", SDL_GetError());
+        GS_LOG_ERROR("SDLAudio: 打开默认输出设备失败: {}", SDL_GetError());
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
@@ -118,20 +118,20 @@ bool SDLAudioDevice::Init() {
     int sampleFrames = 0;
     if (SDL_GetAudioDeviceFormat(device, &have, &sampleFrames)) {
         if (have.format == want.format && have.channels == want.channels && have.freq == want.freq) {
-            EVA_LOG_INFO("SDLAudio: 设备已就绪 | {} Hz {} ch {} | 缓冲 {} 帧", have.freq,
+            GS_LOG_INFO("SDLAudio: 设备已就绪 | {} Hz {} ch {} | 缓冲 {} 帧", have.freq,
                          have.channels, FormatName(have.format), sampleFrames);
         } else {
             // 不是失败，也不是"我们让了步"：Windows 的音频端点有自己的原生格式
             // （常见是 7.1 = 8 声道，或 44.1kHz），SDL 直接沿用了它。
             // 每路流在 SDL_BindAudioStream 时会把自己的输出端设成这个格式，
             // 转换（含声道数、采样率、位深）全在 SDL 内部完成，音质不受影响。
-            EVA_LOG_INFO("SDLAudio: 设备原生格式 {} Hz {} ch {}（请求 {} Hz {} ch F32 未被采纳，不影响播放）",
+            GS_LOG_INFO("SDLAudio: 设备原生格式 {} Hz {} ch {}（请求 {} Hz {} ch F32 未被采纳，不影响播放）",
                          have.freq, have.channels, FormatName(have.format), want.freq,
                          want.channels);
         }
     }
 
-    EVA_LOG_INFO("SDLAudio: 混音由 SDL 音频线程完成 | 每路声音一个独立流并绑定到同一设备");
+    GS_LOG_INFO("SDLAudio: 混音由 SDL 音频线程完成 | 每路声音一个独立流并绑定到同一设备");
     return true;
 }
 
@@ -149,12 +149,12 @@ void SDLAudioDevice::Shutdown() {
     SDL_CloseAudioDevice(static_cast<SDL_AudioDeviceID>(m_Device));
     m_Device = 0;
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
-    EVA_LOG_INFO("SDLAudio: 设备已关闭（回收 {} 路）", active);
+    GS_LOG_INFO("SDLAudio: 设备已关闭（回收 {} 路）", active);
 }
 
 std::optional<SoundData> SDLAudioDevice::LoadWav(std::string_view path) {
     if (path.empty()) {
-        EVA_LOG_WARN("SDLAudio::LoadWav: 路径为空");
+        GS_LOG_WARN("SDLAudio::LoadWav: 路径为空");
         return std::nullopt;
     }
 
@@ -165,13 +165,13 @@ std::optional<SoundData> SDLAudioDevice::LoadWav(std::string_view path) {
     Uint8* buffer = nullptr;
     Uint32 length = 0;
     if (!SDL_LoadWAV(file.c_str(), &spec, &buffer, &length)) {
-        EVA_LOG_ERROR("SDLAudio: 读取 WAV 失败 {}: {}", file, SDL_GetError());
+        GS_LOG_ERROR("SDLAudio: 读取 WAV 失败 {}: {}", file, SDL_GetError());
         return std::nullopt;
     }
 
     const std::optional<SampleFormat> format = FromSDLFormat(spec.format);
     if (!format) {
-        EVA_LOG_ERROR("SDLAudio: 不支持的采样格式（{} bit, float={}），只接受 U8/S16/F32: {}",
+        GS_LOG_ERROR("SDLAudio: 不支持的采样格式（{} bit, float={}），只接受 U8/S16/F32: {}",
                       static_cast<int>(SDL_AUDIO_BITSIZE(spec.format)),
                       SDL_AUDIO_ISFLOAT(spec.format) != 0, file);
         SDL_free(buffer);
@@ -180,7 +180,7 @@ std::optional<SoundData> SDLAudioDevice::LoadWav(std::string_view path) {
 
     const int frameBytes = BytesPerSample(*format) * spec.channels;
     if (spec.freq <= 0 || spec.channels <= 0 || frameBytes <= 0 || length == 0) {
-        EVA_LOG_ERROR("SDLAudio: WAV 头信息不合法（{} Hz, {} ch）: {}", spec.freq, spec.channels,
+        GS_LOG_ERROR("SDLAudio: WAV 头信息不合法（{} Hz, {} ch）: {}", spec.freq, spec.channels,
                       file);
         SDL_free(buffer);
         return std::nullopt;
@@ -200,11 +200,11 @@ std::optional<SoundData> SDLAudioDevice::LoadWav(std::string_view path) {
     out.duration =
         static_cast<float>(frameAligned / frameBytes) / static_cast<float>(spec.freq);
     if (!out.IsValid()) {
-        EVA_LOG_ERROR("SDLAudio: 解码结果为空: {}", file);
+        GS_LOG_ERROR("SDLAudio: 解码结果为空: {}", file);
         return std::nullopt;
     }
 
-    EVA_LOG_INFO("SDLAudio: 已加载 {} | {} Hz {} ch {} | {} KB | {:.2f}s", file, out.spec.sampleRate,
+    GS_LOG_INFO("SDLAudio: 已加载 {} | {} Hz {} ch {} | {} KB | {:.2f}s", file, out.spec.sampleRate,
                  out.spec.channels, BytesPerSample(out.spec.format) * 8, out.pcm.size() / 1024,
                  out.duration);
     return out;
@@ -216,15 +216,15 @@ SoundHandle SDLAudioDevice::Play(const SoundData& sound, AudioBus bus, float vol
         return kInvalidSound;
     }
     if (!sound.IsValid()) {
-        EVA_LOG_WARN("SDLAudio::Play: SoundData 无效，忽略");
+        GS_LOG_WARN("SDLAudio::Play: SoundData 无效，忽略");
         return kInvalidSound;
     }
     if (!IsValidBus(bus)) {
-        EVA_LOG_WARN("SDLAudio::Play: 未知总线 {}，忽略", static_cast<int>(bus));
+        GS_LOG_WARN("SDLAudio::Play: 未知总线 {}，忽略", static_cast<int>(bus));
         return kInvalidSound;
     }
     if (sound.pcm.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        EVA_LOG_ERROR("SDLAudio::Play: PCM 超过 2GB，SDL 接口按 int 计长，拒绝播放");
+        GS_LOG_ERROR("SDLAudio::Play: PCM 超过 2GB，SDL 接口按 int 计长，拒绝播放");
         return kInvalidSound;
     }
 
@@ -234,13 +234,13 @@ SoundHandle SDLAudioDevice::Play(const SoundData& sound, AudioBus bus, float vol
     // 这样我们不必关心设备到底是 F32 还是 S16、48k 还是 44.1k。
     SDL_AudioStream* stream = SDL_CreateAudioStream(&src, nullptr);
     if (!stream) {
-        EVA_LOG_ERROR("SDLAudio::Play: 创建流失败: {}", SDL_GetError());
+        GS_LOG_ERROR("SDLAudio::Play: 创建流失败: {}", SDL_GetError());
         return kInvalidSound;
     }
 
     const SDL_AudioDeviceID device = static_cast<SDL_AudioDeviceID>(m_Device);
     if (!SDL_BindAudioStream(device, stream)) {
-        EVA_LOG_ERROR("SDLAudio::Play: 绑定流失败: {}", SDL_GetError());
+        GS_LOG_ERROR("SDLAudio::Play: 绑定流失败: {}", SDL_GetError());
         SDL_DestroyAudioStream(stream);
         return kInvalidSound;
     }
@@ -286,13 +286,13 @@ SoundHandle SDLAudioDevice::Play(const SoundData& sound, AudioBus bus, float vol
     // 也不要整条音效变成哑的。
     firstBytes = AlignDownToFrame(firstBytes, added.srcFrameBytes);
     if (firstBytes <= 0) {
-        EVA_LOG_ERROR("SDLAudio::Play: 数据不足一帧（{} 字节），忽略", sound.pcm.size());
+        GS_LOG_ERROR("SDLAudio::Play: 数据不足一帧（{} 字节），忽略", sound.pcm.size());
         DestroyVoice(m_Voices.size() - 1);
         return kInvalidSound;
     }
 
     if (!SDL_PutAudioStreamData(added.stream, sound.pcm.data(), firstBytes)) {
-        EVA_LOG_ERROR("SDLAudio::Play: 写入数据失败: {}", SDL_GetError());
+        GS_LOG_ERROR("SDLAudio::Play: 写入数据失败: {}", SDL_GetError());
         DestroyVoice(m_Voices.size() - 1);
         return kInvalidSound;
     }
@@ -302,7 +302,7 @@ SoundHandle SDLAudioDevice::Play(const SoundData& sound, AudioBus bus, float vol
         added.loopOffset = static_cast<std::size_t>(firstBytes) % added.pcm.size();
     }
 
-    EVA_LOG_TRACE("SDLAudio: 播放 handle={} bus={} loop={} vol={:.2f} | 活跃 {} 路", handle,
+    GS_LOG_TRACE("SDLAudio: 播放 handle={} bus={} loop={} vol={:.2f} | 活跃 {} 路", handle,
                   static_cast<int>(bus), loop, added.volume, m_Voices.size());
     return handle;
 }
@@ -337,13 +337,13 @@ void SDLAudioDevice::StopAll() {
         DestroyVoice(m_Voices.size() - 1);
     }
     if (active > 0) {
-        EVA_LOG_INFO("SDLAudio: 已停止全部 {} 路", active);
+        GS_LOG_INFO("SDLAudio: 已停止全部 {} 路", active);
     }
 }
 
 void SDLAudioDevice::SetBusVolume(AudioBus bus, float volume) {
     if (!IsValidBus(bus)) {
-        EVA_LOG_WARN("SDLAudio::SetBusVolume: 未知总线 {}", static_cast<int>(bus));
+        GS_LOG_WARN("SDLAudio::SetBusVolume: 未知总线 {}", static_cast<int>(bus));
         return;
     }
     m_BusVolume[BusIndex(bus)] = Clamp01(volume);
@@ -370,7 +370,7 @@ void SDLAudioDevice::Update() {
         const int queued = SDL_GetAudioStreamQueued(voice.stream);
 
         if (queued < 0) {
-            EVA_LOG_WARN("SDLAudio: 查询队列失败，回收 handle={}: {}", voice.handle, SDL_GetError());
+            GS_LOG_WARN("SDLAudio: 查询队列失败，回收 handle={}: {}", voice.handle, SDL_GetError());
             DestroyVoice(i); // swap-erase 后当前位置已经是另一个 Voice，不能 ++i
             continue;
         }
@@ -390,7 +390,7 @@ void SDLAudioDevice::Update() {
             // 提前截断产生咔哒声。真有设备能排空的话 queued == 0 也被 <= 覆盖。
             const int tailBytes = voice.srcFrameBytes * 16;
             if (queued <= tailBytes) {
-                EVA_LOG_TRACE("SDLAudio: handle={} 播放完毕，回收（queued={}）", voice.handle,
+                GS_LOG_TRACE("SDLAudio: handle={} 播放完毕，回收（queued={}）", voice.handle,
                               queued);
                 DestroyVoice(i);
                 continue;
@@ -511,7 +511,7 @@ void SDLAudioDevice::RefillLoop(Voice& voice) {
             static bool loggedOnce = false;
             if (!loggedOnce) {
                 loggedOnce = true;
-                EVA_LOG_ERROR("SDLAudio: 循环补料失败（后续同类错误不再打印）: {}",
+                GS_LOG_ERROR("SDLAudio: 循环补料失败（后续同类错误不再打印）: {}",
                               SDL_GetError());
             }
             return; // 别在失败的流上死循环

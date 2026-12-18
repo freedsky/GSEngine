@@ -44,8 +44,8 @@ public:
     // 每帧更新。带 owner：这是组件访问所属实体与兄弟组件的唯一正规途径。
     // 默认空实现——纯数据组件（如标记组件）不需要逐帧做什么。
     virtual void Update(Entity& owner, float deltaSeconds) {
-        EVA_UNUSED(owner);
-        EVA_UNUSED(deltaSeconds);
+        GS_UNUSED(owner);
+        GS_UNUSED(deltaSeconds);
     }
 
     // ---- 序列化 ----
@@ -53,12 +53,12 @@ public:
     // 这样加一个新组件 = 加一个类，序列化层不用改（开闭原则的落点）。
     //
     // ToJson 输出的是"组件参数"对象，不含 type 字段——type 由序列化层加。
-    virtual void ToJson(nlohmann::json& out) const { EVA_UNUSED(out); }
+    virtual void ToJson(nlohmann::json& out) const { GS_UNUSED(out); }
 
     // 返回 false 表示数据不合法（缺字段、类型不对）。
     // 序列化层据此决定"跳过该组件并警告"还是"保留默认值继续"。
     virtual bool FromJson(const nlohmann::json& in) {
-        EVA_UNUSED(in);
+        GS_UNUSED(in);
         return true;
     }
 

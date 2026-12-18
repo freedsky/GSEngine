@@ -146,7 +146,7 @@ void DebugDraw::Text(const glm::vec2& position, std::string_view text, const glm
         // 要靠读源码才能查出来。只告警一次（调试绘制常在每帧路径上）。
         if (!g_WarnedNoText) {
             g_WarnedNoText = true;
-            EVA_LOG_WARN("DebugDraw: 未绑定 TextRenderer，Text() 调用被忽略");
+            GS_LOG_WARN("DebugDraw: 未绑定 TextRenderer，Text() 调用被忽略");
         }
         return;
     }

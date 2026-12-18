@@ -112,7 +112,7 @@ bool Log::IsEnabled(LogLevel level) noexcept {
 void Log::Init() {
     g_ColorEnabled = DetectColorSupport();
 
-    const std::string level = GetEnv("EVA_LOG_LEVEL");
+    const std::string level = GetEnv("GS_LOG_LEVEL");
     if (!level.empty()) {
         const std::string_view value{level};
         if (value == "trace") {

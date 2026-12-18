@@ -72,9 +72,9 @@ void SDLInput::OnEvent(const Event& event) {
             }
 
             if (!IsValidKey(key)) {
-                // Release 下 EVA_ASSERT 会消失，所以 return 必须留在 if 里，
+                // Release 下 GS_ASSERT 会消失，所以 return 必须留在 if 里，
                 // 不能只靠断言来防越界。
-                EVA_ASSERT(false, "Key 取值越界");
+                GS_ASSERT(false, "Key 取值越界");
                 return;
             }
             const std::size_t index = static_cast<std::size_t>(key);
@@ -98,7 +98,7 @@ void SDLInput::OnEvent(const Event& event) {
             }
 
             if (!IsValidKey(key)) {
-                EVA_ASSERT(false, "Key 取值越界");
+                GS_ASSERT(false, "Key 取值越界");
                 return;
             }
             const std::size_t index = static_cast<std::size_t>(key);
@@ -126,7 +126,7 @@ void SDLInput::OnEvent(const Event& event) {
         case EventType::MouseButtonPressed: {
             const auto& buttonEvent = static_cast<const MouseButtonPressedEvent&>(event);
             if (!IsValidButton(buttonEvent.GetButton())) {
-                EVA_ASSERT(false, "MouseButton 取值越界");
+                GS_ASSERT(false, "MouseButton 取值越界");
                 return;
             }
             const std::size_t index = static_cast<std::size_t>(buttonEvent.GetButton());
@@ -140,7 +140,7 @@ void SDLInput::OnEvent(const Event& event) {
         case EventType::MouseButtonReleased: {
             const auto& buttonEvent = static_cast<const MouseButtonReleasedEvent&>(event);
             if (!IsValidButton(buttonEvent.GetButton())) {
-                EVA_ASSERT(false, "MouseButton 取值越界");
+                GS_ASSERT(false, "MouseButton 取值越界");
                 return;
             }
             const std::size_t index = static_cast<std::size_t>(buttonEvent.GetButton());

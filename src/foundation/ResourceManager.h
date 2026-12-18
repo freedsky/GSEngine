@@ -48,7 +48,7 @@ public:
     //
     // 同一路径重复调用返回同一指针，不会重复解码或上传。
     // 失败返回 nullptr 并记录日志；**失败不缓存**，下次调用会重新尝试
-    // （磁盘上后放的文件、或先设置 EVA_ASSETS 再重试，都能生效）。
+    // （磁盘上后放的文件、或先设置 GS_ASSETS 再重试，都能生效）。
     [[nodiscard]] const ITexture* LoadTexture(std::string_view relativePath);
 
     // 加载着色器。key 是缓存键（通常就是 name，例如 "sprite"）。

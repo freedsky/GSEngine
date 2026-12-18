@@ -80,7 +80,7 @@ void LogInfoLog(std::string_view log) {
     for (const std::string_view line : SplitLines(log)) {
         const std::string_view trimmed = TrimRight(line);
         if (!trimmed.empty()) {
-            EVA_LOG_ERROR("  {}", trimmed);
+            GS_LOG_ERROR("  {}", trimmed);
         }
     }
 }
@@ -90,9 +90,9 @@ void LogSourceContext(std::string_view code, int errorLine, int radius) {
     const int first = std::max(1, errorLine - radius);
     const int last = std::min(static_cast<int>(lines.size()), errorLine + radius);
 
-    EVA_LOG_ERROR("--- 源码 {}-{} 行 ---", first, last);
+    GS_LOG_ERROR("--- 源码 {}-{} 行 ---", first, last);
     for (int number = first; number <= last; ++number) {
-        EVA_LOG_ERROR("{:>4} | {}", number, TrimRight(lines[static_cast<std::size_t>(number - 1)]));
+        GS_LOG_ERROR("{:>4} | {}", number, TrimRight(lines[static_cast<std::size_t>(number - 1)]));
     }
 }
 
@@ -122,7 +122,7 @@ GLuint CompileStage(GLenum type, const ShaderSource& source, const char* stageNa
         log.resize(static_cast<std::size_t>(written));
     }
 
-    EVA_LOG_ERROR("Shader '{}' 编译失败 ({})", source.name, stageName);
+    GS_LOG_ERROR("Shader '{}' 编译失败 ({})", source.name, stageName);
     LogInfoLog(log);
 
     const int errorLine = ParseErrorLine(log);
@@ -146,7 +146,7 @@ void LogProgramError(const ShaderSource& source, GLuint program) {
         log.resize(static_cast<std::size_t>(written));
     }
 
-    EVA_LOG_ERROR("Shader '{}' 链接失败", source.name);
+    GS_LOG_ERROR("Shader '{}' 链接失败", source.name);
     LogInfoLog(log);
 }
 
@@ -221,7 +221,7 @@ private:
 
         if (location < 0) {
             // 只警告一次：缓存里已经记下 -1，后续查询不会重复刷屏。
-            EVA_LOG_WARN("Shader '{}' 中不存在 uniform: {}", m_Name, key);
+            GS_LOG_WARN("Shader '{}' 中不存在 uniform: {}", m_Name, key);
         }
         return location;
     }

@@ -55,7 +55,7 @@ void PreciseSleeper::Sleep(double seconds) {
 
     if (!m_Reported) {
         m_Reported = true;
-        EVA_LOG_WARN("PreciseSleeper: 无高精度定时器，退化为 sleep_for——"
+        GS_LOG_WARN("PreciseSleeper: 无高精度定时器，退化为 sleep_for——"
                      "帧率上限会偏低（实测请求 15ms 实际睡 20ms，60fps 会跑成 34fps）");
     }
     std::this_thread::sleep_for(std::chrono::duration<double>(seconds));

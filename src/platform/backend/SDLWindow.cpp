@@ -118,7 +118,7 @@ MouseButton ToMouseButton(Uint8 button) noexcept {
 
 SDLWindow::SDLWindow(const WindowDesc& desc) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
-        EVA_LOG_ERROR("SDL 视频子系统初始化失败: {}", SDL_GetError());
+        GS_LOG_ERROR("SDL 视频子系统初始化失败: {}", SDL_GetError());
         return;
     }
 
@@ -141,14 +141,14 @@ SDLWindow::SDLWindow(const WindowDesc& desc) {
 
     m_Window = SDL_CreateWindow(desc.title, desc.width, desc.height, flags);
     if (m_Window == nullptr) {
-        EVA_LOG_ERROR("窗口创建失败: {}", SDL_GetError());
+        GS_LOG_ERROR("窗口创建失败: {}", SDL_GetError());
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;
     }
 
     m_GLContext = SDL_GL_CreateContext(m_Window);
     if (m_GLContext == nullptr) {
-        EVA_LOG_ERROR("GL 上下文创建失败: {}", SDL_GetError());
+        GS_LOG_ERROR("GL 上下文创建失败: {}", SDL_GetError());
         SDL_DestroyWindow(m_Window);
         m_Window = nullptr;
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -156,20 +156,20 @@ SDLWindow::SDLWindow(const WindowDesc& desc) {
     }
 
     if (!SDL_GL_MakeCurrent(m_Window, static_cast<SDL_GLContext>(m_GLContext))) {
-        EVA_LOG_WARN("SDL_GL_MakeCurrent 失败: {}", SDL_GetError());
+        GS_LOG_WARN("SDL_GL_MakeCurrent 失败: {}", SDL_GetError());
     }
 
     if (!SDL_GL_SetSwapInterval(desc.vsync ? 1 : 0)) {
-        EVA_LOG_WARN("垂直同步设置失败: {}", SDL_GetError());
+        GS_LOG_WARN("垂直同步设置失败: {}", SDL_GetError());
     }
 
     // 诊断用：确认 vsync 是否真的被接受，以及窗口所在显示器的刷新率。
     int swapInterval = -1;
     if (SDL_GL_GetSwapInterval(&swapInterval)) {
-        EVA_LOG_INFO("SwapInterval: requested={} actual={}",
+        GS_LOG_INFO("SwapInterval: requested={} actual={}",
                      desc.vsync ? 1 : 0, swapInterval);
     } else {
-        EVA_LOG_WARN("查询 SwapInterval 失败: {}", SDL_GetError());
+        GS_LOG_WARN("查询 SwapInterval 失败: {}", SDL_GetError());
     }
 
     const SDL_DisplayID display = SDL_GetDisplayForWindow(m_Window);
@@ -177,11 +177,11 @@ SDLWindow::SDLWindow(const WindowDesc& desc) {
         display != 0 ? SDL_GetCurrentDisplayMode(display) : nullptr;
     if (mode != nullptr) {
         m_RefreshRate = mode->refresh_rate;
-        EVA_LOG_INFO("显示模式: {}x{} @ {:.2f}Hz", mode->w, mode->h, mode->refresh_rate);
+        GS_LOG_INFO("显示模式: {}x{} @ {:.2f}Hz", mode->w, mode->h, mode->refresh_rate);
     }
 
     const char* driver = SDL_GetCurrentVideoDriver();
-    EVA_LOG_INFO("窗口已创建: {}x{} \"{}\" (视频驱动: {})",
+    GS_LOG_INFO("窗口已创建: {}x{} \"{}\" (视频驱动: {})",
                  desc.width, desc.height, desc.title,
                  driver != nullptr ? driver : "unknown");
 }
@@ -334,9 +334,9 @@ void SDLWindow::SetTextInputEnabled(bool enabled) {
         // 不调这个函数就永远收不到 SDL_EVENT_TEXT_INPUT——比"收不到"更糟的是
         // 它不报任何错，表现为"打字没反应"，很容易被误判成事件翻译写错了。
         if (!SDL_StartTextInput(m_Window)) {
-            EVA_LOG_WARN("开启文本输入失败: {}", SDL_GetError());
+            GS_LOG_WARN("开启文本输入失败: {}", SDL_GetError());
         } else {
-            EVA_LOG_INFO("文本输入已开启（输入法激活时会吞按键，属平台行为）");
+            GS_LOG_INFO("文本输入已开启（输入法激活时会吞按键，属平台行为）");
         }
     } else {
         SDL_StopTextInput(m_Window);

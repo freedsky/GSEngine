@@ -61,7 +61,7 @@ public:
 
         for (auto it = m_Components.begin(); it != m_Components.end(); ++it) {
             if (auto* existing = dynamic_cast<T*>(it->get())) {
-                EVA_LOG_WARN("Entity '{}': 重复添加组件 '{}'，旧组件被替换", name,
+                GS_LOG_WARN("Entity '{}': 重复添加组件 '{}'，旧组件被替换", name,
                              existing->TypeName());
                 existing->OnDetach();
                 m_Components.erase(it);

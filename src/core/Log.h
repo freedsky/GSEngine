@@ -44,17 +44,17 @@ public:
 
 } // namespace gs
 
-#define EVA_LOG_TRACE(...) \
+#define GS_LOG_TRACE(...) \
     ::gs::Log::WriteF(::gs::LogLevel::Trace, __FILE__, __LINE__, __VA_ARGS__)
 
-#define EVA_LOG_INFO(...) \
+#define GS_LOG_INFO(...) \
     ::gs::Log::WriteF(::gs::LogLevel::Info, __FILE__, __LINE__, __VA_ARGS__)
 
-#define EVA_LOG_WARN(...) \
+#define GS_LOG_WARN(...) \
     ::gs::Log::WriteF(::gs::LogLevel::Warn, __FILE__, __LINE__, __VA_ARGS__)
 
-#define EVA_LOG_ERROR(...) \
+#define GS_LOG_ERROR(...) \
     ::gs::Log::WriteF(::gs::LogLevel::Error, __FILE__, __LINE__, __VA_ARGS__)
 
-#define EVA_LOG_FATAL(...) \
+#define GS_LOG_FATAL(...) \
     ::gs::Log::WriteF(::gs::LogLevel::Fatal, __FILE__, __LINE__, __VA_ARGS__)

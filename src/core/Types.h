@@ -82,4 +82,4 @@ constexpr bool operator!=(const Rect& lhs, const Rect& rhs) noexcept {
 } // namespace gs
 
 // 显式标记"参数未使用"，避免 /W4 下的 C4100。
-#define EVA_UNUSED(value) ((void)(value))
+#define GS_UNUSED(value) ((void)(value))

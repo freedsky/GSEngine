@@ -70,18 +70,18 @@ GLPresenter::GLPresenter() {
 
     m_Shader = CreateShader(source);
     if (!m_Shader) {
-        EVA_LOG_ERROR("Presenter: 呈现着色器编译失败");
+        GS_LOG_ERROR("Presenter: 呈现着色器编译失败");
         return;
     }
 
     glGenVertexArrays(1, &m_Vao);
     if (m_Vao == 0) {
-        EVA_LOG_ERROR("Presenter: glGenVertexArrays 失败");
+        GS_LOG_ERROR("Presenter: glGenVertexArrays 失败");
         return;
     }
 
     m_Valid = true;
-    EVA_LOG_INFO("Presenter 已就绪（整数倍缩放 + letterbox）");
+    GS_LOG_INFO("Presenter 已就绪（整数倍缩放 + letterbox）");
 }
 
 GLPresenter::~GLPresenter() {

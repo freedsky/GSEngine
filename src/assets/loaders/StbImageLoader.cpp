@@ -43,7 +43,7 @@ std::optional<Image> LoadImage(std::string_view path, int desiredChannels) {
     ConfigureStbOnce();
 
     if (desiredChannels < 1 || desiredChannels > 4) {
-        EVA_LOG_WARN("LoadImage: desiredChannels={} 非法（应为 1-4），按 4 处理", desiredChannels);
+        GS_LOG_WARN("LoadImage: desiredChannels={} 非法（应为 1-4），按 4 处理", desiredChannels);
         desiredChannels = 4;
     }
 
@@ -54,7 +54,7 @@ std::optional<Image> LoadImage(std::string_view path, int desiredChannels) {
     }
 
     if (bytes->size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        EVA_LOG_ERROR("图片文件过大: {} ({} 字节)", path, bytes->size());
+        GS_LOG_ERROR("图片文件过大: {} ({} 字节)", path, bytes->size());
         return std::nullopt;
     }
 
@@ -72,7 +72,7 @@ std::optional<Image> LoadImage(std::string_view path, int desiredChannels) {
 
     if (!data) {
         const char* reason = stbi_failure_reason();
-        EVA_LOG_ERROR("图片解码失败: {} ({})", path,
+        GS_LOG_ERROR("图片解码失败: {} ({})", path,
                       reason != nullptr ? reason : "unknown");
         return std::nullopt;
     }

@@ -48,7 +48,7 @@ bool DataTable::Load(std::string_view path, std::string_view tableName, std::str
     if (!text) {
         // ReadText 已记了具体原因（打开失败 / 读失败），这里只补"哪张表"这层上下文。
         const std::string reason = "读取文件失败";
-        EVA_LOG_ERROR("数据表 {}（{}）加载失败: {}", m_Name, m_Path, reason);
+        GS_LOG_ERROR("数据表 {}（{}）加载失败: {}", m_Name, m_Path, reason);
         if (error != nullptr) {
             *error = reason;
         }
@@ -69,7 +69,7 @@ bool DataTable::LoadFromString(std::string_view text, std::string_view tableName
 bool DataTable::Parse(std::string_view text, std::string* error) {
     // 失败收口：日志 + 可选 error 输出，统一返回 false（与 SceneSerializer 同一套写法）。
     const auto fail = [this, error](std::string reason) {
-        EVA_LOG_ERROR("数据表 {} 加载失败: {}", m_Name, reason);
+        GS_LOG_ERROR("数据表 {} 加载失败: {}", m_Name, reason);
         if (error != nullptr) {
             *error = std::move(reason);
         }
@@ -103,7 +103,7 @@ bool DataTable::Parse(std::string_view text, std::string* error) {
     }
     if (rowsIt->empty()) {
         // 空表是合法的（还没写内容），但要留一行日志，免得"表没被读到"和"表本来就是空的"混淆。
-        EVA_LOG_WARN("数据表 {}: rows 是空数组（编辑器还没填内容？）", m_Name);
+        GS_LOG_WARN("数据表 {}: rows 是空数组（编辑器还没填内容？）", m_Name);
         return true;
     }
 
@@ -143,7 +143,7 @@ bool DataTable::Parse(std::string_view text, std::string* error) {
         m_Rows.push_back(Row{std::move(id), std::move(item), static_cast<int>(index)});
     }
 
-    EVA_LOG_INFO("数据表 {}: {} 行，跳过 {} 行，问题 {} 条", m_Name, m_Rows.size(), m_Skipped,
+    GS_LOG_INFO("数据表 {}: {} 行，跳过 {} 行，问题 {} 条", m_Name, m_Rows.size(), m_Skipped,
                  m_Issues.size());
     return true;
 }

@@ -7,12 +7,12 @@
 // 用法（离开作用域自动记账，不需要配对调用）：
 //
 //     void Scene::Update(float dt) {
-//         EVA_PROFILE_SCOPE("Scene::Update");   // 名字要能一眼看出是哪个区段
+//         GS_PROFILE_SCOPE("Scene::Update");   // 名字要能一眼看出是哪个区段
 //         ...
 //     }
 //
 //     void Renderer2D::Flush() {
-//         EVA_PROFILE_FUNCTION();               // 用 __func__ 当名字
+//         GS_PROFILE_FUNCTION();               // 用 __func__ 当名字
 //     }
 //
 // 主循环每帧开头调一次 Profiler::Get().FrameMark()：结算上一帧、开始本帧。
@@ -153,10 +153,10 @@ private:
 // 同一行/同一作用域里要埋两个点时必须用不同名字。
 // 用 __COUNTER__ 而不是 __LINE__：一行写两个埋点（`PROFILE_SCOPE("a"); PROFILE_SCOPE("b");`）
 // 用行号会撞名，计数器不会。
-#define EVA_PROFILE_CONCAT_(a, b) a##b
-#define EVA_PROFILE_CONCAT(a, b) EVA_PROFILE_CONCAT_(a, b)
+#define GS_PROFILE_CONCAT_(a, b) a##b
+#define GS_PROFILE_CONCAT(a, b) GS_PROFILE_CONCAT_(a, b)
 
-#define EVA_PROFILE_SCOPE(name)                                                        \
-    ::gs::ProfileScope EVA_PROFILE_CONCAT(gs_profile_scope_, __COUNTER__)(name)
+#define GS_PROFILE_SCOPE(name)                                                        \
+    ::gs::ProfileScope GS_PROFILE_CONCAT(gs_profile_scope_, __COUNTER__)(name)
 
-#define EVA_PROFILE_FUNCTION() EVA_PROFILE_SCOPE(__func__)
+#define GS_PROFILE_FUNCTION() GS_PROFILE_SCOPE(__func__)

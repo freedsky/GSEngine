@@ -104,7 +104,7 @@ SaveResult SaveGame::Write(int slot, const nlohmann::json& payload) {
 
     const std::string path = SlotPath(slot);
     if (path.empty()) {
-        EVA_LOG_ERROR("存档: 资源根目录不可用，定位不到 saves/");
+        GS_LOG_ERROR("存档: 资源根目录不可用，定位不到 saves/");
         return SaveResult::WriteFailed;
     }
 
@@ -112,7 +112,7 @@ SaveResult SaveGame::Write(int slot, const nlohmann::json& payload) {
     std::error_code ec;
     fs::create_directories(fs::path(Directory()), ec);
     if (ec) {
-        EVA_LOG_ERROR("存档: 建目录 {} 失败 —— {}", Directory(), ec.message());
+        GS_LOG_ERROR("存档: 建目录 {} 失败 —— {}", Directory(), ec.message());
         return SaveResult::WriteFailed;
     }
 
@@ -129,7 +129,7 @@ SaveResult SaveGame::Write(int slot, const nlohmann::json& payload) {
     } catch (const std::exception& error) {
         // payload 里混进 NaN/Inf 这类非有限浮点时 dump 会抛。
         // 不接住的话，异常会从 OnUpdate 一路冒到主循环。
-        EVA_LOG_ERROR("存档: payload 无法序列化 —— {}", error.what());
+        GS_LOG_ERROR("存档: payload 无法序列化 —— {}", error.what());
         return SaveResult::BadPayload;
     }
 
@@ -141,20 +141,20 @@ SaveResult SaveGame::Write(int slot, const nlohmann::json& payload) {
         // 这是"原子写在两个平台上不能共用一份代码"的唯一实际差异。
         std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
         if (!out) {
-            EVA_LOG_ERROR("存档: 打不开临时文件 {}", tmpPath);
+            GS_LOG_ERROR("存档: 打不开临时文件 {}", tmpPath);
             return SaveResult::WriteFailed;
         }
         out.write(text.data(), static_cast<std::streamsize>(text.size()));
         out.flush();
         if (!out) {
-            EVA_LOG_ERROR("存档: 写 {} 失败（磁盘满或权限不足）", tmpPath);
+            GS_LOG_ERROR("存档: 写 {} 失败（磁盘满或权限不足）", tmpPath);
             return SaveResult::WriteFailed;
         }
     }
 
     fs::rename(fs::path(tmpPath), fs::path(path), ec);
     if (ec) {
-        EVA_LOG_ERROR("存档: rename {} → {} 失败 —— {}", tmpPath, path, ec.message());
+        GS_LOG_ERROR("存档: rename {} → {} 失败 —— {}", tmpPath, path, ec.message());
         return SaveResult::WriteFailed;
     }
     return SaveResult::Ok;
@@ -228,7 +228,7 @@ SaveResult SaveGame::Read(int slot, nlohmann::json& out) {
     // 界面显示"版本不支持"而不是"空槽"——否则玩家会以为存档丢了。
     std::string error;
     if (!MigrateSave(payload, version, kVersion, &error)) {
-        EVA_LOG_WARN("存档: 槽 {} 版本 v{} 无法迁到 v{} —— {}", slot, version, kVersion, error);
+        GS_LOG_WARN("存档: 槽 {} 版本 v{} 无法迁到 v{} —— {}", slot, version, kVersion, error);
         return SaveResult::UnsupportedVersion;
     }
 
@@ -246,7 +246,7 @@ bool SaveGame::Delete(int slot) {
     fs::remove(fs::path(path), ec);
     // 文件本来不存在时 remove 返回 false 但不设 ec —— 幂等语义正是这里要的。
     if (ec) {
-        EVA_LOG_WARN("存档: 删除 {} 失败 —— {}", path, ec.message());
+        GS_LOG_WARN("存档: 删除 {} 失败 —— {}", path, ec.message());
         return false;
     }
     return true;

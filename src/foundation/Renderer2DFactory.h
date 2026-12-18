@@ -41,7 +41,7 @@ namespace gs {
     const auto vertexSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.vert"));
     const auto fragmentSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.frag"));
     if (!vertexSource || !fragmentSource) {
-        EVA_LOG_ERROR("Renderer2DFactory: 读取着色器源码失败（shaders/sprite.vert | sprite.frag）");
+        GS_LOG_ERROR("Renderer2DFactory: 读取着色器源码失败（shaders/sprite.vert | sprite.frag）");
         return nullptr;
     }
 
@@ -52,7 +52,7 @@ namespace gs {
 
     auto renderer = CreateRenderer2D(source);
     if (!renderer) {
-        EVA_LOG_ERROR("Renderer2DFactory: Renderer2D 创建失败（着色器编译错误见上面的日志）");
+        GS_LOG_ERROR("Renderer2DFactory: Renderer2D 创建失败（着色器编译错误见上面的日志）");
         return nullptr;
     }
     return renderer;

@@ -52,7 +52,7 @@ struct FrameRect {
 std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText,
                                                        Extent2D atlasSize) {
     if (atlasSize.width <= 0 || atlasSize.height <= 0) {
-        EVA_LOG_ERROR("TextureAtlas: 图集尺寸非法 ({}x{})", atlasSize.width,
+        GS_LOG_ERROR("TextureAtlas: 图集尺寸非法 ({}x{})", atlasSize.width,
                       atlasSize.height);
         return std::nullopt;
     }
@@ -61,13 +61,13 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText
     const std::string text(jsonText);
     const Json root = Json::parse(text, nullptr, false);
     if (root.is_discarded()) {
-        EVA_LOG_ERROR("TextureAtlas: JSON 语法错误");
+        GS_LOG_ERROR("TextureAtlas: JSON 语法错误");
         return std::nullopt;
     }
 
     const auto framesIt = root.find("frames");
     if (framesIt == root.end()) {
-        EVA_LOG_ERROR("TextureAtlas: 缺少 \"frames\" 字段");
+        GS_LOG_ERROR("TextureAtlas: 缺少 \"frames\" 字段");
         return std::nullopt;
     }
 
@@ -82,7 +82,7 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText
         const auto frameIt = node.find("frame");
         if (frameIt == node.end() || !frameIt->is_object()) {
             ++invalidFrames;
-            EVA_LOG_WARN("TextureAtlas: 帧 \"{}\" 缺少 frame 对象", name);
+            GS_LOG_WARN("TextureAtlas: 帧 \"{}\" 缺少 frame 对象", name);
             return;
         }
 
@@ -94,7 +94,7 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText
 
         if (!(rect.w > 0.0) || !(rect.h > 0.0)) {
             ++invalidFrames;
-            EVA_LOG_WARN("TextureAtlas: 帧 \"{}\" 尺寸非法 ({}x{})", name, rect.w,
+            GS_LOG_WARN("TextureAtlas: 帧 \"{}\" 尺寸非法 ({}x{})", name, rect.w,
                          rect.h);
             return;
         }
@@ -104,7 +104,7 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText
         if (rect.x < 0.0 || rect.y < 0.0 || rect.x + rect.w > atlasW ||
             rect.y + rect.h > atlasH) {
             ++invalidFrames;
-            EVA_LOG_WARN("TextureAtlas: 帧 \"{}\" 超出图集范围 ({}x{} @ {}x{})", name,
+            GS_LOG_WARN("TextureAtlas: 帧 \"{}\" 超出图集范围 ({}x{} @ {}x{})", name,
                          rect.w, rect.h, atlasW, atlasH);
             return;
         }
@@ -118,7 +118,7 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText
 
         if (!atlas.m_Frames.emplace(name, frame).second) {
             // 重名：保留先出现的那个，后面的忽略。
-            EVA_LOG_WARN("TextureAtlas: 帧名重复 \"{}\"，忽略后者", name);
+            GS_LOG_WARN("TextureAtlas: 帧名重复 \"{}\"，忽略后者", name);
         }
     };
 
@@ -133,23 +133,23 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromJson(std::string_view jsonText
             const auto nameIt = item.find("filename");
             if (nameIt == item.end() || !nameIt->is_string()) {
                 ++invalidFrames;
-                EVA_LOG_WARN("TextureAtlas: 数组格式的帧缺少 filename");
+                GS_LOG_WARN("TextureAtlas: 数组格式的帧缺少 filename");
                 continue;
             }
             addFrame(nameIt->get<std::string>(), item);
         }
     } else {
-        EVA_LOG_ERROR("TextureAtlas: \"frames\" 既不是对象也不是数组");
+        GS_LOG_ERROR("TextureAtlas: \"frames\" 既不是对象也不是数组");
         return std::nullopt;
     }
 
     if (atlas.m_Frames.empty()) {
-        EVA_LOG_ERROR("TextureAtlas: 没有任何有效帧（跳过 {} 个非法条目）",
+        GS_LOG_ERROR("TextureAtlas: 没有任何有效帧（跳过 {} 个非法条目）",
                       invalidFrames);
         return std::nullopt;
     }
 
-    EVA_LOG_INFO("图集已解析: {} 帧（跳过 {} 个非法条目，图集 {}x{}）",
+    GS_LOG_INFO("图集已解析: {} 帧（跳过 {} 个非法条目，图集 {}x{}）",
                  atlas.m_Frames.size(), invalidFrames, atlasSize.width,
                  atlasSize.height);
     return atlas;
@@ -160,7 +160,7 @@ std::optional<TextureAtlas> TextureAtlas::LoadFromFile(std::string_view path,
     const std::string resolved =
         IsAbsolutePath(path) ? std::string(path) : AssetPaths::PathOf(path);
     if (resolved.empty()) {
-        EVA_LOG_ERROR("TextureAtlas: 资源根不可用，无法加载 {}", path);
+        GS_LOG_ERROR("TextureAtlas: 资源根不可用，无法加载 {}", path);
         return std::nullopt;
     }
 
@@ -182,7 +182,7 @@ const AtlasFrame* TextureAtlas::Get(std::string_view name) const {
     // 不报错的话根本无从下手。同名只报一次，避免每帧刷屏。
     static std::unordered_set<std::string> warned;
     if (warned.emplace(key).second) {
-        EVA_LOG_WARN("TextureAtlas: 不存在的帧 \"{}\"", key);
+        GS_LOG_WARN("TextureAtlas: 不存在的帧 \"{}\"", key);
     }
     return nullptr;
 }

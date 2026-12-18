@@ -49,14 +49,14 @@ private:
 
 GLTexture::GLTexture(const Image& image, const TextureDesc& desc) {
     if (image.Empty()) {
-        EVA_LOG_ERROR("CreateTexture: Image 为空");
+        GS_LOG_ERROR("CreateTexture: Image 为空");
         return;
     }
 
     // 统一走 RGBA：LoadImage 默认就是 4 通道。
     // 其他通道数在这里明确拒绝，避免按错误的行宽读取像素。
     if (image.channels != 4) {
-        EVA_LOG_ERROR("CreateTexture: 需要 RGBA 图像，实际 {} 通道（请用 LoadImage 默认参数）",
+        GS_LOG_ERROR("CreateTexture: 需要 RGBA 图像，实际 {} 通道（请用 LoadImage 默认参数）",
                       image.channels);
         return;
     }
@@ -64,7 +64,7 @@ GLTexture::GLTexture(const Image& image, const TextureDesc& desc) {
     const int width = desc.width != 0 ? desc.width : image.width;
     const int height = desc.height != 0 ? desc.height : image.height;
     if (width != image.width || height != image.height) {
-        EVA_LOG_ERROR("CreateTexture: desc 尺寸 {}x{} 与 Image {}x{} 不一致",
+        GS_LOG_ERROR("CreateTexture: desc 尺寸 {}x{} 与 Image {}x{} 不一致",
                       width, height, image.width, image.height);
         return;
     }
@@ -76,7 +76,7 @@ GLTexture::GLTexture(const Image& image, const TextureDesc& desc) {
     GLuint id = 0;
     glGenTextures(1, &id);
     if (id == 0) {
-        EVA_LOG_ERROR("CreateTexture: glGenTextures 失败");
+        GS_LOG_ERROR("CreateTexture: glGenTextures 失败");
         return;
     }
 
@@ -114,7 +114,7 @@ GLTexture::GLTexture(const Image& image, const TextureDesc& desc) {
     glBindTexture(GL_TEXTURE_2D, 0);
 
     if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
-        EVA_LOG_ERROR("CreateTexture 失败: 0x{:04X}（{}x{}）",
+        GS_LOG_ERROR("CreateTexture 失败: 0x{:04X}（{}x{}）",
                       static_cast<unsigned>(error), width, height);
         glDeleteTextures(1, &id);
         return;
@@ -129,16 +129,16 @@ GLTexture::GLTexture(const Image& image, const TextureDesc& desc) {
 
 bool GLTexture::Upload(const Image& image) {
     if (m_Id == 0) {
-        EVA_LOG_ERROR("GLTexture::Upload: 纹理无效（创建失败过）");
+        GS_LOG_ERROR("GLTexture::Upload: 纹理无效（创建失败过）");
         return false;
     }
     // 下面两种情况**根本不碰 GPU**，所以旧内容一定还在。
     if (image.Empty()) {
-        EVA_LOG_ERROR("GLTexture::Upload: Image 为空，保留旧内容");
+        GS_LOG_ERROR("GLTexture::Upload: Image 为空，保留旧内容");
         return false;
     }
     if (image.channels != 4) {
-        EVA_LOG_ERROR("GLTexture::Upload: 需要 RGBA 图像，实际 {} 通道（请用 LoadImage 默认参数）",
+        GS_LOG_ERROR("GLTexture::Upload: 需要 RGBA 图像，实际 {} 通道（请用 LoadImage 默认参数）",
                       image.channels);
         return false;
     }
@@ -153,13 +153,13 @@ bool GLTexture::Upload(const Image& image) {
         // 常见路径：只是改了像素。SubImage 不重新分配存储，也不影响过滤/环绕参数。
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_Width, m_Height, GL_RGBA, GL_UNSIGNED_BYTE,
                         image.pixels.data());
-        EVA_LOG_INFO("纹理内容已原地更新 {}x{}", m_Width, m_Height);
+        GS_LOG_INFO("纹理内容已原地更新 {}x{}", m_Width, m_Height);
     } else {
         // 尺寸变了：必须重建存储。**纹理名不变**，所以指针与所有引用继续有效，
         // 但图集 UV 是按旧尺寸算的——调用方要自己知道"这张图不能随便改尺寸"。
         glTexImage2D(GL_TEXTURE_2D, 0, m_InternalFormat, image.width, image.height, 0, GL_RGBA,
                      GL_UNSIGNED_BYTE, image.pixels.data());
-        EVA_LOG_INFO("纹理尺寸变化 {}x{} → {}x{}（存储已重建）", m_Width, m_Height, image.width,
+        GS_LOG_INFO("纹理尺寸变化 {}x{} → {}x{}（存储已重建）", m_Width, m_Height, image.width,
                      image.height);
         m_Width = image.width;
         m_Height = image.height;
@@ -171,7 +171,7 @@ bool GLTexture::Upload(const Image& image) {
     glBindTexture(GL_TEXTURE_2D, 0);
 
     if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
-        EVA_LOG_ERROR("GLTexture::Upload 失败: 0x{:04X}（{}x{}）", static_cast<unsigned>(error),
+        GS_LOG_ERROR("GLTexture::Upload 失败: 0x{:04X}（{}x{}）", static_cast<unsigned>(error),
                       image.width, image.height);
         return false;
     }

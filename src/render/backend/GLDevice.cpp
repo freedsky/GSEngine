@@ -38,7 +38,7 @@ bool GLDevice::Init(IWindow& window) {
 
     // 返回 0 表示加载失败。失败后把状态清干净，IsValid 语义由调用方判断。
     if (gladLoadGLLoader(LoadGLProcess) == 0) {
-        EVA_LOG_ERROR("glad 加载 OpenGL 函数失败");
+        GS_LOG_ERROR("glad 加载 OpenGL 函数失败");
         m_Window = nullptr;
         g_LoaderWindow = nullptr;
         return false;
@@ -47,7 +47,7 @@ bool GLDevice::Init(IWindow& window) {
     // gladLoadGLLoader 成功不代表版本够：GL 2.1 上下文也能加载，
     // 但 3.3 的函数指针会是空的。GLAD_GL_VERSION_3_3 是运行时标志。
     if (GLAD_GL_VERSION_3_3 == 0) {
-        EVA_LOG_ERROR("当前上下文不是 OpenGL 3.3 Core，引擎无法运行");
+        GS_LOG_ERROR("当前上下文不是 OpenGL 3.3 Core，引擎无法运行");
         m_Window = nullptr;
         g_LoaderWindow = nullptr;
         return false;
@@ -55,7 +55,7 @@ bool GLDevice::Init(IWindow& window) {
 
     const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-    EVA_LOG_INFO("OpenGL {} | {}", version != nullptr ? version : "unknown",
+    GS_LOG_INFO("OpenGL {} | {}", version != nullptr ? version : "unknown",
                  renderer != nullptr ? renderer : "unknown");
 
     // 2D 渲染约定（见 docs/CONVENTIONS.md 与 M2 设计）：
@@ -73,7 +73,7 @@ bool GLDevice::Init(IWindow& window) {
 
     const GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
-        EVA_LOG_WARN("Init 结束时存在 GL 错误: 0x{:04X}", static_cast<unsigned>(error));
+        GS_LOG_WARN("Init 结束时存在 GL 错误: 0x{:04X}", static_cast<unsigned>(error));
     }
 
     return true;

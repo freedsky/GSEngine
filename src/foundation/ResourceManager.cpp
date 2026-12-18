@@ -41,7 +41,7 @@ bool LogOnceForFailure(std::string_view path) {
 
 const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
     if (relativePath.empty()) {
-        EVA_LOG_WARN("ResourceManager::LoadTexture: 路径为空");
+        GS_LOG_WARN("ResourceManager::LoadTexture: 路径为空");
         return nullptr;
     }
 
@@ -55,9 +55,9 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
     const std::string path =
         IsAbsolutePath(relativePath) ? key : AssetPaths::PathOf(relativePath);
     if (path.empty()) {
-        // PathOf 返回空串表示资源根不可用（没有 assets/ 且没有 EVA_ASSETS）。
+        // PathOf 返回空串表示资源根不可用（没有 assets/ 且没有 GS_ASSETS）。
         if (LogOnceForFailure(key)) {
-            EVA_LOG_ERROR("ResourceManager: 资源根不可用，无法加载 {}", key);
+            GS_LOG_ERROR("ResourceManager: 资源根不可用，无法加载 {}", key);
         }
         return nullptr;
     }
@@ -71,7 +71,7 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
     auto texture = CreateTexture(*image);
     if (!texture) {
         if (LogOnceForFailure(key)) {
-            EVA_LOG_ERROR("ResourceManager: 纹理上传失败: {}", path);
+            GS_LOG_ERROR("ResourceManager: 纹理上传失败: {}", path);
         }
         return nullptr;
     }
@@ -87,14 +87,14 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
         return it->second.get();
     }
 
-    EVA_LOG_INFO("纹理已加载: {} ({}x{})", key, width, height);
+    GS_LOG_INFO("纹理已加载: {} ({}x{})", key, width, height);
     return it->second.get();
 }
 
 const IShader* ResourceManager::LoadShader(std::string_view key,
                                           const ShaderSource& source) {
     if (key.empty()) {
-        EVA_LOG_WARN("ResourceManager::LoadShader: key 为空");
+        GS_LOG_WARN("ResourceManager::LoadShader: key 为空");
         return nullptr;
     }
 
@@ -108,7 +108,7 @@ const IShader* ResourceManager::LoadShader(std::string_view key,
     auto shader = CreateShader(source);
     if (!shader) {
         if (LogOnceForFailure(cacheKey)) {
-            EVA_LOG_ERROR("ResourceManager: 着色器创建失败: {}", cacheKey);
+            GS_LOG_ERROR("ResourceManager: 着色器创建失败: {}", cacheKey);
         }
         return nullptr;
     }
@@ -119,13 +119,13 @@ const IShader* ResourceManager::LoadShader(std::string_view key,
         return it->second.get();
     }
 
-    EVA_LOG_INFO("着色器已编译: {}", cacheKey);
+    GS_LOG_INFO("着色器已编译: {}", cacheKey);
     return it->second.get();
 }
 
 bool ResourceManager::ReloadTexture(std::string_view relativePath) {
     if (relativePath.empty()) {
-        EVA_LOG_WARN("ResourceManager::ReloadTexture: 路径为空");
+        GS_LOG_WARN("ResourceManager::ReloadTexture: 路径为空");
         return false;
     }
 
@@ -134,21 +134,21 @@ bool ResourceManager::ReloadTexture(std::string_view relativePath) {
     if (it == m_Textures.end()) {
         // 没加载过的资源不存在"重载"这回事。不在这里顺手 Load：
         // 热重载的触发源是文件变化，静默加载一个从没被用到的资源只会浪费显存。
-        EVA_LOG_WARN("ResourceManager::ReloadTexture: {} 尚未加载，忽略", key);
+        GS_LOG_WARN("ResourceManager::ReloadTexture: {} 尚未加载，忽略", key);
         return false;
     }
 
     const std::string path =
         IsAbsolutePath(relativePath) ? key : AssetPaths::PathOf(relativePath);
     if (path.empty()) {
-        EVA_LOG_ERROR("ResourceManager: 资源根不可用，无法重载 {}", key);
+        GS_LOG_ERROR("ResourceManager: 资源根不可用，无法重载 {}", key);
         return false;
     }
 
     const auto image = LoadImage(path, 4);
     if (!image) {
         // 只报这一次：解码失败时旧纹理原封不动，画面不会变白。
-        EVA_LOG_ERROR("ResourceManager: 重载解码失败 {}（旧纹理保留）", key);
+        GS_LOG_ERROR("ResourceManager: 重载解码失败 {}（旧纹理保留）", key);
         return false;
     }
 
@@ -157,11 +157,11 @@ bool ResourceManager::ReloadTexture(std::string_view relativePath) {
     const int oldHeight = texture->Height();
 
     if (!texture->Upload(*image)) {
-        EVA_LOG_ERROR("ResourceManager: 重载上传失败 {}", key);
+        GS_LOG_ERROR("ResourceManager: 重载上传失败 {}", key);
         return false;
     }
 
-    EVA_LOG_INFO("纹理已重载: {} ({}x{}{})", key, image->width, image->height,
+    GS_LOG_INFO("纹理已重载: {} ({}x{}{})", key, image->width, image->height,
                  (oldWidth == image->width && oldHeight == image->height)
                      ? ""
                      : ", 尺寸变化，图集 UV 需要重新算");
@@ -185,7 +185,7 @@ std::size_t ResourceManager::ReloadAllTextures() {
         }
     }
 
-    EVA_LOG_INFO("资源重载: {}/{} 张纹理", succeeded, keys.size());
+    GS_LOG_INFO("资源重载: {}/{} 张纹理", succeeded, keys.size());
     return succeeded;
 }
 void ResourceManager::Clear() {
@@ -199,7 +199,7 @@ void ResourceManager::Clear() {
     m_Shaders.clear();
 
     if (textures != 0 || shaders != 0) {
-        EVA_LOG_INFO("ResourceManager 已释放 {} 张纹理、{} 个着色器", textures,
+        GS_LOG_INFO("ResourceManager 已释放 {} 张纹理、{} 个着色器", textures,
                      shaders);
     }
 }

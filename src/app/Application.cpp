@@ -66,7 +66,7 @@ Application::Application(const AppConfig& config) : m_Config(config) {
     m_TargetFps = m_Config.targetFps;
 
     if (!Initialize()) {
-        EVA_LOG_ERROR("Application 初始化失败");
+        GS_LOG_ERROR("Application 初始化失败");
     }
 }
 
@@ -86,7 +86,7 @@ bool Application::Initialize() {
         .vsync = m_Config.vsync,
     });
     if (!m_Window) {
-        EVA_LOG_ERROR("窗口创建失败");
+        GS_LOG_ERROR("窗口创建失败");
         return false;
     }
 
@@ -96,10 +96,10 @@ bool Application::Initialize() {
         const float hz = m_Window->DisplayRefreshRate();
         m_TargetFps = (hz > 1.0f) ? static_cast<int>(std::lround(hz)) : 0;
         if (m_TargetFps > 0) {
-            EVA_LOG_INFO("目标帧率: {} fps（自动取显示器刷新率；targetfps 0 关闭限速）",
+            GS_LOG_INFO("目标帧率: {} fps（自动取显示器刷新率；targetfps 0 关闭限速）",
                          m_TargetFps);
         } else {
-            EVA_LOG_WARN(
+            GS_LOG_WARN(
                 "目标帧率: 读不到显示器刷新率，不限制——帧率可能超过刷新率，"
                 "多渲染的那一遍会被覆盖丢弃（见 IWindow::DisplayRefreshRate 的注释）");
         }
@@ -107,13 +107,13 @@ bool Application::Initialize() {
 
     m_Input = CreateInput();
     if (!m_Input) {
-        EVA_LOG_ERROR("输入系统创建失败");
+        GS_LOG_ERROR("输入系统创建失败");
         return false;
     }
 
     m_Device = CreateDevice();
     if (!m_Device || !m_Device->Init(*m_Window)) {
-        EVA_LOG_ERROR("渲染设备初始化失败");
+        GS_LOG_ERROR("渲染设备初始化失败");
         return false;
     }
 
@@ -121,7 +121,7 @@ bool Application::Initialize() {
     // 对象一定要创建——EngineContext 里存的是它的引用，Layer 据此可以无脑调用。
     m_Audio = std::make_unique<AudioSystem>();
     if (!m_Audio->Init()) {
-        EVA_LOG_WARN("音频初始化失败，将以无声模式运行");
+        GS_LOG_WARN("音频初始化失败，将以无声模式运行");
     }
 
     // 资源缓存：全引擎唯一一份，所有层共用同一张纹理。
@@ -151,14 +151,14 @@ bool Application::Initialize() {
         if (!m_Framebuffer || !m_Presenter) {
             // 降级而不是失败：游戏逻辑本身不依赖虚拟分辨率，
             // 因为呈现层坏掉就整个游戏起不来，代价太大。但日志必须是 ERROR 级别。
-            EVA_LOG_ERROR("虚拟分辨率初始化失败，退回直接渲染到窗口");
+            GS_LOG_ERROR("虚拟分辨率初始化失败，退回直接渲染到窗口");
             m_Framebuffer.reset();
             m_Presenter.reset();
         } else {
             m_Context->renderSize = Extent2D{desc.width, desc.height};
             const PresentRect rect =
                 ComputePresentRect(m_Context->renderSize, m_Context->windowSize);
-            EVA_LOG_INFO("虚拟分辨率 {}x{} → 窗口 {}x{}（{:g} 倍，偏移 {},{})",
+            GS_LOG_INFO("虚拟分辨率 {}x{} → 窗口 {}x{}（{:g} 倍，偏移 {},{})",
                          desc.width, desc.height, m_Context->windowSize.width,
                          m_Context->windowSize.height,
                          static_cast<double>(rect.width) / desc.width, rect.x,
@@ -167,7 +167,7 @@ bool Application::Initialize() {
     }
 
     m_Initialized = true;
-    EVA_LOG_INFO("Application 初始化完成 ({}x{})", m_Config.width, m_Config.height);
+    GS_LOG_INFO("Application 初始化完成 ({}x{})", m_Config.width, m_Config.height);
     return true;
 }
 
@@ -210,7 +210,7 @@ void Application::Shutdown() {
 
 void Application::PushLayer(std::unique_ptr<Layer> layer) {
     if (!layer) {
-        EVA_LOG_WARN("Application::PushLayer 收到空指针，已忽略");
+        GS_LOG_WARN("Application::PushLayer 收到空指针，已忽略");
         return;
     }
     m_PendingLayers.push_back(PendingLayer{std::move(layer), false});
@@ -218,7 +218,7 @@ void Application::PushLayer(std::unique_ptr<Layer> layer) {
 
 void Application::PushOverlay(std::unique_ptr<Layer> overlay) {
     if (!overlay) {
-        EVA_LOG_WARN("Application::PushOverlay 收到空指针，已忽略");
+        GS_LOG_WARN("Application::PushOverlay 收到空指针，已忽略");
         return;
     }
     m_PendingLayers.push_back(PendingLayer{std::move(overlay), true});
@@ -248,7 +248,7 @@ void Application::ApplyPendingLayers() {
             m_Layers.PushLayer(std::move(item.layer));
         }
 
-        EVA_LOG_INFO("Layer attached: {}", raw->GetName());
+        GS_LOG_INFO("Layer attached: {}", raw->GetName());
     }
 }
 
@@ -290,7 +290,7 @@ void Application::Update(float frameSeconds) {
     {
         // 子区段：固定步长循环跑了几轮是帧时间抖动的常见来源
         // （上一帧欠了两步，这一帧就要补），单独计时才看得出来。
-        EVA_PROFILE_SCOPE("Update/Fixed");
+        GS_PROFILE_SCOPE("Update/Fixed");
         while (m_Accumulator >= kFixedDt && steps < kMaxFixedSteps) {
             for (auto& layer : m_Layers) {
                 layer->OnFixedUpdate(static_cast<float>(kFixedDt));
@@ -308,7 +308,7 @@ void Application::Update(float frameSeconds) {
 
     // 可变步长：动画、UI、相机平滑。
     {
-        EVA_PROFILE_SCOPE("Update/Layers");
+        GS_PROFILE_SCOPE("Update/Layers");
         for (auto& layer : m_Layers) {
             layer->OnUpdate(frameSeconds);
         }
@@ -330,7 +330,7 @@ void Application::Render() {
 
     m_Device->BeginFrame();
     {
-        EVA_PROFILE_SCOPE("Render/Layers");
+        GS_PROFILE_SCOPE("Render/Layers");
         for (auto& layer : m_Layers) {
             layer->OnRender();
         }
@@ -340,7 +340,7 @@ void Application::Render() {
         // 名字叫 Blit 而不是 Present：这一段只量"把 320×240 放大画到窗口"这一步（通常几十微秒），
         // 真正的呈现/等垂直同步发生在下面的 SwapBuffers 里，那是另一段。
         // 早先把这段叫 Present、又没给 Swap 插桩，结果 Render 有 2.1ms 找不到归属。
-        EVA_PROFILE_SCOPE("Render/Blit");
+        GS_PROFILE_SCOPE("Render/Blit");
         m_Framebuffer->Unbind();   // 切回默认帧缓冲，否则会画到纹理里
         // Presenter 自己会重设视口（先整窗清黑，再设整数倍矩形），
         // 所以这里不需要额外恢复 Device 的视口。
@@ -352,7 +352,7 @@ void Application::Render() {
         // SwapBuffers 是**真正会阻塞**的一步（vsync / 队列满），也是帧时间的主要去向。
         // 它单独成段才看得出"vsync 到底有没有生效"：165Hz 下正常应≈6.06ms，
         // 远小于这个数就说明垂直同步没起作用（M3 就记过 165Hz 跑 330fps 的现象）。
-        EVA_PROFILE_SCOPE("Render/Swap");
+        GS_PROFILE_SCOPE("Render/Swap");
         m_Device->EndFrame();
     }
 }
@@ -397,7 +397,7 @@ void Application::LimitFrameRate() {
     }
 
     // 单独成段：CSV 里 Idle 的占比就是"限速到底省下了多少"。
-    EVA_PROFILE_SCOPE("Idle");
+    GS_PROFILE_SCOPE("Idle");
 
     // 目标帧率很高时（预算不到 3 倍的提交提前量）按比例缩，
     // 否则 2ms 的提前量会把 1ms 的预算整个吃光，等于悄悄关掉限速。
@@ -433,7 +433,7 @@ void Application::LogStats(float frameSeconds) {
         return;
     }
 
-    EVA_LOG_INFO("fps≈{:.1f} frames={} fixedSteps={}",
+    GS_LOG_INFO("fps≈{:.1f} frames={} fixedSteps={}",
                  m_FrameCount / m_StatsTimer, m_FrameCount, m_FixedStepsLastFrame);
 
     m_StatsTimer = 0.0;
@@ -442,7 +442,7 @@ void Application::LogStats(float frameSeconds) {
 
 void Application::Run() {
     if (!IsValid()) {
-        EVA_LOG_ERROR("Application 未初始化，Run() 直接返回");
+        GS_LOG_ERROR("Application 未初始化，Run() 直接返回");
         return;
     }
 
@@ -456,7 +456,7 @@ void Application::Run() {
 
     while (m_Running && !m_Window->ShouldClose()) {
         // 帧标记必须是最先做的：它把**上一帧**结算进环形缓冲、再开始本帧计时。
-        // 少了这一句，所有 EVA_PROFILE_SCOPE 都会静默跳过（BeginScope 只会告警一次），
+        // 少了这一句，所有 GS_PROFILE_SCOPE 都会静默跳过（BeginScope 只会告警一次），
         // 表现是"prof save 说没有可导出的帧"——排查时先看这行在不在。
         Profiler::Get().FrameMark();
 
@@ -465,7 +465,7 @@ void Application::Run() {
         {
             // 事件阶段单独计时：输入风暴（拖窗口、连按）会把这一段的耗时顶起来，
             // 和 Update/Render 的曲线对不上时，一眼能看出是不是事件在处理上卡了。
-            EVA_PROFILE_SCOPE("Events");
+            GS_PROFILE_SCOPE("Events");
             m_Input->NewFrame();
             ProcessEvents();
         }
@@ -479,11 +479,11 @@ void Application::Run() {
         m_Context->frameTime = TimeStep(static_cast<float>(frame));
 
         {
-            EVA_PROFILE_SCOPE("Update");
+            GS_PROFILE_SCOPE("Update");
             Update(static_cast<float>(frame));
         }
         {
-            EVA_PROFILE_SCOPE("Render");
+            GS_PROFILE_SCOPE("Render");
             Render();
         }
         LogStats(static_cast<float>(frame));
@@ -494,7 +494,7 @@ void Application::Run() {
     }
 
     m_Running = false;
-    EVA_LOG_INFO("主循环结束");
+    GS_LOG_INFO("主循环结束");
 }
 
 void Application::Close() {

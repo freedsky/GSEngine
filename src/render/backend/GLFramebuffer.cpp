@@ -90,13 +90,13 @@ private:
 
 GLFramebuffer::GLFramebuffer(const FramebufferDesc& desc) : m_Desc(desc) {
     if (desc.width <= 0 || desc.height <= 0) {
-        EVA_LOG_ERROR("Framebuffer: 尺寸非法 ({}x{})", desc.width, desc.height);
+        GS_LOG_ERROR("Framebuffer: 尺寸非法 ({}x{})", desc.width, desc.height);
         return;
     }
 
     glGenFramebuffers(1, &m_Fbo);
     if (m_Fbo == 0) {
-        EVA_LOG_ERROR("Framebuffer: glGenFramebuffers 失败");
+        GS_LOG_ERROR("Framebuffer: glGenFramebuffers 失败");
         return;
     }
 
@@ -105,7 +105,7 @@ GLFramebuffer::GLFramebuffer(const FramebufferDesc& desc) : m_Desc(desc) {
         return;
     }
 
-    EVA_LOG_INFO("Framebuffer 已创建: {}x{}（{}）", m_Width, m_Height,
+    GS_LOG_INFO("Framebuffer 已创建: {}x{}（{}）", m_Width, m_Height,
                  desc.filter == TextureFilter::Nearest ? "Nearest" : "Linear");
 }
 
@@ -123,7 +123,7 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
     GLuint textureId = 0;
     glGenTextures(1, &textureId);
     if (textureId == 0) {
-        EVA_LOG_ERROR("Framebuffer: glGenTextures 失败");
+        GS_LOG_ERROR("Framebuffer: glGenTextures 失败");
         return false;
     }
 
@@ -151,7 +151,7 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
 
     const GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
-        EVA_LOG_ERROR("Framebuffer: 颜色附件创建失败 (GL error 0x{:X})", error);
+        GS_LOG_ERROR("Framebuffer: 颜色附件创建失败 (GL error 0x{:X})", error);
         glDeleteTextures(1, &textureId);
         return false;
     }
@@ -164,7 +164,7 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     if (status != GL_FRAMEBUFFER_COMPLETE) {
-        EVA_LOG_ERROR("Framebuffer 不完整 (status 0x{:X})", status);
+        GS_LOG_ERROR("Framebuffer 不完整 (status 0x{:X})", status);
         glDeleteTextures(1, &textureId);
         return false;
     }
@@ -178,7 +178,7 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
 
 bool GLFramebuffer::Resize(int width, int height) {
     if (width <= 0 || height <= 0) {
-        EVA_LOG_ERROR("Framebuffer::Resize: 尺寸非法 ({}x{})", width, height);
+        GS_LOG_ERROR("Framebuffer::Resize: 尺寸非法 ({}x{})", width, height);
         return false;
     }
     if (width == m_Width && height == m_Height) {
@@ -197,7 +197,7 @@ bool GLFramebuffer::Resize(int width, int height) {
         return false;
     }
 
-    EVA_LOG_INFO("Framebuffer 已重建: {}x{}", m_Width, m_Height);
+    GS_LOG_INFO("Framebuffer 已重建: {}x{}", m_Width, m_Height);
     return true;
 }
 

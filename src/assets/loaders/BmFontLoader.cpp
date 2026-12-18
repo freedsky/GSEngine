@@ -101,7 +101,7 @@ constexpr bool IsBlank(char c) {
 
 std::optional<FontData> BmFontLoader::Parse(std::string_view fntText) {
     if (fntText.empty()) {
-        EVA_LOG_ERROR("BmFontLoader: 文本为空");
+        GS_LOG_ERROR("BmFontLoader: 文本为空");
         return std::nullopt;
     }
 
@@ -175,15 +175,15 @@ std::optional<FontData> BmFontLoader::Parse(std::string_view fntText) {
     }
 
     if (!hasCommon || scaleW <= 0 || scaleH <= 0) {
-        EVA_LOG_ERROR("BmFontLoader: 缺少 common 段或 scaleW/scaleH 无效（{}x{}）", scaleW, scaleH);
+        GS_LOG_ERROR("BmFontLoader: 缺少 common 段或 scaleW/scaleH 无效（{}x{}）", scaleW, scaleH);
         return std::nullopt;
     }
     if (rawChars.empty()) {
-        EVA_LOG_ERROR("BmFontLoader: 没有任何 char 行");
+        GS_LOG_ERROR("BmFontLoader: 没有任何 char 行");
         return std::nullopt;
     }
     if (font.m_LineHeight <= 0) {
-        EVA_LOG_ERROR("BmFontLoader: lineHeight 无效（{}）", font.m_LineHeight);
+        GS_LOG_ERROR("BmFontLoader: lineHeight 无效（{}）", font.m_LineHeight);
         return std::nullopt;
     }
 
@@ -215,7 +215,7 @@ std::optional<FontData> BmFontLoader::LoadFromFile(std::string_view relativePath
     const std::string resolved =
         IsAbsolutePath(relativePath) ? std::string(relativePath) : AssetPaths::PathOf(relativePath);
     if (resolved.empty()) {
-        EVA_LOG_ERROR("BmFontLoader: 资源根不可用，无法加载 {}", relativePath);
+        GS_LOG_ERROR("BmFontLoader: 资源根不可用，无法加载 {}", relativePath);
         return std::nullopt;
     }
 

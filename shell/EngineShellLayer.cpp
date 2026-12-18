@@ -32,14 +32,14 @@ void EngineShellLayer::OnAttach(gs::EngineContext& ctx) {
     // ① 渲染器：着色器源码由工厂读（render 层自己不碰文件）。
     m_Renderer2D = gs::CreateSpriteRenderer();
     if (m_Renderer2D == nullptr) {
-        EVA_LOG_ERROR("Shell: Renderer2D 创建失败，画面不会出现（看上面的着色器日志）");
+        GS_LOG_ERROR("Shell: Renderer2D 创建失败，画面不会出现（看上面的着色器日志）");
         return;
     }
 
     // ② 字体：16px 雅黑，含中文。pixel8 只有 95 个 ASCII，画不了下面这几行字。
     const std::optional<gs::FontData> font = gs::BmFontLoader::LoadFromFile(kFontPath);
     if (!font) {
-        EVA_LOG_ERROR("Shell: 字体加载失败 {}", kFontPath);
+        GS_LOG_ERROR("Shell: 字体加载失败 {}", kFontPath);
         return;
     }
     m_Font = *font;
@@ -47,11 +47,11 @@ void EngineShellLayer::OnAttach(gs::EngineContext& ctx) {
     // ③ 纹理：图集归 ResourceManager 所有，这里只借指针。
     const gs::ITexture* atlas = ctx.resources.LoadTexture(m_Font.PagePath());
     if (atlas == nullptr || !m_Text.SetFont(&m_Font, atlas)) {
-        EVA_LOG_ERROR("Shell: 字体绑定失败 {}", m_Font.PagePath());
+        GS_LOG_ERROR("Shell: 字体绑定失败 {}", m_Font.PagePath());
         return;
     }
     if (!m_Overlay.Init(m_Font, atlas)) {
-        EVA_LOG_WARN("Shell: 调试 HUD 初始化失败（F2 不会有反应，但不影响主画面）");
+        GS_LOG_WARN("Shell: 调试 HUD 初始化失败（F2 不会有反应，但不影响主画面）");
     }
 
     // ④ 相机：视口是整个渲染目标；position 是**视口中心**，
@@ -63,7 +63,7 @@ void EngineShellLayer::OnAttach(gs::EngineContext& ctx) {
     ctx.device.SetClearColor(kClearColor);
     m_Ready = true;
 
-    EVA_LOG_INFO("Shell: 就绪 | 渲染目标 {}x{} | 字体 {} | F2 调试面板 · F1 控制台",
+    GS_LOG_INFO("Shell: 就绪 | 渲染目标 {}x{} | 字体 {} | F2 调试面板 · F1 控制台",
                  ctx.renderSize.width, ctx.renderSize.height, kFontPath);
 }
 

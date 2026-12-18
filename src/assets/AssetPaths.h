@@ -9,13 +9,13 @@ namespace gs {
 // 资源根目录定位与路径拼接。
 //
 // 查找优先级：
-//   1. 环境变量 EVA_ASSETS（开发/CI 可指向任意目录）
+//   1. 环境变量 GS_ASSETS（开发/CI 可指向任意目录）
 //   2. 从当前工作目录向上最多 5 层，找到包含 assets/ 的目录
 //
 // 关于"当前工作目录"而不是"exe 目录"：
 //   C++ 标准没有获取可执行文件路径的接口，而 assets 层不允许直接调 SDL/Win32。
 //   在 VS 里运行时工作目录是工程根，双击 exe 时是 exe 所在目录——两种场景都能
-//   向上找到 assets/。若工作目录被改到别处，用 EVA_ASSETS 覆盖即可。
+//   向上找到 assets/。若工作目录被改到别处，用 GS_ASSETS 覆盖即可。
 //
 // 结果只解析一次并缓存；SetRootForTests 可以覆盖或强制重新探测。
 class AssetPaths {
