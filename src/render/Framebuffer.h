@@ -5,7 +5,7 @@
 #include "core/Types.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 
@@ -65,4 +65,4 @@ protected:
 [[nodiscard]] std::unique_ptr<IFramebuffer> CreateFramebuffer(
     const FramebufferDesc& desc = {});
 
-} // namespace eva
+} // namespace gs

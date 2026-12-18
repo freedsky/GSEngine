@@ -21,7 +21,7 @@
 
 #include <glm/glm.hpp>
 
-namespace eva {
+namespace gs {
 
 // 一步的补间时长与输入缓冲窗口。
 //
@@ -212,4 +212,4 @@ private:
     GridMoveTuning m_Tuning;
 };
 
-} // namespace eva
+} // namespace gs

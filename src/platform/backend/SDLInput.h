@@ -9,7 +9,7 @@
 
 #include "platform/Input.h"
 
-namespace eva {
+namespace gs {
 
 // IInput 的实现：状态完全由事件驱动，不直接向 SDL 查询键盘/鼠标。
 //
@@ -93,4 +93,4 @@ private:
     bool m_Enabled = true;
 };
 
-} // namespace eva
+} // namespace gs

@@ -11,7 +11,7 @@
 #include "core/Types.h"
 #include "framework/tilemap/Tileset.h"
 
-namespace eva {
+namespace gs {
 
 // 地图里的一个矩形对象（传送点、出生点、宝箱位置）。
 //
@@ -225,4 +225,4 @@ private:
     std::vector<MapObject> m_Objects;
 };
 
-} // namespace eva
+} // namespace gs

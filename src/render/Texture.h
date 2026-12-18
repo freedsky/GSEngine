@@ -4,7 +4,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 struct Image;
 
@@ -75,4 +75,4 @@ protected:
 [[nodiscard]] std::shared_ptr<ITexture> CreateTexture(const Image& image,
                                                       const TextureDesc& desc = {});
 
-} // namespace eva
+} // namespace gs

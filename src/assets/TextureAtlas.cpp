@@ -11,7 +11,7 @@
 #include "core/Log.h"
 #include "platform/FileSystem.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 using Json = nlohmann::json;
@@ -191,4 +191,4 @@ bool TextureAtlas::Contains(std::string_view name) const {
     return m_Frames.find(std::string(name)) != m_Frames.end();
 }
 
-} // namespace eva
+} // namespace gs

@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace eva {
+namespace gs {
 
 void RegisterAppCommands(Console& console, Application& app) {
     console.Register("quit", "quit          退出程序",
@@ -63,4 +63,4 @@ void RegisterAppCommands(Console& console, Application& app) {
         });
 }
 
-} // namespace eva
+} // namespace gs

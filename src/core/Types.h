@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace eva {
+namespace gs {
 
 // ---- 基础整数 / 浮点别名 ----------------------------------------------------
 // 引擎内部统一使用固定宽度类型，避免 int / long 在不同平台上的差异。
@@ -79,7 +79,7 @@ constexpr bool operator!=(const Rect& lhs, const Rect& rhs) noexcept {
     return !(lhs == rhs);
 }
 
-} // namespace eva
+} // namespace gs
 
 // 显式标记"参数未使用"，避免 /W4 下的 C4100。
 #define EVA_UNUSED(value) ((void)(value))

@@ -11,7 +11,7 @@
 #include "core/Types.h"
 #include "platform/Audio.h"
 
-namespace eva {
+namespace gs {
 
 // 音频门面：把游戏侧的"按名字播音效 / 播 BGM"翻译成设备层的句柄操作。
 //
@@ -153,4 +153,4 @@ private:
     bool m_Initialized = false;
 };
 
-} // namespace eva
+} // namespace gs

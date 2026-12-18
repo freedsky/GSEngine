@@ -1,6 +1,6 @@
 #include "framework/ui/UIElement.h"
 
-namespace eva {
+namespace gs {
 
 Rect UIElement::WorldBounds() const noexcept {
     const glm::vec2 world = WorldPosition();
@@ -113,4 +113,4 @@ bool UIElement::Cancel() {
     return m_Parent != nullptr && m_Parent->Cancel();
 }
 
-} // namespace eva
+} // namespace gs

@@ -1,6 +1,6 @@
 #include "core/Utf8.h"
 
-namespace eva {
+namespace gs {
 namespace utf8 {
 
 usize Decode(std::string_view s, u32* codepoint) noexcept {
@@ -93,4 +93,4 @@ bool IsValid(std::string_view s) noexcept {
 }
 
 } // namespace utf8
-} // namespace eva
+} // namespace gs

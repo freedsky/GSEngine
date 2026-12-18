@@ -11,7 +11,7 @@
 #include <optional>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 using Json = nlohmann::json;
@@ -408,4 +408,4 @@ void AudioSystem::StopTrack(Track& track) noexcept {
     track = Track{};
 }
 
-} // namespace eva
+} // namespace gs

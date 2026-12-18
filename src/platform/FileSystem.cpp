@@ -10,7 +10,7 @@
 #include <system_error>
 #include <vector>
 
-namespace eva {
+namespace gs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -102,4 +102,4 @@ std::optional<i64> FileSystem::LastWriteTime(std::string_view path) {
     return static_cast<i64>(seconds.count());
 }
 
-} // namespace eva
+} // namespace gs

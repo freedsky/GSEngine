@@ -8,7 +8,7 @@
 #include "assets/FontData.h"
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class IRenderer2D;
 class ITexture;
@@ -102,4 +102,4 @@ private:
     std::vector<LineRange> m_Lines;
 };
 
-} // namespace eva
+} // namespace gs

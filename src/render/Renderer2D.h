@@ -8,7 +8,7 @@
 #include "core/Types.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 
 class Camera2D;
 struct ShaderSource;
@@ -98,4 +98,4 @@ protected:
 [[nodiscard]] std::unique_ptr<IRenderer2D> CreateRenderer2D(
     const ShaderSource& spriteShader);
 
-} // namespace eva
+} // namespace gs

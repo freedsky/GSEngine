@@ -5,7 +5,7 @@
 
 #include "core/Log.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // tint（0..1 的浮点）→ RGBA8 打包。
@@ -210,4 +210,4 @@ void SpriteBatch::End() {
     }
 }
 
-} // namespace eva
+} // namespace gs

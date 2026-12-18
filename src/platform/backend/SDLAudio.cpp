@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 float Clamp01(float value) noexcept {
@@ -528,4 +528,4 @@ std::unique_ptr<IAudioDevice> CreateAudioDevice() {
     return std::make_unique<SDLAudioDevice>();
 }
 
-} // namespace eva
+} // namespace gs

@@ -6,7 +6,7 @@
 #include "render/Renderer2D.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 一块九宫格的几何：左上角 + 尺寸。
@@ -108,4 +108,4 @@ void UIPanel::OnDraw(UIDrawContext& ctx) {
     }
 }
 
-} // namespace eva
+} // namespace gs

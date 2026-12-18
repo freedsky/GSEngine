@@ -5,7 +5,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // ---- Handle -----------------------------------------------------------------
 // 世代句柄：槽位索引 + 世代计数。
@@ -192,4 +192,4 @@ void SlotMap<T>::Clear() {
     m_AliveCount = 0;
 }
 
-} // namespace eva
+} // namespace gs

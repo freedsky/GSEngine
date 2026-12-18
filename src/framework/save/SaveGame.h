@@ -18,7 +18,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace eva {
+namespace gs {
 
 // 读写结果。用枚举而不是 bool：调用方必须区分"槽是空的"与"槽里的文件坏了"——
 // 前者在存档界面显示"（空）"，后者要提示"存档损坏"，一个 bool 分不出来。
@@ -80,4 +80,4 @@ public:
     static void SetDirectoryForTests(std::string directory);
 };
 
-} // namespace eva
+} // namespace gs

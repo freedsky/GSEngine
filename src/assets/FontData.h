@@ -6,7 +6,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class BmFontLoader;
 
@@ -82,4 +82,4 @@ private:
     std::unordered_map<u64, int> m_Kernings;
 };
 
-} // namespace eva
+} // namespace gs

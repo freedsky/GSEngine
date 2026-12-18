@@ -19,7 +19,7 @@
 #include <thread>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 与 docs/CONVENTIONS.md 第 6 节保持一致。
@@ -504,4 +504,4 @@ void Application::Close() {
     }
 }
 
-} // namespace eva
+} // namespace gs

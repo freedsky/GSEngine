@@ -13,7 +13,7 @@
 #include "render/SpriteBatch.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 属性 location 必须与 sprite.vert 里的 layout(location = N) 一致。
@@ -326,4 +326,4 @@ std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader) 
     return renderer;
 }
 
-} // namespace eva
+} // namespace gs

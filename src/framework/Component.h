@@ -6,7 +6,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class Entity;
 
@@ -68,4 +68,4 @@ protected:
     Component() = default;
 };
 
-} // namespace eva
+} // namespace gs

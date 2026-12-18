@@ -16,7 +16,7 @@
 #include "framework/ui/UIElement.h"
 #include "framework/ui/UITheme.h"
 
-namespace eva {
+namespace gs {
 
 class UIPanel : public UIElement {
 public:
@@ -49,4 +49,4 @@ private:
     bool m_HitTestable = false;
 };
 
-} // namespace eva
+} // namespace gs

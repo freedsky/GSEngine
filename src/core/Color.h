@@ -8,7 +8,7 @@
 * 返回Color结构体
 */
 
-namespace eva {
+namespace gs {
 
 // sRGB 颜色，四个分量都是 0..1 的浮点数。
 // 2D 像素风不做 Gamma 校正，颜色值直接进着色器（见 docs/CONVENTIONS.md）。
@@ -69,4 +69,4 @@ constexpr bool operator!=(const Color& lhs, const Color& rhs) noexcept {
     return !(lhs == rhs);
 }
 
-} // namespace eva
+} // namespace gs

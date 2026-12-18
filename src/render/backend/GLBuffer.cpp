@@ -8,7 +8,7 @@
 #include <memory>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 GLenum ToGLUsage(BufferUsage usage) noexcept {
@@ -219,4 +219,4 @@ std::shared_ptr<IVertexArray> CreateVertexArray() {
     return array->IsValid() ? array : nullptr;
 }
 
-} // namespace eva
+} // namespace gs

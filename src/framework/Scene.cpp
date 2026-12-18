@@ -8,7 +8,7 @@
 #include "render/Sprite.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 
 // ---- 实体 ----
 
@@ -146,4 +146,4 @@ void Scene::FlushDestroyQueue() {
     m_PendingDestroy.clear();
 }
 
-} // namespace eva
+} // namespace gs

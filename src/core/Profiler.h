@@ -36,7 +36,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 一条区段样本。startMs 相对**本帧起点**，不是绝对时间。
 struct ProfileSample {
@@ -148,7 +148,7 @@ private:
     bool m_Active = false;
 };
 
-} // namespace eva
+} // namespace gs
 
 // 同一行/同一作用域里要埋两个点时必须用不同名字。
 // 用 __COUNTER__ 而不是 __LINE__：一行写两个埋点（`PROFILE_SCOPE("a"); PROFILE_SCOPE("b");`）
@@ -157,6 +157,6 @@ private:
 #define EVA_PROFILE_CONCAT(a, b) EVA_PROFILE_CONCAT_(a, b)
 
 #define EVA_PROFILE_SCOPE(name)                                                        \
-    ::eva::ProfileScope EVA_PROFILE_CONCAT(eva_profile_scope_, __COUNTER__)(name)
+    ::gs::ProfileScope EVA_PROFILE_CONCAT(gs_profile_scope_, __COUNTER__)(name)
 
 #define EVA_PROFILE_FUNCTION() EVA_PROFILE_SCOPE(__func__)

@@ -6,7 +6,7 @@
 #include "render/Renderer2D.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 凹槽的九宫格边距：图集里 bar_slot 就是 1px 边框。
@@ -130,4 +130,4 @@ void UIBar::OnDraw(UIDrawContext& ctx) {
     ctx.renderer.DrawSprite(sprite);
 }
 
-} // namespace eva
+} // namespace gs

@@ -8,7 +8,7 @@
 
 #include "core/Log.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 using SteadyClock = std::chrono::steady_clock;
@@ -198,4 +198,4 @@ void Profiler::Reset() {
     m_FrameStartMs = 0.0;
 }
 
-} // namespace eva
+} // namespace gs

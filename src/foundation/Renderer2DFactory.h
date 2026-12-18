@@ -30,7 +30,7 @@
 #include "render/Renderer2D.h"
 #include "render/Shader.h"
 
-namespace eva {
+namespace gs {
 
 // 创建使用内建 sprite 着色器的 2D 渲染器。
 //
@@ -58,4 +58,4 @@ namespace eva {
     return renderer;
 }
 
-} // namespace eva
+} // namespace gs

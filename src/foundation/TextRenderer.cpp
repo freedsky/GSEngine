@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 行首禁则：这些字符不许出现在一行的开头。
@@ -296,4 +296,4 @@ TextRenderer& TextRenderer::Draw(IRenderer2D& renderer, std::string_view utf8Tex
     return *this;
 }
 
-} // namespace eva
+} // namespace gs

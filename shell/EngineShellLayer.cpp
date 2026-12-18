@@ -21,23 +21,23 @@ namespace gs {
 
 namespace {
 // 深蓝底：像素风游戏在浅色底下会显得发灰，深色能把白字与后续的图块衬出来。
-constexpr eva::Color kClearColor{0.05f, 0.07f, 0.11f, 1.0f};
+constexpr gs::Color kClearColor{0.05f, 0.07f, 0.11f, 1.0f};
 
 constexpr const char* kFontPath = "fonts/yahei16.fnt";
 } // namespace
 
-void EngineShellLayer::OnAttach(eva::EngineContext& ctx) {
+void EngineShellLayer::OnAttach(gs::EngineContext& ctx) {
     Layer::OnAttach(ctx);
 
     // ① 渲染器：着色器源码由工厂读（render 层自己不碰文件）。
-    m_Renderer2D = eva::CreateSpriteRenderer();
+    m_Renderer2D = gs::CreateSpriteRenderer();
     if (m_Renderer2D == nullptr) {
         EVA_LOG_ERROR("Shell: Renderer2D 创建失败，画面不会出现（看上面的着色器日志）");
         return;
     }
 
     // ② 字体：16px 雅黑，含中文。pixel8 只有 95 个 ASCII，画不了下面这几行字。
-    const std::optional<eva::FontData> font = eva::BmFontLoader::LoadFromFile(kFontPath);
+    const std::optional<gs::FontData> font = gs::BmFontLoader::LoadFromFile(kFontPath);
     if (!font) {
         EVA_LOG_ERROR("Shell: 字体加载失败 {}", kFontPath);
         return;
@@ -45,7 +45,7 @@ void EngineShellLayer::OnAttach(eva::EngineContext& ctx) {
     m_Font = *font;
 
     // ③ 纹理：图集归 ResourceManager 所有，这里只借指针。
-    const eva::ITexture* atlas = ctx.resources.LoadTexture(m_Font.PagePath());
+    const gs::ITexture* atlas = ctx.resources.LoadTexture(m_Font.PagePath());
     if (atlas == nullptr || !m_Text.SetFont(&m_Font, atlas)) {
         EVA_LOG_ERROR("Shell: 字体绑定失败 {}", m_Font.PagePath());
         return;
@@ -93,14 +93,14 @@ void EngineShellLayer::OnRender() {
 
     // TextStyle::color 是 glm::vec4（渲染层的通用类型），不是引擎的 Color——
     // 在这里转一次，别为了两行字去改渲染层的接口。
-    const auto toVec4 = [](const eva::Color& c) { return glm::vec4{c.r, c.g, c.b, c.a}; };
+    const auto toVec4 = [](const gs::Color& c) { return glm::vec4{c.r, c.g, c.b, c.a}; };
 
-    eva::TextStyle title;
-    title.color = toVec4(eva::Color::RGB(235, 240, 255));
+    gs::TextStyle title;
+    title.color = toVec4(gs::Color::RGB(235, 240, 255));
     m_Text.Draw(*m_Renderer2D, "GSEngine · 纯引擎宿主", {12.0f, 14.0f}, title);
 
-    eva::TextStyle body;
-    body.color = toVec4(eva::Color::RGB(150, 180, 210));
+    gs::TextStyle body;
+    body.color = toVec4(gs::Color::RGB(150, 180, 210));
     m_Text.Draw(*m_Renderer2D,
                 std::format("渲染目标 {}x{} → 窗口 {}x{}", m_Ctx->renderSize.width,
                             m_Ctx->renderSize.height, m_Ctx->windowSize.width,
@@ -115,11 +115,11 @@ void EngineShellLayer::OnRender() {
                 body);
 
     // 统计必须在 EndScene 之前拷出来：BeginScene（HUD 内部会调）会把它清零。
-    const eva::Renderer2DStats stats = m_Renderer2D->Stats();
+    const gs::Renderer2DStats stats = m_Renderer2D->Stats();
 
     m_Renderer2D->EndScene();
 
-    eva::DebugOverlay::Info info;
+    gs::DebugOverlay::Info info;
     info.stats = stats;
     info.renderSize = m_Ctx->renderSize;
     info.windowSize = m_Ctx->windowSize;
@@ -128,12 +128,12 @@ void EngineShellLayer::OnRender() {
     m_Overlay.Draw(*m_Renderer2D, info);
 }
 
-bool EngineShellLayer::OnEvent(eva::Event& event) {
-    if (event.GetType() != eva::EventType::KeyPressed) {
+bool EngineShellLayer::OnEvent(gs::Event& event) {
+    if (event.GetType() != gs::EventType::KeyPressed) {
         return false;
     }
-    const auto& key = static_cast<const eva::KeyPressedEvent&>(event);
-    if (key.GetKey() == eva::Key::F2 && !key.IsRepeat()) {
+    const auto& key = static_cast<const gs::KeyPressedEvent&>(event);
+    if (key.GetKey() == gs::Key::F2 && !key.IsRepeat()) {
         m_Overlay.Toggle();
         return true;
     }

@@ -6,7 +6,7 @@
 
 #include "framework/tilemap/Tilemap.h"
 
-namespace eva {
+namespace gs {
 
 // Tiled 地图加载结果。
 //
@@ -43,4 +43,4 @@ public:
                                                   std::string_view sourceName, Tilemap& out);
 };
 
-} // namespace eva
+} // namespace gs

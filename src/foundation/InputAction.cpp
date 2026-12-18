@@ -10,7 +10,7 @@
 #include "core/Log.h"
 #include "platform/Input.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 using Json = nlohmann::json;
@@ -276,4 +276,4 @@ void InputActionMap::Clear() {
     m_WarnedMissing.clear();
 }
 
-} // namespace eva
+} // namespace gs

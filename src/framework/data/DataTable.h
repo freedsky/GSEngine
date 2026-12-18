@@ -37,7 +37,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace eva {
+namespace gs {
 
 class DataTable {
 public:
@@ -194,4 +194,4 @@ private:
     std::vector<std::string> m_Accessed;
 };
 
-} // namespace eva
+} // namespace gs

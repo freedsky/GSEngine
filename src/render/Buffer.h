@@ -5,7 +5,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 顶点属性的逻辑类型。头文件不出现 GL_FLOAT —— 映射在 GLBuffer.cpp 里做。
 enum class ShaderDataType : u8 {
@@ -128,4 +128,4 @@ protected:
     BufferUsage usage = BufferUsage::Static);
 [[nodiscard]] std::shared_ptr<IVertexArray> CreateVertexArray();
 
-} // namespace eva
+} // namespace gs

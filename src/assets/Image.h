@@ -5,7 +5,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // CPU 侧图像：解码后的像素数据。
 // 只是数据载体——不持有纹理、不认识 OpenGL；上传到 GPU 是 Texture 的事。
@@ -38,4 +38,4 @@ struct Image {
     }
 };
 
-} // namespace eva
+} // namespace gs

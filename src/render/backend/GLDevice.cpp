@@ -7,7 +7,7 @@
 
 #include <memory>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // glad 需要的是 C 函数指针：void* (*)(const char*)。
@@ -130,4 +130,4 @@ std::unique_ptr<IDevice> CreateDevice() {
     return std::make_unique<GLDevice>();
 }
 
-} // namespace eva
+} // namespace gs

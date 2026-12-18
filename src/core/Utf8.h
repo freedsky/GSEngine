@@ -5,7 +5,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // UTF-8 编解码。
 //
@@ -40,4 +40,4 @@ void Append(std::string& out, u32 codepoint);
 
 } // namespace utf8
 
-} // namespace eva
+} // namespace gs

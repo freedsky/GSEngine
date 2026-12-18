@@ -27,12 +27,12 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 线性同余 + 输出置换（PCG32，Melissa O'Neill 2014）。
 //
 // 用法：
-//     eva::Rng rng{seed};              // 种子来自存档或 time(nullptr)
+//     gs::Rng rng{seed};              // 种子来自存档或 time(nullptr)
 //     int steps = rng.UniformInt(8, 16);
 //     if (rng.Chance(0.15f)) { ... }
 //
@@ -146,4 +146,4 @@ private:
     u64 m_Inc = 1u;
 };
 
-} // namespace eva
+} // namespace gs

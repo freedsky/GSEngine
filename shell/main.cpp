@@ -15,11 +15,11 @@
 
 int main() {
     // 必须早于任何日志输出：否则建窗前的日志会按系统代码页（GBK）解码。
-    eva::EnableUtf8Console();
-    eva::Log::Init();
+    gs::EnableUtf8Console();
+    gs::Log::Init();
 
     {
-        eva::Application app({
+        gs::Application app({
             .width = 1280,
             .height = 720,
             .title = "GSEngine Shell",
@@ -30,13 +30,13 @@ int main() {
 
         if (!app.IsValid()) {
             EVA_LOG_ERROR("Application 初始化失败，退出");
-            eva::Log::Shutdown();
+            gs::Log::Shutdown();
             return 1;
         }
 
-        auto consoleLayer = std::make_unique<eva::ConsoleLayer>();
-        eva::RegisterAppCommands(consoleLayer->GetConsole(), app);
-        eva::RegisterProfilerCommands(consoleLayer->GetConsole());
+        auto consoleLayer = std::make_unique<gs::ConsoleLayer>();
+        gs::RegisterAppCommands(consoleLayer->GetConsole(), app);
+        gs::RegisterProfilerCommands(consoleLayer->GetConsole());
 
         app.PushLayer(std::make_unique<gs::EngineShellLayer>());
         app.PushOverlay(std::move(consoleLayer));
@@ -45,6 +45,6 @@ int main() {
     }
 
     EVA_LOG_INFO("Application 已销毁，进程退出");
-    eva::Log::Shutdown();
+    gs::Log::Shutdown();
     return 0;
 }

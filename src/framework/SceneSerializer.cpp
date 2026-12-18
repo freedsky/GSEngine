@@ -15,7 +15,7 @@
 #include "framework/Scene.h"
 #include "platform/FileSystem.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 using Json = nlohmann::json;
@@ -357,4 +357,4 @@ bool SceneSerializer::Load(Scene& out, const std::string& path) {
     return true;
 }
 
-} // namespace eva
+} // namespace gs

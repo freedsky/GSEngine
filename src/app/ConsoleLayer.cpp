@@ -13,7 +13,7 @@
 #include "render/Shader.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 
 ConsoleLayer::ConsoleLayer(std::string_view fontPath) : m_FontPath(fontPath) {}
 
@@ -248,4 +248,4 @@ void ConsoleLayer::SyncInputCapture() {
                  open ? "屏蔽" : "恢复", open ? "开启" : "关闭");
 }
 
-} // namespace eva
+} // namespace gs

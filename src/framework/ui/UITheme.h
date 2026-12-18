@@ -33,7 +33,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // ---- 图集 ------------------------------------------------------------------
 
@@ -161,4 +161,4 @@ inline constexpr float kDialogMargin = 8.0f;
 inline constexpr float kDialogHeight = 72.0f;
 inline constexpr int kDialogLines = 2;
 
-} // namespace eva
+} // namespace gs

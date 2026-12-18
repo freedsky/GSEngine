@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <utility>
 
-namespace eva {
+namespace gs {
 
 LayerStack::~LayerStack() {
     Clear();
@@ -82,4 +82,4 @@ void LayerStack::Clear() {
     m_OverlayInsertIndex = 0;
 }
 
-} // namespace eva
+} // namespace gs

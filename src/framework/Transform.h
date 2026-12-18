@@ -6,7 +6,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // ---- Transform --------------------------------------------------------------
 // 2D 变换层级：local（位置/旋转/缩放）→ world（父链组合后的结果）。
@@ -105,4 +105,4 @@ private:
     u64 m_RecomputeCount = 0;
 };
 
-} // namespace eva
+} // namespace gs

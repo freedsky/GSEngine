@@ -5,7 +5,7 @@
 #include "core/Color.h"
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class IWindow;
 
@@ -49,4 +49,4 @@ public:
 // Init 与构造分开，是为了让失败可以通过返回值表达（工程禁用异常）。
 [[nodiscard]] std::unique_ptr<IDevice> CreateDevice();
 
-} // namespace eva
+} // namespace gs

@@ -13,7 +13,7 @@
 #include <memory>
 #include <mutex>
 
-namespace eva {
+namespace gs {
 namespace {
 
 void ConfigureStbOnce() {
@@ -93,4 +93,4 @@ std::optional<Image> LoadImage(std::string_view path, int desiredChannels) {
     return image;
 }
 
-} // namespace eva
+} // namespace gs

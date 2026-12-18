@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace eva {
+namespace gs {
 
 // 资源根目录定位与路径拼接。
 //
@@ -32,4 +32,4 @@ public:
     static void SetRootForTests(std::string root);
 };
 
-} // namespace eva
+} // namespace gs

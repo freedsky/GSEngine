@@ -1,6 +1,6 @@
 #include "assets/FontData.h"
 
-namespace eva {
+namespace gs {
 
 const Glyph* FontData::Get(u32 codepoint) const noexcept {
     const auto it = m_Glyphs.find(codepoint);
@@ -13,4 +13,4 @@ int FontData::Kerning(u32 first, u32 second) const noexcept {
     return (it == m_Kernings.end()) ? 0 : it->second;
 }
 
-} // namespace eva
+} // namespace gs

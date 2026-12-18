@@ -5,7 +5,7 @@
 #include "core/Event.h"
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 创建窗口时的配置。聚合体，用 designated initializers 写起来最清楚：
 //   WindowDesc desc{ .width = 1280, .height = 720, .title = "EVAEngine" };
@@ -80,4 +80,4 @@ public:
 // 创建失败返回 nullptr（例如 SDL 初始化失败），由调用方决定如何报错。
 [[nodiscard]] std::unique_ptr<IWindow> CreateWindow(const WindowDesc& desc);
 
-} // namespace eva
+} // namespace gs

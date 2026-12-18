@@ -9,7 +9,7 @@
 #include "core/Event.h"
 #include "core/Log.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 bool IsBlank(char c) noexcept {
@@ -390,4 +390,4 @@ float Console::CursorAlpha(float timeSeconds) const {
     return (phase < 0.5f) ? 1.0f : 0.25f;
 }
 
-} // namespace eva
+} // namespace gs

@@ -11,7 +11,7 @@
 #include "render/Renderer2D.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 线宽下限：小于半像素的线在 320×240 上会被 NEAREST 采样成"有时有一像素、
@@ -160,4 +160,4 @@ void DebugDraw::Text(const glm::vec2& position, std::string_view text, const glm
     ++m_Submitted;
 }
 
-} // namespace eva
+} // namespace gs

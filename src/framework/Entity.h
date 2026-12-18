@@ -12,7 +12,7 @@
 #include "framework/Component.h"
 #include "framework/Transform.h"
 
-namespace eva {
+namespace gs {
 
 // 实体身份就是世代句柄。framework 层给它起个领域名——Scene 的实体容器是
 // SlotMap<std::unique_ptr<Entity>>，EntityId 与 Handle 完全兼容。
@@ -132,4 +132,4 @@ private:
     std::vector<std::unique_ptr<Component>> m_Components;
 };
 
-} // namespace eva
+} // namespace gs

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 数 UTF-8 码位。
@@ -126,4 +126,4 @@ void UILabel::OnDraw(UIDrawContext& ctx) {
     ctx.text.Draw(ctx.renderer, m_Text, topLeft, style);
 }
 
-} // namespace eva
+} // namespace gs

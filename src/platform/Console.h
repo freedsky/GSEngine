@@ -1,6 +1,6 @@
 #pragma once
 
-namespace eva {
+namespace gs {
 
 // 把控制台输入/输出切换到 UTF-8。
 // Windows 下设置代码页 65001；其他平台为空实现（终端通常已是 UTF-8）。
@@ -9,4 +9,4 @@ namespace eva {
 // 重复调用安全（幂等）。
 void EnableUtf8Console() noexcept;
 
-} // namespace eva
+} // namespace gs

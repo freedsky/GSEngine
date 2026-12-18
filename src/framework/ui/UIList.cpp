@@ -8,7 +8,7 @@
 #include "render/Renderer2D.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 越界查询的返回值。静态对象、永不修改，调用方拿到的引用可以安全读。
@@ -190,4 +190,4 @@ void UIList::OnDraw(UIDrawContext& ctx) {
     }
 }
 
-} // namespace eva
+} // namespace gs

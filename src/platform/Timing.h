@@ -13,7 +13,7 @@
 // timeBeginPeriod 会把全局系统定时器精度改掉，所有进程都被迫提高唤醒频率，
 // 笔记本上明显更费电——引擎没有理由替别人的进程做决定。
 
-namespace eva {
+namespace gs {
 
 class PreciseSleeper {
 public:
@@ -38,4 +38,4 @@ private:
     bool m_Reported = false; // 退化警告只打一次，别按帧刷屏
 };
 
-} // namespace eva
+} // namespace gs

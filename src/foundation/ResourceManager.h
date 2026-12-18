@@ -6,7 +6,7 @@
 #include <string_view>
 #include <unordered_map>
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 class IShader;
@@ -65,7 +65,7 @@ public:
     bool ReloadTexture(std::string_view relativePath);
 
     // 重载全部已加载的纹理，返回成功条数（控制台 `reload textures` 用）。
-    // 用 std::size_t 而不是 eva::usize：本头文件不依赖 core/Types.h，
+    // 用 std::size_t 而不是 gs::usize：本头文件不依赖 core/Types.h，
     // 为了一个返回类型多拉一层包含不值得（与 TextureCount() 保持一致）。
     std::size_t ReloadAllTextures();
 
@@ -92,4 +92,4 @@ private:
     std::unordered_map<std::string, std::shared_ptr<IShader>> m_Shaders;
 };
 
-} // namespace eva
+} // namespace gs

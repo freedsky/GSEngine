@@ -2,7 +2,7 @@
 
 #include "render/Device.h"
 
-namespace eva {
+namespace gs {
 
 // IDevice 的 OpenGL 3.3 Core 实现。
 // 全仓库只有 render/backend 下的 .cpp 允许 include <glad/glad.h>，
@@ -38,4 +38,4 @@ private:
     bool m_Initialized = false;
 };
 
-} // namespace eva
+} // namespace gs

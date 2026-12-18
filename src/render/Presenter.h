@@ -6,7 +6,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 
@@ -123,4 +123,4 @@ protected:
 // 失败返回 nullptr。
 [[nodiscard]] std::unique_ptr<IPresenter> CreatePresenter();
 
-} // namespace eva
+} // namespace gs

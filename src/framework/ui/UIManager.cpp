@@ -1,6 +1,6 @@
 #include "framework/ui/UIManager.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 深度优先找第一个"可见且可聚焦"的节点。
@@ -115,4 +115,4 @@ bool UIManager::Cancel() {
     return m_Focus->Cancel();
 }
 
-} // namespace eva
+} // namespace gs

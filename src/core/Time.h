@@ -3,7 +3,7 @@
 // 注意：这个头文件不包含 <chrono>。
 // 时间相关的实现细节全部留在 Time.cpp 里，头文件只暴露接口。
 
-namespace eva {
+namespace gs {
 
 // 一帧的时间间隔，单位：秒。
 // 引擎里所有时间运算统一用秒（float），见 docs/CONVENTIONS.md 第 6 节。
@@ -35,4 +35,4 @@ private:
     double m_Start = 0.0;
 };
 
-} // namespace eva
+} // namespace gs

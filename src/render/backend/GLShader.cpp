@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace eva {
+namespace gs {
 namespace {
 
 std::vector<std::string_view> SplitLines(std::string_view text) {
@@ -282,4 +282,4 @@ std::unique_ptr<IShader> CreateShader(const ShaderSource& source) {
     return shader;
 }
 
-} // namespace eva
+} // namespace gs

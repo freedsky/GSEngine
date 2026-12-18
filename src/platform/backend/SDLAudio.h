@@ -12,7 +12,7 @@
 // 成员里只出现指针，编译器不需要知道结构体大小。
 struct SDL_AudioStream;
 
-namespace eva {
+namespace gs {
 
 // IAudioDevice 的 SDL3 实现。
 // 这是全仓库仅有的允许 include <SDL3/SDL.h> 的位置之一（platform/backend）。
@@ -177,4 +177,4 @@ private:
     u32 m_NextHandle = 1;
 };
 
-} // namespace eva
+} // namespace gs

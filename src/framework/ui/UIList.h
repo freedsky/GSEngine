@@ -36,7 +36,7 @@
 #include "framework/ui/UIElement.h"
 #include "framework/ui/UITheme.h"
 
-namespace eva {
+namespace gs {
 
 struct UIListItem {
     std::string text;
@@ -128,4 +128,4 @@ private:
     float m_TextIndent = 12.0f;
 };
 
-} // namespace eva
+} // namespace gs

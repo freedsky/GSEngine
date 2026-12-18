@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-namespace eva {
+namespace gs {
 
 struct EngineContext;
 class Event;
@@ -108,4 +108,4 @@ private:
     std::size_t m_OverlayInsertIndex = 0;
 };
 
-} // namespace eva
+} // namespace gs

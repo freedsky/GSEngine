@@ -5,7 +5,7 @@
 #include "core/Log.h"
 #include "render/Renderer2D.h"
 
-namespace eva {
+namespace gs {
 
 // ---- 栈操作 ----
 
@@ -150,4 +150,4 @@ void SceneManager::ApplyPendingReplace() {
     m_PendingScene.reset();
 }
 
-} // namespace eva
+} // namespace gs

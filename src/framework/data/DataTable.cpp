@@ -9,7 +9,7 @@
 #include "core/Log.h"
 #include "platform/FileSystem.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 using Json = nlohmann::json;
@@ -426,4 +426,4 @@ bool RowReader::RequireObject(std::string_view key, const Json*& out) {
     return true;
 }
 
-} // namespace eva
+} // namespace gs

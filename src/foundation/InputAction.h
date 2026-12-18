@@ -10,7 +10,7 @@
 #include "core/Event.h"
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class IInput;
 
@@ -162,4 +162,4 @@ private:
     mutable std::unordered_set<std::string> m_WarnedMissing;
 };
 
-} // namespace eva
+} // namespace gs

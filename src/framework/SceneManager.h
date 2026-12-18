@@ -6,7 +6,7 @@
 #include "core/Types.h"
 #include "framework/Scene.h"
 
-namespace eva {
+namespace gs {
 
 class IRenderer2D;
 
@@ -103,4 +103,4 @@ private:
     float m_FadeAlpha = 0.0f;
 };
 
-} // namespace eva
+} // namespace gs

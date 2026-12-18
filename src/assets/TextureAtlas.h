@@ -8,7 +8,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 图集里的一帧。
 //
@@ -64,4 +64,4 @@ private:
     std::unordered_map<std::string, AtlasFrame> m_Frames;
 };
 
-} // namespace eva
+} // namespace gs

@@ -42,7 +42,7 @@
 #include "framework/ui/UIElement.h"
 #include "framework/ui/UITheme.h"
 
-namespace eva {
+namespace gs {
 
 class UIList;
 class UIPanel;
@@ -147,4 +147,4 @@ private:
     Event m_Event = Event::None;
 };
 
-} // namespace eva
+} // namespace gs

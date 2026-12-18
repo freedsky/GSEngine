@@ -6,7 +6,7 @@
 
 #include "core/Log.h"
 
-namespace eva {
+namespace gs {
 
 FileWatcher::FileWatcher(float pollInterval, float debounce)
     : m_PollInterval(std::max(pollInterval, 0.01f)), m_Debounce(std::max(debounce, 0.0f)) {
@@ -134,4 +134,4 @@ usize FileWatcher::CheckAll() {
     return fired;
 }
 
-} // namespace eva
+} // namespace gs

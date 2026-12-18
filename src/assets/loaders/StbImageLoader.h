@@ -5,7 +5,7 @@
 
 #include "assets/Image.h"
 
-namespace eva {
+namespace gs {
 
 // 用 stb_image 解码图片到 CPU 侧的 Image。
 //
@@ -26,4 +26,4 @@ namespace eva {
 [[nodiscard]] std::optional<Image> LoadImage(std::string_view path,
                                              int desiredChannels = 4);
 
-} // namespace eva
+} // namespace gs

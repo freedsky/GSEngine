@@ -10,7 +10,7 @@
 #include "core/Types.h"
 #include "framework/Entity.h"
 
-namespace eva {
+namespace gs {
 
 class IRenderer2D;
 struct Sprite;
@@ -93,4 +93,4 @@ private:
     std::vector<EntityId> m_PendingDestroy;
 };
 
-} // namespace eva
+} // namespace gs

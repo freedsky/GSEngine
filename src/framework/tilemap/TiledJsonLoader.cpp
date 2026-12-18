@@ -12,7 +12,7 @@
 #include "core/Log.h"
 #include "platform/FileSystem.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 using Json = nlohmann::json;
@@ -456,4 +456,4 @@ TiledLoadReport TiledJsonLoader::LoadFile(std::string_view path, Tilemap& out) {
     return LoadText(*text, path, out);
 }
 
-} // namespace eva
+} // namespace gs

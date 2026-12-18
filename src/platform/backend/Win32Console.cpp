@@ -6,7 +6,7 @@
     #include <windows.h>
 #endif
 
-namespace eva {
+namespace gs {
 
 void EnableUtf8Console() noexcept {
 #if defined(_WIN32)
@@ -15,4 +15,4 @@ void EnableUtf8Console() noexcept {
 #endif
 }
 
-} // namespace eva
+} // namespace gs

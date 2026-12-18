@@ -6,7 +6,7 @@
 #include "foundation/Console.h"
 #include "render/Renderer2D.h" // DrawQuad/BeginScene 的完整定义（头里只有前向声明）
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 输出文本：偏冷的浅灰。纯白在深色面板上过亮，长时间看会刺眼。
@@ -185,4 +185,4 @@ void ConsoleRenderer::Draw(IRenderer2D& renderer, const Console& console,
     m_Last.lineHeight = lineHeight;
 }
 
-} // namespace eva
+} // namespace gs

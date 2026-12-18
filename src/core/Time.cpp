@@ -2,7 +2,7 @@
 
 #include <chrono>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 把 steady_clock 的当前时刻换算成"从某个固定起点到现在的秒数"（double）。
@@ -24,4 +24,4 @@ void Clock::Reset() noexcept {
     m_Start = SteadySeconds();
 }
 
-} // namespace eva
+} // namespace gs

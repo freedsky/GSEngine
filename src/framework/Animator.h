@@ -8,7 +8,7 @@
 
 #include "framework/Component.h"
 
-namespace eva {
+namespace gs {
 
 class TextureAtlas;
 
@@ -88,4 +88,4 @@ private:
     std::string m_PendingClipName;
 };
 
-} // namespace eva
+} // namespace gs

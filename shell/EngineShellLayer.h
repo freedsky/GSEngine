@@ -24,20 +24,18 @@
 #include "foundation/TextRenderer.h"
 #include "render/Camera2D.h"
 
-namespace eva {
-class IRenderer2D;
-class Event;
-} // namespace eva
-
 namespace gs {
 
-class EngineShellLayer final : public eva::Layer {
+class IRenderer2D;
+class Event;
+
+class EngineShellLayer final : public Layer {
 public:
-    void OnAttach(eva::EngineContext& ctx) override;
+    void OnAttach(gs::EngineContext& ctx) override;
     void OnDetach() override;
     void OnUpdate(float dt) override;
     void OnRender() override;
-    bool OnEvent(eva::Event& event) override;
+    bool OnEvent(gs::Event& event) override;
 
     // 必须报名字：Application 挂载时打的就是这一行。
     // 不覆盖的话日志里会是基类默认值「Layer attached: Layer」——
@@ -47,14 +45,14 @@ public:
 private:
     // 本层自己的渲染器。引擎不提供"全局 renderer"：谁画谁有，
     // 统计（draw call / quad）才归属清楚。
-    std::unique_ptr<eva::IRenderer2D> m_Renderer2D;
+    std::unique_ptr<gs::IRenderer2D> m_Renderer2D;
 
     // 字体是纯数据，纹理由 EngineContext::resources 持有——这里只借用。
-    eva::FontData m_Font;
-    eva::TextRenderer m_Text;
-    eva::Camera2D m_Camera;
+    gs::FontData m_Font;
+    gs::TextRenderer m_Text;
+    gs::Camera2D m_Camera;
 
-    eva::DebugOverlay m_Overlay;
+    gs::DebugOverlay m_Overlay;
 
     float m_Time = 0.0f;
     bool m_Ready = false;

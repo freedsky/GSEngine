@@ -10,7 +10,7 @@
 // 之所以不塞进 Application 自己：Application 是组合根，不认识 Console
 // （它的 .cpp 里没有一行 foundation/ 的包含）。保持这个方向，依赖图才是一棵树。
 
-namespace eva {
+namespace gs {
 
 class Application;
 class Console;
@@ -21,4 +21,4 @@ class Console;
 // 这是唯一合理的用法；用指针只会让实现里多出一堆没有意义的判空。
 void RegisterAppCommands(Console& console, Application& app);
 
-} // namespace eva
+} // namespace gs

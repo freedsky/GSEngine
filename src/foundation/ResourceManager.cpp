@@ -12,7 +12,7 @@
 #include "render/Shader.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 绝对路径：Windows 盘符（"D:/..."）或 POSIX 根（"/..."）。
@@ -210,4 +210,4 @@ bool ResourceManager::HasTexture(std::string_view relativePath) const {
     return m_Textures.find(std::string(relativePath)) != m_Textures.end();
 }
 
-} // namespace eva
+} // namespace gs

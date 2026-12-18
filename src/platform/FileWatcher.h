@@ -29,7 +29,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class FileWatcher {
 public:
@@ -83,4 +83,4 @@ private:
     float m_Accumulator = 0.0f;
 };
 
-} // namespace eva
+} // namespace gs

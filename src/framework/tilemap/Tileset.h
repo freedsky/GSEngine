@@ -6,7 +6,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 图块集（Tiled 的 tileset）。
 //
@@ -118,4 +118,4 @@ constexpr u32 kGidMask = 0x1FFFFFFFu;
     return (gid & kGidFlipDiagonal) != 0;
 }
 
-} // namespace eva
+} // namespace gs

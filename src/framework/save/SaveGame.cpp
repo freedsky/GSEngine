@@ -14,7 +14,7 @@
 #include <system_error>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -256,4 +256,4 @@ void SaveGame::SetDirectoryForTests(std::string directory) {
     g_TestDirectory = std::move(directory);
 }
 
-} // namespace eva
+} // namespace gs

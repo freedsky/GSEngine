@@ -33,7 +33,7 @@
 
 #include "framework/ui/UIElement.h"
 
-namespace eva {
+namespace gs {
 
 class UIManager {
 public:
@@ -90,4 +90,4 @@ private:
     UIElement* m_Focus = nullptr;
 };
 
-} // namespace eva
+} // namespace gs

@@ -39,7 +39,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class IRenderer2D;
 class ITexture;
@@ -169,4 +169,4 @@ private:
     std::vector<std::unique_ptr<UIElement>> m_Children;
 };
 
-} // namespace eva
+} // namespace gs

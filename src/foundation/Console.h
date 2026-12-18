@@ -16,8 +16,8 @@
 //
 // 用法：
 //
-//     eva::Console console;
-//     console.Register("tp", "tp <x> <y>  传送玩家", [](eva::Console& c, auto& args) {
+//     gs::Console console;
+//     console.Register("tp", "tp <x> <y>  传送玩家", [](gs::Console& c, auto& args) {
 //         if (args.size() < 2) { c.Print("用法: tp <x> <y>"); return; }
 //         ...
 //     });
@@ -34,7 +34,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class Event;
 
@@ -140,4 +140,4 @@ private:
     bool m_Open = false;
 };
 
-} // namespace eva
+} // namespace gs

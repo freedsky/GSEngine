@@ -3,7 +3,7 @@
 #include "core/Time.h"
 #include "core/Types.h"   // Extent2D：本头文件直接用到了它，必须自己包含
 
-namespace eva {
+namespace gs {
 
 class IWindow;
 class IInput;
@@ -59,4 +59,4 @@ struct EngineContext {
     Extent2D windowSize;
 };
 
-} // namespace eva
+} // namespace gs

@@ -8,7 +8,7 @@
 #include "core/Profiler.h"
 #include "foundation/Console.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 状态里列出最重的几段。5 是"一眼能看完"的上限：再多，控制台一屏就放不下，
@@ -104,4 +104,4 @@ void RegisterProfilerCommands(Console& console) {
                      CommandProf);
 }
 
-} // namespace eva
+} // namespace gs

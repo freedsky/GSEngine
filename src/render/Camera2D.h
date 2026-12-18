@@ -4,7 +4,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 2D 正交相机。
 //
@@ -52,4 +52,4 @@ private:
     Extent2D m_Viewport{1280, 720};
 };
 
-} // namespace eva
+} // namespace gs

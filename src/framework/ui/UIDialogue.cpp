@@ -11,7 +11,7 @@
 #include "render/Renderer2D.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 对话框几何。底边固定在 232（屏幕 240 减 8）——有选项时整个框往上长，
@@ -344,4 +344,4 @@ void UIDialogue::ApplyLayout() {
     SetPosition({kDialoguePad, kDialogueBottom - totalHeight});
 }
 
-} // namespace eva
+} // namespace gs

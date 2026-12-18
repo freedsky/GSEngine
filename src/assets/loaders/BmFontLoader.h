@@ -5,7 +5,7 @@
 
 #include "assets/FontData.h"
 
-namespace eva {
+namespace gs {
 
 // BMFont `.fnt`（text 格式）解析器。
 //
@@ -25,4 +25,4 @@ public:
     [[nodiscard]] static std::optional<FontData> LoadFromFile(std::string_view relativePath);
 };
 
-} // namespace eva
+} // namespace gs

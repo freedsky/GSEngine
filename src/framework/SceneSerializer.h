@@ -9,7 +9,7 @@
 
 #include "framework/Component.h"
 
-namespace eva {
+namespace gs {
 
 class Scene;
 
@@ -88,4 +88,4 @@ private:
     static std::unordered_map<std::string, ComponentFactory>& Registry();
 };
 
-} // namespace eva
+} // namespace gs

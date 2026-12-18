@@ -6,7 +6,7 @@
 
 #include "core/Log.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // FBO 的颜色附件需要直接操作 GL 纹理 id，而 GLTexture 的实现藏在
@@ -221,4 +221,4 @@ std::unique_ptr<IFramebuffer> CreateFramebuffer(const FramebufferDesc& desc) {
     return framebuffer;
 }
 
-} // namespace eva
+} // namespace gs

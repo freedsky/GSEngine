@@ -6,7 +6,7 @@
 #include "core/Types.h"
 #include "framework/tilemap/Tilemap.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 class IRenderer2D;
@@ -73,4 +73,4 @@ private:
     std::vector<u8> m_LayerOrders;
 };
 
-} // namespace eva
+} // namespace gs

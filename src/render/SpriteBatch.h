@@ -9,7 +9,7 @@
 #include "core/Types.h"
 #include "render/Sprite.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 
@@ -135,4 +135,4 @@ private:
     bool m_LoggedFull = false;              // 容量告警只打一次，避免刷屏
 };
 
-} // namespace eva
+} // namespace gs

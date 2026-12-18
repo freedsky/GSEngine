@@ -15,7 +15,7 @@
 #include "render/Sprite.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 
 u8 TilemapRenderer::LayerOf(std::string_view layerName) noexcept {
     if (layerName == "ground") {
@@ -203,4 +203,4 @@ usize TilemapRenderer::Draw(IRenderer2D& renderer, const Camera2D& camera,
     return submitted;
 }
 
-} // namespace eva
+} // namespace gs

@@ -9,7 +9,7 @@
 // 只要成员里只出现指针，编译器不需要知道结构体的大小。
 struct SDL_Window;
 
-namespace eva {
+namespace gs {
 
 // IWindow 的 SDL3 实现。
 // 这是全仓库仅有的两个允许 include <SDL3/SDL.h> 的文件之一（另一个是同目录的 .cpp）。
@@ -63,4 +63,4 @@ private:
     std::deque<std::unique_ptr<Event>> m_Pending;
 };
 
-} // namespace eva
+} // namespace gs

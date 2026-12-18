@@ -9,7 +9,7 @@
 #include <system_error>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -132,4 +132,4 @@ void AssetPaths::SetRootForTests(std::string root) {
     g_LoggedMissing = false;
 }
 
-} // namespace eva
+} // namespace gs

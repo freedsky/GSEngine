@@ -7,7 +7,7 @@
 
 #include <memory>
 
-namespace eva {
+namespace gs {
 namespace {
 
 GLint ToGLFilter(TextureFilter filter) noexcept {
@@ -195,4 +195,4 @@ std::shared_ptr<ITexture> CreateTexture(const Image& image, const TextureDesc& d
     return texture;
 }
 
-} // namespace eva
+} // namespace gs

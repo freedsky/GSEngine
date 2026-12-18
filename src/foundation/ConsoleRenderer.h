@@ -38,7 +38,7 @@
 #include "foundation/TextRenderer.h"
 #include "render/Camera2D.h"
 
-namespace eva {
+namespace gs {
 
 class Console;
 class FontData;
@@ -120,4 +120,4 @@ private:
     Layout m_Last;
 };
 
-} // namespace eva
+} // namespace gs

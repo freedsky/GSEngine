@@ -6,7 +6,7 @@
 
 #include <glm/glm.hpp>
 
-namespace eva {
+namespace gs {
 
 // 着色器源码。存字符串而不是路径：
 //   render 层不读文件（那是 assets/platform 的事），
@@ -53,4 +53,4 @@ protected:
 // 失败返回 nullptr；具体错误（带行号的源码摘录）由实现写入日志。
 [[nodiscard]] std::unique_ptr<IShader> CreateShader(const ShaderSource& source);
 
-} // namespace eva
+} // namespace gs

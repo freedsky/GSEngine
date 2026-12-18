@@ -5,7 +5,7 @@
 
 #include <format>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 面板配色。偏绿的浅色在深色和浅色游戏画面上都还能读，
@@ -141,4 +141,4 @@ void DebugOverlay::Draw(IRenderer2D& renderer, const Info& info) {
     renderer.EndScene();
 }
 
-} // namespace eva
+} // namespace gs

@@ -7,7 +7,7 @@
 
 #include "core/Event.h"
 
-namespace eva {
+namespace gs {
 
 // 输入接口。上层只依赖它，不认识 SDL。
 //
@@ -86,4 +86,4 @@ public:
 // 工厂：具体实现由 platform/backend 决定（M0 是 SDLInput）。
 [[nodiscard]] std::unique_ptr<IInput> CreateInput();
 
-} // namespace eva
+} // namespace gs

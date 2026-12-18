@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // SDL 的 scancode 是"物理键位"，和 Key 的语义一致。
@@ -360,4 +360,4 @@ std::unique_ptr<IWindow> CreateWindow(const WindowDesc& desc) {
     return window;
 }
 
-} // namespace eva
+} // namespace gs

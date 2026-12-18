@@ -21,7 +21,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace eva {
+namespace gs {
 
 // 把 payload 从 from 迁到 to。
 //
@@ -30,4 +30,4 @@ namespace eva {
 [[nodiscard]] bool MigrateSave(nlohmann::json& payload, int from, int to,
                                std::string* error);
 
-} // namespace eva
+} // namespace gs

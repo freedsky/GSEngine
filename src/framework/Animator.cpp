@@ -5,7 +5,7 @@
 #include "framework/Components.h"
 #include "framework/Entity.h"
 
-namespace eva {
+namespace gs {
 
 // ---- 片段 ----
 
@@ -131,4 +131,4 @@ bool Animator::FromJson(const nlohmann::json& in) {
     return true;
 }
 
-} // namespace eva
+} // namespace gs

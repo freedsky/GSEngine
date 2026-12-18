@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace eva {
+namespace gs {
 
 void SDLInput::NewFrame() {
     // 边沿只保持一帧 —— 这是整个输入系统最核心的契约。
@@ -226,4 +226,4 @@ std::unique_ptr<IInput> CreateInput() {
     return std::make_unique<SDLInput>();
 }
 
-} // namespace eva
+} // namespace gs

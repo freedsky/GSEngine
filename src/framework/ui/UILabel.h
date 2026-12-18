@@ -23,7 +23,7 @@
 #include "foundation/TextRenderer.h"
 #include "framework/ui/UIElement.h"
 
-namespace eva {
+namespace gs {
 
 // 垂直对齐。水平方向复用 TextRenderer 的 TextAlign（Left/Center/Right），
 // 因为那两个名字已经在那儿了，再造一套 TextHAlign 只会让人查两处。
@@ -97,4 +97,4 @@ private:
     bool m_MetricsDirty = true;
 };
 
-} // namespace eva
+} // namespace gs

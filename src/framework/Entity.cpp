@@ -1,6 +1,6 @@
 #include "framework/Entity.h"
 
-namespace eva {
+namespace gs {
 
 void Entity::Update(float deltaSeconds) {
     // 禁用实体整实体跳过：active 的语义就是"不参与逻辑"。
@@ -57,4 +57,4 @@ bool Entity::Has(std::string_view typeName) const {
     return false;
 }
 
-} // namespace eva
+} // namespace gs

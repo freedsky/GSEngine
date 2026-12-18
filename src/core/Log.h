@@ -3,7 +3,7 @@
 #include <format>
 #include <string_view>
 
-namespace eva {
+namespace gs {
 
 enum class LogLevel : int {
     Trace = 0,
@@ -42,19 +42,19 @@ public:
     }
 };
 
-} // namespace eva
+} // namespace gs
 
 #define EVA_LOG_TRACE(...) \
-    ::eva::Log::WriteF(::eva::LogLevel::Trace, __FILE__, __LINE__, __VA_ARGS__)
+    ::gs::Log::WriteF(::gs::LogLevel::Trace, __FILE__, __LINE__, __VA_ARGS__)
 
 #define EVA_LOG_INFO(...) \
-    ::eva::Log::WriteF(::eva::LogLevel::Info, __FILE__, __LINE__, __VA_ARGS__)
+    ::gs::Log::WriteF(::gs::LogLevel::Info, __FILE__, __LINE__, __VA_ARGS__)
 
 #define EVA_LOG_WARN(...) \
-    ::eva::Log::WriteF(::eva::LogLevel::Warn, __FILE__, __LINE__, __VA_ARGS__)
+    ::gs::Log::WriteF(::gs::LogLevel::Warn, __FILE__, __LINE__, __VA_ARGS__)
 
 #define EVA_LOG_ERROR(...) \
-    ::eva::Log::WriteF(::eva::LogLevel::Error, __FILE__, __LINE__, __VA_ARGS__)
+    ::gs::Log::WriteF(::gs::LogLevel::Error, __FILE__, __LINE__, __VA_ARGS__)
 
 #define EVA_LOG_FATAL(...) \
-    ::eva::Log::WriteF(::eva::LogLevel::Fatal, __FILE__, __LINE__, __VA_ARGS__)
+    ::gs::Log::WriteF(::gs::LogLevel::Fatal, __FILE__, __LINE__, __VA_ARGS__)

@@ -4,7 +4,7 @@
 
 #include "core/Log.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 缩放的合法区间。
@@ -89,4 +89,4 @@ glm::vec2 Camera2D::WorldToScreen(const glm::vec2& worldPos) const {
     return center + (worldPos - m_Position) * m_Zoom;
 }
 
-} // namespace eva
+} // namespace gs

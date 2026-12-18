@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace eva {
+namespace gs {
 namespace {
 
 constexpr usize kMaxAttrs = 20;
@@ -239,4 +239,4 @@ std::optional<FontData> BmFontLoader::LoadFromFile(std::string_view relativePath
     return font;
 }
 
-} // namespace eva
+} // namespace gs

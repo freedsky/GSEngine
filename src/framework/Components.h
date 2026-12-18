@@ -8,7 +8,7 @@
 #include "core/Types.h"
 #include "framework/Component.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 
@@ -180,4 +180,4 @@ public:
     }
 };
 
-} // namespace eva
+} // namespace gs

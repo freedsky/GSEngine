@@ -88,18 +88,18 @@ GSEngine/
 #include "platform/Console.h"
 
 int main() {
-    eva::EnableUtf8Console();   // 必须早于任何日志输出
-    eva::Log::Init();
+    gs::EnableUtf8Console();   // 必须早于任何日志输出
+    gs::Log::Init();
 
-    eva::Application app({.width = 1280, .height = 720, .title = "MyGame",
+    gs::Application app({.width = 1280, .height = 720, .title = "MyGame",
                           .virtualWidth = 320, .virtualHeight = 240});
     if (!app.IsValid()) { return 1; }
 
     app.PushLayer(std::make_unique<MyGameLayer>());      // 游戏侧：自己实现 Layer
-    app.PushOverlay(std::make_unique<eva::ConsoleLayer>());
+    app.PushOverlay(std::make_unique<gs::ConsoleLayer>());
     app.Run();
 
-    eva::Log::Shutdown();
+    gs::Log::Shutdown();
     return 0;
 }
 ```
@@ -161,7 +161,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
    （`IWindow` / `IInput` / `IDevice` / `IShader` / `ITexture` / `IRenderer2D`），换后端不用动上层。
 2. **`render/` 层不读文件。** 着色器源码由调用方传入——这样渲染器能脱离磁盘单测。
 
-命名空间沿用 `eva`（历史命名，来自 EVAEngine）。要改名是一次纯机械替换，等有第二个使用者时再决定。
+命名空间是 `gs`（2026-12-18 由历史命名 `eva` 整体替换）。宿主工程与引擎共用同一个命名空间，
+这样下游写 `gs::Application` 时不用再切上下文。
 
 ---
 

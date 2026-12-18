@@ -7,7 +7,7 @@
 
 #include <windows.h>
 
-namespace eva {
+namespace gs {
 
 PreciseSleeper::PreciseSleeper() {
     // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 需要 Win10 1803+。
@@ -61,4 +61,4 @@ void PreciseSleeper::Sleep(double seconds) {
     std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 }
 
-} // namespace eva
+} // namespace gs

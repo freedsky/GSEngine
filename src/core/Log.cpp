@@ -9,7 +9,7 @@
 #include <mutex>
 #include <string>
 
-namespace eva {
+namespace gs {
 namespace {
 
 std::atomic<LogLevel> g_Level{LogLevel::Trace};
@@ -174,4 +174,4 @@ void Log::Write(LogLevel level, const char* file, int line, std::string_view mes
     std::fflush(stream);
 }
 
-} // namespace eva
+} // namespace gs

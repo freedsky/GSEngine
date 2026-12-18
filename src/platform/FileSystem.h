@@ -7,7 +7,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 文件读取接口。只读，不做缓存、不管资源根目录（那是 AssetPaths 的事）。
 //
@@ -34,4 +34,4 @@ public:
     [[nodiscard]] static std::optional<i64> LastWriteTime(std::string_view path);
 };
 
-} // namespace eva
+} // namespace gs

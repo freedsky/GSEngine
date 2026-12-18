@@ -7,7 +7,7 @@
 #include "core/Time.h"
 #include "platform/Timing.h"
 
-namespace eva {
+namespace gs {
 
 class IWindow;
 class IInput;
@@ -145,4 +145,4 @@ private:
     PreciseSleeper m_Sleeper;
 };
 
-} // namespace eva
+} // namespace gs

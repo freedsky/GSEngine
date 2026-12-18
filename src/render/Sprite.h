@@ -4,7 +4,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 
@@ -50,4 +50,4 @@ struct Sprite {
     u16 order = 0;
 };
 
-} // namespace eva
+} // namespace gs

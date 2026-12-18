@@ -6,7 +6,7 @@
 // 忘了这一行的话会报"不是 glm 的成员"。
 #include <glm/gtc/matrix_transform.hpp>
 
-namespace eva {
+namespace gs {
 
 // ---- 局部属性（修改即置脏整棵子树） ----
 
@@ -109,4 +109,4 @@ glm::mat4 Transform::LocalMatrix() const {
     return t * r * s;
 }
 
-} // namespace eva
+} // namespace gs

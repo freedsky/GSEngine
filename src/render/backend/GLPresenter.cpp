@@ -8,7 +8,7 @@
 #include "render/Shader.h"
 #include "render/Texture.h"
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 内建的"贴图"着色器：源码写死在这里，不走 assets。
@@ -139,4 +139,4 @@ std::unique_ptr<IPresenter> CreatePresenter() {
     return presenter;
 }
 
-} // namespace eva
+} // namespace gs

@@ -43,7 +43,7 @@
 #include "foundation/Console.h"
 #include "foundation/ConsoleRenderer.h"
 
-namespace eva {
+namespace gs {
 
 class IRenderer2D;
 
@@ -70,8 +70,8 @@ public:
     [[nodiscard]] const char* GetName() const noexcept override { return "ConsoleLayer"; }
 
     // 游戏侧在这里注册命令：
-    //     auto layer = std::make_unique<eva::ConsoleLayer>();
-    //     layer->GetConsole().Register("quit", "quit   退出", [](eva::Console& c, auto&) { ... });
+    //     auto layer = std::make_unique<gs::ConsoleLayer>();
+    //     layer->GetConsole().Register("quit", "quit   退出", [](gs::Console& c, auto&) { ... });
     //     app.PushOverlay(std::move(layer));
     // 注意这样拿到的是 Layer 对象内部的 Console——Push 之后对象所有权归
     // Application，但这张引用在 Run() 期间一直有效。
@@ -113,4 +113,4 @@ private:
     bool m_Captured = false;
 };
 
-} // namespace eva
+} // namespace gs

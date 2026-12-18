@@ -8,7 +8,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 // 采样格式。
 //
@@ -146,4 +146,4 @@ public:
 // 创建设备（不打开）。Init 之前 IsValid 为 false。
 [[nodiscard]] std::unique_ptr<IAudioDevice> CreateAudioDevice();
 
-} // namespace eva
+} // namespace gs

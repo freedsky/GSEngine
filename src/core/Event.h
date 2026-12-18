@@ -23,7 +23,7 @@
 // 好处：俄文/法文键盘上按印着 W 的键，得到的仍是 Key::W，WASD 不会跑位。
 // 字符输入（含输入法）走 TextInput 事件，两者互不混淆。
 
-namespace eva {
+namespace gs {
     enum class Key {
         Unknown = 0,
 

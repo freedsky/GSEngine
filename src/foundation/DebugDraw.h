@@ -32,7 +32,7 @@
 
 #include "core/Types.h"
 
-namespace eva {
+namespace gs {
 
 class IRenderer2D;
 class TextRenderer;
@@ -93,4 +93,4 @@ private:
     u32 m_Submitted = 0;
 };
 
-} // namespace eva
+} // namespace gs

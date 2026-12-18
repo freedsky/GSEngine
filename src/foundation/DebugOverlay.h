@@ -10,7 +10,7 @@
 #include "render/Camera2D.h"
 #include "render/Renderer2D.h"
 
-namespace eva {
+namespace gs {
 
 class ITexture;
 class IRenderer2D;
@@ -118,4 +118,4 @@ private:
     bool m_Visible = false;
 };
 
-} // namespace eva
+} // namespace gs

@@ -4,7 +4,7 @@
 #include <format>
 #include <utility>
 
-namespace eva {
+namespace gs {
 namespace {
 
 // 一条迁移 = 恰好一个版本跨度。fn 直接改 payload，返回 false 表示这份存档迁不动。
@@ -76,4 +76,4 @@ bool MigrateSave(nlohmann::json& payload, int from, int to, std::string* error) 
     return true;
 }
 
-} // namespace eva
+} // namespace gs

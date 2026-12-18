@@ -17,11 +17,11 @@
 // 为什么"默认 240 帧"：那是环形缓冲的容量（约 4 秒 @60fps）。
 // 导出更多没有意义——更旧的已经被覆盖了。
 
-namespace eva {
+namespace gs {
 
 class Console;
 
 // 注册 `prof` 命令。重复注册会覆盖旧实现（Console 的约定）。
 void RegisterProfilerCommands(Console& console);
 
-} // namespace eva
+} // namespace gs

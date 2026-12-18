@@ -28,7 +28,7 @@
 #include "framework/ui/UIElement.h"
 #include "framework/ui/UITheme.h"
 
-namespace eva {
+namespace gs {
 
 class UIBar : public UIElement {
 public:
@@ -76,4 +76,4 @@ private:
     float m_Padding = 1.0f;
 };
 
-} // namespace eva
+} // namespace gs
