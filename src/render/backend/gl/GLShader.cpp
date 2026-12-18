@@ -1,5 +1,7 @@
 #include "render/Shader.h"
 
+#include "render/backend/gl/GLInternal.h"
+
 #include "core/Log.h"
 
 #include <glad/glad.h>
@@ -274,6 +276,8 @@ GLShader::~GLShader() {
 
 } // namespace
 
+namespace gl {
+
 std::unique_ptr<IShader> CreateShader(const ShaderSource& source) {
     auto shader = std::make_unique<GLShader>(source);
     if (!shader->IsValid()) {
@@ -281,5 +285,7 @@ std::unique_ptr<IShader> CreateShader(const ShaderSource& source) {
     }
     return shader;
 }
+
+} // namespace gl
 
 } // namespace gs

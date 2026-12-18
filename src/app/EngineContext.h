@@ -2,6 +2,7 @@
 
 #include "core/Time.h"
 #include "core/Types.h"   // Extent2D：本头文件直接用到了它，必须自己包含
+#include "render/GraphicsApi.h"
 
 namespace gs {
 
@@ -43,6 +44,10 @@ struct EngineContext {
     //   2. 层不许缓存 `ITexture*` 到本层生命周期之外。热重载是**原地更新**，
     //      指针不变；但 Clear 之后全部失效。
     ResourceManager& resources;
+
+    // 当前激活的图形后端（OpenGL / Vulkan）。只读信息，供 HUD / 调试 / 日志展示；
+    // Layer 不需要根据它分支——所有绘制仍然只走 IRenderer2D 等公共接口。
+    GraphicsApi api;
 
     // 当前帧的时间间隔。Application 每帧更新一次，Layer 只读。
     TimeStep frameTime;

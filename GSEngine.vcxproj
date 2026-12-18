@@ -80,14 +80,19 @@
   <ItemGroup>
     <None Include="assets\data\audio.json" />
     <None Include="assets\data\input.json" />
-    <None Include="assets\shaders\sprite.vert" />
-    <None Include="assets\shaders\sprite.frag" />
+    <None Include="assets\shaders\gl\sprite.vert" />
+    <None Include="assets\shaders\gl\sprite.frag" />
+    <None Include="assets\shaders\vk\sprite.vert" />
+    <None Include="assets\shaders\vk\sprite.frag" />
+    <None Include="assets\shaders\vk\sprite.vert.spv" />
+    <None Include="assets\shaders\vk\sprite.frag.spv" />
     <None Include="assets\textures\ui_atlas.png" />
     <None Include="assets\fonts\yahei16.fnt" />
     <None Include="assets\fonts\yahei16.png" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="third_party\src\glad.c" />
+    <ClCompile Include="third_party\src\volk.c" />
     <ClCompile Include="third_party\include\imgui\imgui.cpp" />
     <ClCompile Include="third_party\include\imgui\imgui_draw.cpp" />
     <ClCompile Include="third_party\include\imgui\imgui_tables.cpp" />
@@ -101,6 +106,7 @@
     <ClCompile Include="src\app\Layer.cpp" />
     <ClCompile Include="src\assets\AssetPaths.cpp" />
     <ClCompile Include="src\assets\FontData.cpp" />
+    <ClCompile Include="src\assets\ShaderLibrary.cpp" />
     <ClCompile Include="src\assets\TextureAtlas.cpp" />
     <ClCompile Include="src\assets\loaders\BmFontLoader.cpp" />
     <ClCompile Include="src\assets\loaders\StbImageLoader.cpp" />
@@ -144,13 +150,25 @@
     <ClCompile Include="src\platform\backend\Win32Timing.cpp" />
     <ClCompile Include="src\render\Camera2D.cpp" />
     <ClCompile Include="src\render\SpriteBatch.cpp" />
-    <ClCompile Include="src\render\backend\GLBuffer.cpp" />
-    <ClCompile Include="src\render\backend\GLDevice.cpp" />
-    <ClCompile Include="src\render\backend\GLFramebuffer.cpp" />
-    <ClCompile Include="src\render\backend\GLPresenter.cpp" />
-    <ClCompile Include="src\render\backend\GLRenderer2D.cpp" />
-    <ClCompile Include="src\render\backend\GLShader.cpp" />
-    <ClCompile Include="src\render\backend\GLTexture.cpp" />
+    <ClCompile Include="src\render\backend\BackendRegistry.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLBackend.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLBuffer.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLDevice.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLFramebuffer.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLPresenter.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLRenderer2D.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLShader.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLTexture.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKBackend.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKBuffer.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKCommon.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKDevice.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKFramebuffer.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKPresenter.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKRenderer2D.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKShader.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKSwapchain.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKTexture.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\app\AppCommands.h" />
@@ -161,6 +179,7 @@
     <ClInclude Include="src\assets\AssetPaths.h" />
     <ClInclude Include="src\assets\FontData.h" />
     <ClInclude Include="src\assets\Image.h" />
+    <ClInclude Include="src\assets\ShaderLibrary.h" />
     <ClInclude Include="src\assets\TextureAtlas.h" />
     <ClInclude Include="src\assets\loaders\BmFontLoader.h" />
     <ClInclude Include="src\assets\loaders\StbImageLoader.h" />
@@ -228,7 +247,21 @@
     <ClInclude Include="src\render\Sprite.h" />
     <ClInclude Include="src\render\SpriteBatch.h" />
     <ClInclude Include="src\render\Texture.h" />
-    <ClInclude Include="src\render\backend\GLDevice.h" />
+    <ClInclude Include="src\render\GraphicsApi.h" />
+    <ClInclude Include="src\render\GraphicsBackend.h" />
+    <ClInclude Include="src\render\backend\gl\GLBackend.h" />
+    <ClInclude Include="src\render\backend\gl\GLDevice.h" />
+    <ClInclude Include="src\render\backend\gl\GLInternal.h" />
+    <ClInclude Include="src\render\backend\vk\VKBackend.h" />
+    <ClInclude Include="src\render\backend\vk\VKBuffer.h" />
+    <ClInclude Include="src\render\backend\vk\VKCommon.h" />
+    <ClInclude Include="src\render\backend\vk\VKDevice.h" />
+    <ClInclude Include="src\render\backend\vk\VKFramebuffer.h" />
+    <ClInclude Include="src\render\backend\vk\VKPresenter.h" />
+    <ClInclude Include="src\render\backend\vk\VKRenderer2D.h" />
+    <ClInclude Include="src\render\backend\vk\VKShader.h" />
+    <ClInclude Include="src\render\backend\vk\VKSwapchain.h" />
+    <ClInclude Include="src\render\backend\vk\VKTexture.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

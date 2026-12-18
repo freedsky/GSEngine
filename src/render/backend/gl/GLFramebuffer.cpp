@@ -1,5 +1,7 @@
 #include "render/Framebuffer.h"
 
+#include "render/backend/gl/GLInternal.h"
+
 #include <glad/glad.h>
 
 #include <memory>
@@ -213,6 +215,8 @@ void GLFramebuffer::Destroy() {
 
 } // namespace
 
+namespace gl {
+
 std::unique_ptr<IFramebuffer> CreateFramebuffer(const FramebufferDesc& desc) {
     auto framebuffer = std::make_unique<GLFramebuffer>(desc);
     if (!framebuffer->IsValid()) {
@@ -220,5 +224,7 @@ std::unique_ptr<IFramebuffer> CreateFramebuffer(const FramebufferDesc& desc) {
     }
     return framebuffer;
 }
+
+} // namespace gl
 
 } // namespace gs

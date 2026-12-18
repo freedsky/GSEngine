@@ -10,10 +10,12 @@
 #include "platform/Window.h"
 #include "render/Device.h"
 #include "render/Framebuffer.h"
+#include "render/GraphicsBackend.h"
 #include "render/Presenter.h"
 #include "render/Texture.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <thread>
@@ -78,15 +80,69 @@ bool Application::IsValid() const noexcept {
     return m_Initialized && m_Window && m_Input && m_Device && m_Context;
 }
 
+bool Application::InitGraphics() {
+    // 注册内置后端（GL 后端始终在；Vulkan 在 M3 接入后在这里一并注册）。
+    // 显式注册而不是静态自注册：GSEngine 是静态库，未被引用的全局对象会被链接器裁掉。
+    RegisterAllBuiltinBackends();
+
+    // 候选序列：Auto = Vulkan → OpenGL；显式值 = 只用那一个（失败不静默回退）。
+    std::array<GraphicsApi, 2> candidates{};
+    int candidateCount = 0;
+    if (m_Config.api == GraphicsApi::Auto) {
+        candidates[candidateCount++] = GraphicsApi::Vulkan;
+        candidates[candidateCount++] = GraphicsApi::OpenGL;
+    } else {
+        candidates[candidateCount++] = m_Config.api;
+    }
+
+    for (int i = 0; i < candidateCount; ++i) {
+        const GraphicsApi api = candidates[i];
+        const bool hasNext = candidateCount > 1 && i + 1 < candidateCount;
+
+        // 先查后端是否已注册：未注册时不必浪费一次建窗/销毁窗口。
+        IGraphicsBackend* backend = FindBackend(api);
+        if (backend == nullptr) {
+            // 尚未注册（例如 Vulkan 后端还没接入）：与初始化失败同等对待，允许回退。
+            GS_LOG_WARN("图形后端 {} 未注册/不可用{}", ToString(api),
+                        hasNext ? "，尝试下一个候选" : "");
+            continue;
+        }
+
+        // 窗口类型必须在 SDL 建窗前确定：OpenGL 要 GL 上下文，Vulkan 只要 SDL_WINDOW_VULKAN。
+        auto window = CreateWindow(WindowDesc{
+            .width = m_Config.width,
+            .height = m_Config.height,
+            .title = m_Config.title,
+            .vsync = m_Config.vsync,
+            .api = api,
+        });
+        if (!window) {
+            GS_LOG_WARN("图形后端 {}: 窗口创建失败{}", ToString(api),
+                        hasNext ? "，尝试下一个候选" : "");
+            continue;
+        }
+
+        if (!backend->Init(*window)) {
+            GS_LOG_WARN("图形后端 {} 初始化失败{}", ToString(api),
+                        hasNext ? "，尝试下一个候选" : "");
+            continue;
+        }
+
+        // 激活后端：之后所有公共 CreateXxx 工厂都会转发到它。
+        SetActiveBackend(backend);
+        m_Backend = backend;
+        m_Device = backend->Device();
+        m_Window = std::move(window);
+        GS_LOG_INFO("图形后端: {} ({})", m_Backend->Name(), ToString(m_Backend->Api()));
+        return true;
+    }
+
+    GS_LOG_ERROR("没有可用的图形后端（请求: {}）", ToString(m_Config.api));
+    return false;
+}
+
 bool Application::Initialize() {
-    m_Window = CreateWindow(WindowDesc{
-        .width = m_Config.width,
-        .height = m_Config.height,
-        .title = m_Config.title,
-        .vsync = m_Config.vsync,
-    });
-    if (!m_Window) {
-        GS_LOG_ERROR("窗口创建失败");
+    if (!InitGraphics()) {
         return false;
     }
 
@@ -111,12 +167,6 @@ bool Application::Initialize() {
         return false;
     }
 
-    m_Device = CreateDevice();
-    if (!m_Device || !m_Device->Init(*m_Window)) {
-        GS_LOG_ERROR("渲染设备初始化失败");
-        return false;
-    }
-
     // 音频是可选服务：没声卡、被独占、CI 机器上都不该让游戏起不来。
     // 对象一定要创建——EngineContext 里存的是它的引用，Layer 据此可以无脑调用。
     m_Audio = std::make_unique<AudioSystem>();
@@ -131,8 +181,8 @@ bool Application::Initialize() {
     m_Resources = std::make_unique<ResourceManager>();
 
     // 构造服务集合。引用绑定到这里创建的服务，生命周期由成员声明顺序保证。
-    m_Context = std::make_unique<EngineContext>(
-        EngineContext{*m_Window, *m_Input, *m_Device, *m_Audio, *m_Resources});
+    m_Context = std::make_unique<EngineContext>(EngineContext{
+        *m_Window, *m_Input, *m_Device, *m_Audio, *m_Resources, m_Backend->Api()});
 
     // 默认"渲染目标 = 窗口"；开启虚拟分辨率后再覆盖 renderSize。
     m_Context->renderSize = m_Window->Size();
@@ -193,15 +243,16 @@ void Application::Shutdown() {
         m_Audio.reset();
     }
 
-    // 先释放与 GL 上下文绑定的对象（FBO、呈现器），再关设备。
-    // 顺序反了会在 glDeleteFramebuffers 时踩到已销毁的上下文。
+    // 先释放与图形上下文绑定的对象（FBO、呈现器），再关后端（Vulkan 需要先销毁
+    // surface 再销毁窗口，所以后端 Shutdown 必须早于 m_Window.reset）。
     m_Presenter.reset();
     m_Framebuffer.reset();
 
-    if (m_Device) {
-        m_Device->Shutdown();
-        m_Device.reset();
+    if (m_Backend != nullptr) {
+        m_Backend->Shutdown();
+        m_Backend = nullptr;
     }
+    m_Device = nullptr;
     m_Input.reset();
     m_Window.reset();
 
@@ -322,13 +373,17 @@ void Application::Update(float frameSeconds) {
 }
 
 void Application::Render() {
-    // 开启虚拟分辨率时，先把离屏目标绑上；Bind 同时把视口设成虚拟尺寸，
-    // 所以 Layer 里的 glClear / 绘制都只作用于 320×240 那块纹理。
+    // 顺序说明：
+    //   ① BeginFrame 最先 —— GL 为空操作；Vulkan 要在这里等 fence、获取交换链图像、
+    //      开始录制命令缓冲，之后才能开渲染通道（Framebuffer::Bind 在 VK 下 = BeginRenderPass）。
+    //   ② Bind 离屏目标（开启虚拟分辨率时）—— Bind 同时把视口设成虚拟尺寸，
+    //      所以 Layer 里的 Clear / 绘制都只作用于 320×240 那块纹理。
+    m_Device->BeginFrame();
+
     if (m_Framebuffer) {
         m_Framebuffer->Bind();
     }
 
-    m_Device->BeginFrame();
     {
         GS_PROFILE_SCOPE("Render/Layers");
         for (auto& layer : m_Layers) {
@@ -338,10 +393,10 @@ void Application::Render() {
 
     if (m_Framebuffer && m_Presenter) {
         // 名字叫 Blit 而不是 Present：这一段只量"把 320×240 放大画到窗口"这一步（通常几十微秒），
-        // 真正的呈现/等垂直同步发生在下面的 SwapBuffers 里，那是另一段。
+        // 真正的呈现/等垂直同步发生在下面的 EndFrame 里，那是另一段。
         // 早先把这段叫 Present、又没给 Swap 插桩，结果 Render 有 2.1ms 找不到归属。
         GS_PROFILE_SCOPE("Render/Blit");
-        m_Framebuffer->Unbind();   // 切回默认帧缓冲，否则会画到纹理里
+        m_Framebuffer->Unbind();   // GL：切回默认帧缓冲，否则会画到纹理里；VK：结束离屏渲染通道
         // Presenter 自己会重设视口（先整窗清黑，再设整数倍矩形），
         // 所以这里不需要额外恢复 Device 的视口。
         m_Presenter->Present(*m_Framebuffer->ColorAttachment(),
@@ -349,9 +404,9 @@ void Application::Render() {
     }
 
     {
-        // SwapBuffers 是**真正会阻塞**的一步（vsync / 队列满），也是帧时间的主要去向。
-        // 它单独成段才看得出"vsync 到底有没有生效"：165Hz 下正常应≈6.06ms，
-        // 远小于这个数就说明垂直同步没起作用（M3 就记过 165Hz 跑 330fps 的现象）。
+        // GL：SwapBuffers 是**真正会阻塞**的一步（vsync / 队列满），也是帧时间的主要去向。
+        // VK：这里结束命令缓冲、提交、呈现；FIFO 模式下同样会在 present 上等待。
+        // 它单独成段才看得出"vsync 到底有没有生效"：165Hz 下正常应≈6.06ms。
         GS_PROFILE_SCOPE("Render/Swap");
         m_Device->EndFrame();
     }

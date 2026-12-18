@@ -4,6 +4,7 @@
 
 #include "core/Event.h"
 #include "core/Types.h"
+#include "render/GraphicsApi.h"
 
 namespace gs {
 
@@ -19,6 +20,12 @@ struct WindowDesc {
 
     bool vsync = true;
     bool resizable = true;
+
+    // 窗口要配合的图形后端。必须在 SDL_CreateWindow 之前确定：
+    //   OpenGL → SDL_WINDOW_OPENGL + 创建 GL 上下文（现有行为）；
+    //   Vulkan → SDL_WINDOW_VULKAN、不创建 GL 上下文（surface/swapchain 由 Vulkan 后端负责）。
+    // 由 Application 按选中的后端填写；直接建窗时默认 OpenGL 以保持旧行为。
+    GraphicsApi api = GraphicsApi::OpenGL;
 };
 
 // 窗口接口。上层（Application / Game）只依赖这个类，
@@ -38,6 +45,7 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Event> PollEvent() = 0;
 
     // 交换前后缓冲，把这一帧画完的内容显示到屏幕。
+    // OpenGL：SDL_GL_SwapWindow；Vulkan：**空操作**（提交与呈现由 VKDevice::EndFrame 完成）。
     virtual void SwapBuffers() = 0;
 
     // 请求关闭：游戏代码调它（比如按了 ESC）。
@@ -67,9 +75,28 @@ public:
     //   需要打字时（输入名字、聊天框）临时打开，结束后关闭。
     virtual void SetTextInputEnabled(bool enabled) = 0;
 
+    // 本窗口创建时绑定的图形后端（= WindowDesc.api）。
+    [[nodiscard]] virtual GraphicsApi Api() const noexcept = 0;
+
+    // 创建窗口时请求的垂直同步（WindowDesc.vsync）。
+    // 图形后端据此选择呈现模式（Vulkan：true → FIFO，false → IMMEDIATE/MAILBOX，不可用回落 FIFO）；
+    // OpenGL 的 SwapInterval 已在窗口构造时按同一字段设置。
+    [[nodiscard]] virtual bool VsyncEnabled() const noexcept = 0;
+
     // 查询 GL 函数地址。放在窗口接口上，是为了让 render 层不需要认识 SDL：
-    // render/backend 只通过这个函数拿 glad 需要的指针。
+    // GL 后端只通过这个函数拿 glad 需要的指针。非 OpenGL 窗口返回 nullptr。
     virtual void* GetProcAddress(const char* name) = 0;
+
+    // ---- Vulkan 后端专用（SDL 细节封装在 platform/backend 内，不泄漏到上层）----
+    //
+    // 用本窗口创建 VkSurfaceKHR。instance 是 VkInstance（按 void* 传递避免头文件依赖），
+    // 成功时把 VkSurfaceKHR 写入 *outSurface（同样按 void* 传递）。
+    // 非 Vulkan 窗口、参数为空或 SDL 调用失败时返回 false 并写错误日志。
+    virtual bool CreateVulkanSurface(void* instance, void** outSurface) = 0;
+
+    // 销毁 CreateVulkanSurface 创建出来的 surface。
+    // 必须在销毁窗口之前、VkInstance 仍然有效时调用。
+    virtual void DestroyVulkanSurface(void* instance, void* surface) = 0;
 
     // 原生句柄（SDL_Window*）。给需要直接和窗口系统打交道的模块用，
     // 例如 M5 的 ImGui 后端。普通游戏代码不应调用。

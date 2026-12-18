@@ -1,5 +1,7 @@
 #include "render/Buffer.h"
 
+#include "render/backend/gl/GLInternal.h"
+
 #include "core/Log.h"
 
 #include <glad/glad.h>
@@ -204,6 +206,8 @@ private:
 
 } // namespace
 
+namespace gl {
+
 std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) {
     auto buffer = std::make_shared<GLVertexBuffer>(usage);
     return buffer->IsValid() ? buffer : nullptr;
@@ -218,5 +222,7 @@ std::shared_ptr<IVertexArray> CreateVertexArray() {
     auto array = std::make_shared<GLVertexArray>();
     return array->IsValid() ? array : nullptr;
 }
+
+} // namespace gl
 
 } // namespace gs

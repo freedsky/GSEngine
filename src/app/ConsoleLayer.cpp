@@ -1,12 +1,11 @@
 #include "app/ConsoleLayer.h"
 
 #include "app/EngineContext.h"
-#include "assets/AssetPaths.h"
+#include "assets/ShaderLibrary.h"
 #include "assets/loaders/BmFontLoader.h"
 #include "core/Event.h"
 #include "core/Log.h"
 #include "foundation/ResourceManager.h"
-#include "platform/FileSystem.h"
 #include "platform/Input.h"
 #include "platform/Window.h"
 #include "render/Renderer2D.h"
@@ -26,20 +25,15 @@ bool ConsoleLayer::IsReady() const noexcept {
 void ConsoleLayer::OnAttach(EngineContext& ctx) {
     Layer::OnAttach(ctx);
 
-    // 着色器源码由调用方读（render 层不读文件，见 docs/CONVENTIONS.md）。
-    const auto vertexSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.vert"));
-    const auto fragmentSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.frag"));
-    if (!vertexSource || !fragmentSource) {
+    // 着色器由 ShaderLibrary 按当前图形后端读取（GL → shaders/gl/，VK → shaders/vk/），
+    // render 层不读文件（见 docs/CONVENTIONS.md）。
+    const auto source = ShaderLibrary::LoadSpriteShader();
+    if (!source) {
         GS_LOG_ERROR("ConsoleLayer: 读取着色器源码失败，控制台不会显示");
         return;
     }
 
-    ShaderSource source;
-    source.name = "sprite";
-    source.vertex = *vertexSource;
-    source.fragment = *fragmentSource;
-
-    m_Renderer2D = CreateRenderer2D(source);
+    m_Renderer2D = CreateRenderer2D(*source);
     if (!m_Renderer2D) {
         GS_LOG_ERROR("ConsoleLayer: Renderer2D 创建失败，控制台不会显示");
         return;

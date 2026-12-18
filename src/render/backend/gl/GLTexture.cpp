@@ -1,5 +1,7 @@
 #include "render/Texture.h"
 
+#include "render/backend/gl/GLInternal.h"
+
 #include "assets/Image.h"
 #include "core/Log.h"
 
@@ -187,6 +189,8 @@ GLTexture::~GLTexture() {
 
 } // namespace
 
+namespace gl {
+
 std::shared_ptr<ITexture> CreateTexture(const Image& image, const TextureDesc& desc) {
     auto texture = std::make_shared<GLTexture>(image, desc);
     if (!texture->IsValid()) {
@@ -194,5 +198,7 @@ std::shared_ptr<ITexture> CreateTexture(const Image& image, const TextureDesc& d
     }
     return texture;
 }
+
+} // namespace gl
 
 } // namespace gs

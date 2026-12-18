@@ -1,6 +1,6 @@
 # GSEngine
 
-一个从 `EVAEngine` 里剥出来的**纯引擎**：C++20 + SDL3 + OpenGL 3.3，Windows 桌面优先，
+一个从 `EVAEngine` 里剥出来的**纯引擎**：C++20 + SDL3 + OpenGL 3.3 / Vulkan 双图形后端（启动期切换），Windows 桌面优先，
 静态库形态（`GSEngine.lib`）。
 
 **它不含任何玩法。** 游戏规则、战斗、事件剧情、菜单配置都由下游的游戏工程（以及后续的脚本层）
@@ -14,7 +14,7 @@
 |---|---|---|
 | `core/` | 类型、日志、断言、时间、事件、RNG、SlotMap、UTF-8 | `Log.h` `Event.h` `Utf8.h` |
 | `platform/` | 窗口、输入、文件、音频设备、高精度睡眠（SDL 只在这里） | `backend/SDLWindow.cpp` |
-| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 | `SpriteBatch.cpp` `backend/GLRenderer2D.cpp` |
+| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 | `SpriteBatch.cpp` `backend/gl/GLRenderer2D.cpp` `backend/vk/VKBackend.cpp` |
 | `assets/` | 资源根寻址、图片解码、BMFont、图集 | `AssetPaths.h` `TextureAtlas.h` |
 | `foundation/` | 资源管理、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
@@ -43,12 +43,15 @@ GSEngine/
 │   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
 ├── shell/                   宿主层：main.cpp + EngineShellLayer（清屏/文本/HUD 自检）
 ├── assets/                  引擎运行时需要的最小资源
-│   ├── shaders/sprite.vert|frag     Renderer2DFactory / ConsoleLayer 读它
+│   ├── shaders/gl/sprite.vert|frag   OpenGL 副本（GLSL 330）；Renderer2DFactory / ConsoleLayer 经 ShaderLibrary 读它
+│   ├── shaders/vk/sprite.vert|frag   Vulkan 副本（GLSL 450，诊断用）；*.spv 为预编译 SPIR-V（提交进仓库）
 │   ├── textures/ui_atlas.png        UITheme 的九宫格图集
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
-└── third_party/             SDL3 / glad / glm / stb / nlohmann / **imgui 1.93**（编辑器用，已编进库）
+├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）
+├── log/添加Vulkan图形库支持.md      双后端的方案、里程碑与每轮实施记录
+└── third_party/             SDL3 / glad / glm / stb / nlohmann / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）
 ```
 
 ---
@@ -125,7 +128,7 @@ third_party/include/imgui/
 ```
 
 删掉的是用不上的部分：`examples/`、`docs/`、`misc/`，以及 dx9–dx12 / vulkan / metal / glfw / win32 / sdlgpu3 等
-其它平台后端（本引擎只有 SDL3 + OpenGL 3.3 一条后端路径）。需要哪个再摘回来即可，`LICENSE.txt` 保留在原处。
+其它平台后端（本引擎图形后端是 `render/backend/gl` 与 `render/backend/vk`；imgui 编辑器尚未接入，届时再摘 `imgui_impl_vulkan`）。`LICENSE.txt` 保留在原处。
 
 接入方式（一个 Layer 里就能跑）：
 
@@ -144,7 +147,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 
 | 文件 | 缺了会怎样 |
 |---|---|
-| `assets/shaders/sprite.vert` + `.frag` | `Renderer2DFactory` 直接失败，画面全黑并打错误日志 |
+| `assets/shaders/gl/sprite.vert` + `.frag`（OpenGL） | `Renderer2DFactory` 直接失败，画面全黑并打错误日志 |
+| `assets/shaders/vk/sprite.vert.spv` + `.frag.spv`（Vulkan） | 同上（Vulkan 后端只吃 SPIR-V；`tools/compile_shaders.bat` 重新生成） |
 | `assets/textures/ui_atlas.png` | UI 面板/光标/九宫格画不出来 |
 | `assets/fonts/yahei16.fnt` + `.png` | 控制台与 UI 文本一个字都没有（`pixel8` 只有 ASCII，不能画中文） |
 | `assets/data/input.json` | 按键映射为空，所有 `InputAction` 都读不到 |
@@ -157,12 +161,27 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 
 ## 两条约定（继承自母工程，别推翻）
 
-1. **SDL 只出现在 `platform/backend/`，glad 只出现在 `render/backend/`。** 其它层拿到的是接口
+1. **SDL 只出现在 `platform/backend/`，glad 只出现在 `render/backend/gl/`，Vulkan 只出现在 `render/backend/vk/`。** 其它层拿到的是接口
    （`IWindow` / `IInput` / `IDevice` / `IShader` / `ITexture` / `IRenderer2D`），换后端不用动上层。
 2. **`render/` 层不读文件。** 着色器源码由调用方传入——这样渲染器能脱离磁盘单测。
+   跨后端着色器由 `assets/ShaderLibrary` 按当前激活后端读取（GL → `shaders/gl/`，VK → `shaders/vk/*.spv`）。
+
+图形后端的切换是**启动期**行为：`AppConfig.api` 默认 `Auto`（优先 Vulkan，初始化失败回退 OpenGL），
+宿主可用命令行 `--api=auto|vulkan|opengl` 覆盖；不支持运行中热切。
 
 命名空间是 `gs`（2026-12-18 由历史命名 `eva` 整体替换）。宿主工程与引擎共用同一个命名空间，
 这样下游写 `gs::Application` 时不用再切上下文。
+
+---
+
+## 稳定性与验证
+
+- Debug 构建下 Vulkan 后端会自动启用 `VK_LAYER_KHRONOS_validation`（找不到校验层时照常运行），
+  校验消息以 `[VK validation]` 前缀进日志；Windows 上若校验层不在默认搜索路径，可设 `VK_ADD_LAYER_PATH` 指向 Vulkan SDK 的 `Bin`。
+- GL 与 VK 两路的画面已逐像素对比一致，`Renderer2DStats`（drawCalls / quadCount / textureBinds）同场景数字一致。
+- 稳定性回归覆盖：长时间运行、反复窗口 resize（含小于虚拟分辨率的小窗口与最小化恢复）、
+  控制台 F1 开关、纹理热重载（同尺寸原地更新与尺寸变化重建）、超单批自动冲批；全程零校验错误、退出路径干净。
+- 方案、里程碑与每轮实施记录见 `log/添加Vulkan图形库支持.md`。
 
 ---
 

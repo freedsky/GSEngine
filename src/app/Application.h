@@ -6,12 +6,14 @@
 #include "app/Layer.h"
 #include "core/Time.h"
 #include "platform/Timing.h"
+#include "render/GraphicsApi.h"
 
 namespace gs {
 
 class IWindow;
 class IInput;
 class IDevice;
+class IGraphicsBackend;
 class IFramebuffer;
 class IPresenter;
 class AudioSystem;
@@ -45,6 +47,13 @@ struct AppConfig {
     // 见 build_check/swap_probe 的实测：CPU 工作 3ms 时有效帧率 268，
     // 几乎不工作时 150（同一台 165Hz 机器）。
     int targetFps = -1;
+
+    // 图形后端选择（仅启动期生效，运行中不热切）：
+    //   Auto（默认） = 优先 Vulkan，初始化失败自动回退 OpenGL；
+    //   Vulkan       = 只用 Vulkan，失败则启动失败（不静默回退）；
+    //   OpenGL       = 只用 OpenGL。
+    // 宿主可用命令行 --api=auto|vulkan|opengl 覆盖（见 shell/main.cpp）。
+    GraphicsApi api = GraphicsApi::Auto;
 };
 
 // 组合根：创建并持有平台/渲染服务，驱动 LayerStack。
@@ -92,13 +101,23 @@ private:
     void LimitFrameRate();
     void LogStats(float frameSeconds);
 
+    // 按 AppConfig.api 选择并初始化窗口 + 图形后端（Auto 时 Vulkan 失败回退 OpenGL）。
+    // 成功时填好 m_Window / m_Backend / m_Device；失败写日志并返回 false。
+    bool InitGraphics();
+
     AppConfig m_Config;
 
     // 声明顺序决定析构顺序（逆序）：LayerStack 最先销毁，
     // 保证 OnDetach 执行时 context 与各服务仍然有效。
     std::unique_ptr<IWindow> m_Window;
     std::unique_ptr<IInput> m_Input;
-    std::unique_ptr<IDevice> m_Device;
+
+    // 当前图形后端（注册表持有的单例，不归 Application 所有，只借用）。
+    // Shutdown 时在销毁窗口之前调用其 Shutdown()（Vulkan 需要先销毁 surface）。
+    IGraphicsBackend* m_Backend = nullptr;
+
+    // 设备归后端所有，这里是观察指针，生命周期 m_Backend->Init 成功之后 ~ Shutdown 之前。
+    IDevice* m_Device = nullptr;
 
     // 音频。声明在 m_Context 之前：EngineContext 里存的是它的引用。
     // 初始化失败也保留对象（IsValid() 为 false），这样 Layer 拿到的引用永远有效。

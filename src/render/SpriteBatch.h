@@ -101,6 +101,12 @@ public:
         return m_Vertices.size() / 4;
     }
 
+    // 已提交、尚未展开的精灵数（End 之前 m_Vertices 为空，提交阶段判断"本批是否已满"
+    // 要用这个：满了先由渲染器冲批，而不是让下一次 Submit 走满溢报错分支）。
+    [[nodiscard]] std::size_t Count() const noexcept {
+        return m_Entries.size();
+    }
+
 private:
     // 排序单元：键在 Submit 时一次算好，End 只做排序。
     // 把 key 和 sprite 放一起，排序时移动的就是连续内存，而不是"下标数组 + 随机访问"。

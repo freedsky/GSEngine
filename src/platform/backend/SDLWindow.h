@@ -40,7 +40,11 @@ public:
 
     void SetTextInputEnabled(bool enabled) override;
 
+    [[nodiscard]] GraphicsApi Api() const noexcept override { return m_Api; }
+    [[nodiscard]] bool VsyncEnabled() const noexcept override { return m_Vsync; }
     void* GetProcAddress(const char* name) override;
+    bool CreateVulkanSurface(void* instance, void** outSurface) override;
+    void DestroyVulkanSurface(void* instance, void* surface) override;
     [[nodiscard]] void* NativeHandle() const override;
 
 private:
@@ -48,8 +52,15 @@ private:
 
     SDL_Window* m_Window = nullptr;
 
+    // 创建窗口时按 WindowDesc.api 定下，之后不变。
+    GraphicsApi m_Api = GraphicsApi::OpenGL;
+
+    // 创建窗口时请求的垂直同步（WindowDesc.vsync）。供图形后端选呈现模式。
+    bool m_Vsync = true;
+
     // 存 void* 而不是 SDL_GLContext：避免头文件依赖 SDL 的类型定义。
     // .cpp 里会转回 SDL_GLContext 使用，那里是完整类型。
+    // Vulkan 窗口为 nullptr（不创建 GL 上下文）。
     void* m_GLContext = nullptr;
 
     bool m_ShouldClose = false;

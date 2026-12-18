@@ -48,6 +48,9 @@
     <ClCompile Include="src\assets\FontData.cpp">
       <Filter>assets</Filter>
     </ClCompile>
+    <ClCompile Include="src\assets\ShaderLibrary.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
     <ClCompile Include="src\assets\TextureAtlas.cpp">
       <Filter>assets</Filter>
     </ClCompile>
@@ -177,28 +180,67 @@
     <ClCompile Include="src\render\SpriteBatch.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLBuffer.cpp">
+    <ClCompile Include="src\render\backend\BackendRegistry.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLDevice.cpp">
+    <ClCompile Include="src\render\backend\gl\GLBackend.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLFramebuffer.cpp">
+    <ClCompile Include="src\render\backend\gl\GLBuffer.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLPresenter.cpp">
+    <ClCompile Include="src\render\backend\gl\GLDevice.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLRenderer2D.cpp">
+    <ClCompile Include="src\render\backend\gl\GLFramebuffer.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLShader.cpp">
+    <ClCompile Include="src\render\backend\gl\GLPresenter.cpp">
       <Filter>render</Filter>
     </ClCompile>
-    <ClCompile Include="src\render\backend\GLTexture.cpp">
+    <ClCompile Include="src\render\backend\gl\GLRenderer2D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\gl\GLShader.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\gl\GLTexture.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKBackend.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKBuffer.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKCommon.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKDevice.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKFramebuffer.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKPresenter.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKRenderer2D.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKShader.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKSwapchain.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKTexture.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="third_party\src\glad.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\volk.c">
       <Filter>第三方</Filter>
     </ClCompile>
     <ClCompile Include="third_party\include\imgui\imgui.cpp">
@@ -246,6 +288,9 @@
       <Filter>assets</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\Image.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\ShaderLibrary.h">
       <Filter>assets</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\TextureAtlas.h">
@@ -449,7 +494,49 @@
     <ClInclude Include="src\render\Texture.h">
       <Filter>render</Filter>
     </ClInclude>
-    <ClInclude Include="src\render\backend\GLDevice.h">
+    <ClInclude Include="src\render\GraphicsApi.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\GraphicsBackend.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\gl\GLBackend.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\gl\GLDevice.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\gl\GLInternal.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKBackend.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKBuffer.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKCommon.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKDevice.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKFramebuffer.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKPresenter.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKRenderer2D.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKShader.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKSwapchain.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKTexture.h">
       <Filter>render</Filter>
     </ClInclude>
   </ItemGroup>
@@ -460,10 +547,22 @@
     <None Include="assets\data\input.json">
       <Filter>资源文件</Filter>
     </None>
-    <None Include="assets\shaders\sprite.vert">
+    <None Include="assets\shaders\gl\sprite.vert">
       <Filter>资源文件</Filter>
     </None>
-    <None Include="assets\shaders\sprite.frag">
+    <None Include="assets\shaders\gl\sprite.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\sprite.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\sprite.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\sprite.vert.spv">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\sprite.frag.spv">
       <Filter>资源文件</Filter>
     </None>
     <None Include="assets\textures\ui_atlas.png">

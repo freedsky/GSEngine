@@ -1,5 +1,7 @@
 #include "render/Presenter.h"
 
+#include "render/backend/gl/GLInternal.h"
+
 #include <glad/glad.h>
 
 #include <memory>
@@ -68,7 +70,7 @@ GLPresenter::GLPresenter() {
     source.vertex = kPresentVertexShader;
     source.fragment = kPresentFragmentShader;
 
-    m_Shader = CreateShader(source);
+    m_Shader = gl::CreateShader(source);
     if (!m_Shader) {
         GS_LOG_ERROR("Presenter: 呈现着色器编译失败");
         return;
@@ -131,6 +133,8 @@ void GLPresenter::Present(const ITexture& source, Extent2D windowSize) const {
 
 } // namespace
 
+namespace gl {
+
 std::unique_ptr<IPresenter> CreatePresenter() {
     auto presenter = std::make_unique<GLPresenter>();
     if (!presenter->IsValid()) {
@@ -138,5 +142,7 @@ std::unique_ptr<IPresenter> CreatePresenter() {
     }
     return presenter;
 }
+
+} // namespace gl
 
 } // namespace gs

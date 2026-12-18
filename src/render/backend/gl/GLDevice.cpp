@@ -1,7 +1,8 @@
-#include "render/backend/GLDevice.h"
+#include "render/backend/gl/GLDevice.h"
 
 #include "core/Log.h"
 #include "platform/Window.h"
+#include "render/backend/gl/GLInternal.h"
 
 #include <glad/glad.h>
 
@@ -126,8 +127,12 @@ void GLDevice::OnResize(Extent2D size) {
     SetViewport(size);
 }
 
+namespace gl {
+
 std::unique_ptr<IDevice> CreateDevice() {
     return std::make_unique<GLDevice>();
 }
+
+} // namespace gl
 
 } // namespace gs

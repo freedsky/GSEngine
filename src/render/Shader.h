@@ -3,18 +3,30 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <glm/glm.hpp>
+
+#include "core/Types.h"
 
 namespace gs {
 
 // 着色器源码。存字符串而不是路径：
 //   render 层不读文件（那是 assets/platform 的事），
 //   调用方负责把 .vert/.frag 读进来再交给 CreateShader。
+//
+// 双轨约定（见 log/添加Vulkan图形库支持.md §9）：
+//   - OpenGL 后端只读 vertex / fragment（GLSL 330 文本，来自 assets/shaders/gl/）；
+//   - Vulkan 后端只读 vertexSpirv / fragmentSpirv（SPIR-V 二进制，来自 assets/shaders/vk/*.spv）；
+//     两者为空时 Vulkan 的 CreateShader 会报错并返回 nullptr。
+//   两套字段由 assets/ShaderLibrary 按当前激活后端填充，上层不需要自己关心。
 struct ShaderSource {
-    std::string name = "shader";   // 仅用于日志，例如 "basic"
-    std::string vertex;            // GLSL 顶点着色器源码
-    std::string fragment;          // GLSL 片段着色器源码
+    std::string name = "shader";   // 仅用于日志，例如 "sprite"
+    std::string vertex;            // GLSL 顶点着色器源码（GL 用）
+    std::string fragment;          // GLSL 片段着色器源码（GL 用）
+
+    std::vector<u8> vertexSpirv;   // 顶点 SPIR-V 二进制（VK 用）
+    std::vector<u8> fragmentSpirv; // 片段 SPIR-V 二进制（VK 用）
 };
 
 // 着色器程序接口。上层只依赖它，不认识 GLuint。

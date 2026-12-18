@@ -19,14 +19,16 @@
 //   （GSEngine.vcxproj / .filters / 工程校验脚本），而这段代码没有值得隐藏的实现。
 //   与 `framework/tilemap/Tilemap.h`、`core/Rng.h` 的处理方式一致。
 //
-// 分层：本文件属于 foundation，读文件（platform）与建 GPU 资源（render）都在它的允许范围内。
-// render 层自身仍然不读文件——这条约定没有被破坏。
+// 分层：本文件属于 foundation，读文件（assets::ShaderLibrary）与建 GPU 资源（render）
+// 都在它的允许范围内。render 层自身仍然不读文件——这条约定没有被破坏。
+//
+// 着色器路径不再写死在这里：ShaderLibrary 按当前激活的图形后端选文件
+// （GL → shaders/gl/sprite.{vert,frag}；VK → shaders/vk/sprite.{vert,frag}.spv）。
 
 #include <memory>
 
-#include "assets/AssetPaths.h"
+#include "assets/ShaderLibrary.h"
 #include "core/Log.h"
-#include "platform/FileSystem.h"
 #include "render/Renderer2D.h"
 #include "render/Shader.h"
 
@@ -38,19 +40,14 @@ namespace gs {
 // 调用方按"没有画面"降级处理即可——不要因为渲染器建不出来就让游戏进不去，
 // 那样连控制台都打不开。
 [[nodiscard]] inline std::unique_ptr<IRenderer2D> CreateSpriteRenderer() {
-    const auto vertexSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.vert"));
-    const auto fragmentSource = FileSystem::ReadText(AssetPaths::PathOf("shaders/sprite.frag"));
-    if (!vertexSource || !fragmentSource) {
-        GS_LOG_ERROR("Renderer2DFactory: 读取着色器源码失败（shaders/sprite.vert | sprite.frag）");
+    const auto source = ShaderLibrary::LoadSpriteShader();
+    if (!source) {
+        // 具体缺哪个文件由 ShaderLibrary 的 ERROR 日志给出，这里只标出调用方。
+        GS_LOG_ERROR("Renderer2DFactory: 读取 sprite 着色器失败（具体缺失文件见上一行日志）");
         return nullptr;
     }
 
-    ShaderSource source;
-    source.name = "sprite";
-    source.vertex = *vertexSource;
-    source.fragment = *fragmentSource;
-
-    auto renderer = CreateRenderer2D(source);
+    auto renderer = CreateRenderer2D(*source);
     if (!renderer) {
         GS_LOG_ERROR("Renderer2DFactory: Renderer2D 创建失败（着色器编译错误见上面的日志）");
         return nullptr;

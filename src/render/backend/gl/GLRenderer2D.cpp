@@ -1,5 +1,7 @@
 #include "render/Renderer2D.h"
 
+#include "render/backend/gl/GLInternal.h"
+
 #include <glad/glad.h>
 
 #include <cstddef>
@@ -36,7 +38,7 @@ std::shared_ptr<ITexture> CreateWhiteTexture() {
     TextureDesc desc;
     desc.filter = TextureFilter::Nearest;
     desc.wrap = TextureWrap::ClampToEdge;
-    return CreateTexture(white, desc);
+    return gl::CreateTexture(white, desc);
 }
 
 // 持续性错误的告警只打一次：这些条件每帧都可能成立，330fps 下会把日志冲爆。
@@ -94,7 +96,7 @@ private:
 };
 
 GLRenderer2D::GLRenderer2D(const ShaderSource& spriteShader) {
-    m_Shader = CreateShader(spriteShader);
+    m_Shader = gl::CreateShader(spriteShader);
     if (!m_Shader) {
         GS_LOG_ERROR("Renderer2D: 精灵着色器创建失败");
         return;
@@ -106,9 +108,9 @@ GLRenderer2D::GLRenderer2D(const ShaderSource& spriteShader) {
         return;
     }
 
-    m_VertexArray = CreateVertexArray();
-    m_VertexBuffer = CreateVertexBuffer(BufferUsage::Dynamic);   // 每帧重传
-    m_IndexBuffer = CreateIndexBuffer(BufferUsage::Static);      // 一次生成、永不修改
+    m_VertexArray = gl::CreateVertexArray();
+    m_VertexBuffer = gl::CreateVertexBuffer(BufferUsage::Dynamic);   // 每帧重传
+    m_IndexBuffer = gl::CreateIndexBuffer(BufferUsage::Static);      // 一次生成、永不修改
 
     if (!m_VertexArray || !m_VertexBuffer || !m_IndexBuffer) {
         GS_LOG_ERROR("Renderer2D: 缓冲创建失败");
@@ -173,7 +175,9 @@ void GLRenderer2D::SubmitOrFlush(const Sprite& sprite) {
         m_NextOrder = used;
     }
 
-    if (m_Batch.Submit(sprite)) {
+    // 先判断是否已满再提交：SpriteBatch::Submit 在满时会记错误日志并返回 false，
+    // 而渲染器本就能通过冲批恢复——正常的"超单批自动冲批"路径不该报错。
+    if (m_Batch.Count() < SpriteBatch::kMaxQuads && m_Batch.Submit(sprite)) {
         return;
     }
 
@@ -318,6 +322,8 @@ void GLRenderer2D::EndScene() {
 
 } // namespace
 
+namespace gl {
+
 std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader) {
     auto renderer = std::make_unique<GLRenderer2D>(spriteShader);
     if (!renderer->IsValid()) {
@@ -325,5 +331,7 @@ std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader) 
     }
     return renderer;
 }
+
+} // namespace gl
 
 } // namespace gs

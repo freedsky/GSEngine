@@ -12,8 +12,12 @@ class IWindow;
 // 渲染设备接口。M0 只负责"帧"和"清屏"；
 // 纹理、着色器、缓冲的创建留到 M1 再扩展，避免接口一次长得太大。
 //
-// 实现放在 render/backend/GLDevice.cpp —— 那是唯一 include <glad/glad.h> 的地方。
-// 上层（Application / Game）只依赖本接口，不知道 OpenGL 的存在。
+// 实现放在各图形后端目录里（OpenGL：render/backend/gl/GLDevice.cpp，
+// Vulkan：render/backend/vk/VKDevice.cpp）。上层（Application / Game）只依赖本接口。
+//
+// 设备由 IGraphicsBackend 拥有并创建（见 render/GraphicsBackend.h）：
+// 先选后端、Init(window)，再通过 IGraphicsBackend::Device() 取用。
+// 不再提供全局 CreateDevice()——设备不能脱离后端单独存在。
 class IDevice {
 public:
     virtual ~IDevice() = default;
@@ -44,9 +48,5 @@ public:
     // 游戏渲染到 320×240，窗口可能是 1280×720。
     virtual void OnResize(Extent2D size) = 0;
 };
-
-// 工厂：具体实现由 render/backend 决定。
-// Init 与构造分开，是为了让失败可以通过返回值表达（工程禁用异常）。
-[[nodiscard]] std::unique_ptr<IDevice> CreateDevice();
 
 } // namespace gs

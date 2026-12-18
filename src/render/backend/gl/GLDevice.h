@@ -5,7 +5,7 @@
 namespace gs {
 
 // IDevice 的 OpenGL 3.3 Core 实现。
-// 全仓库只有 render/backend 下的 .cpp 允许 include <glad/glad.h>，
+// 全仓库只有 render/backend/gl/ 下的 .cpp 允许 include <glad/glad.h>，
 // 这个头文件本身不出现任何 GL 类型。
 class GLDevice final : public IDevice {
 public:

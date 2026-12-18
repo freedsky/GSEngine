@@ -3,6 +3,8 @@
 #include "core/Log.h"
 
 #include <SDL3/SDL.h>
+// SDL3 的 Vulkan surface 创建/销毁函数；只在 .cpp 里出现，头文件不泄漏 SDL Vulkan 类型。
+#include <SDL3/SDL_vulkan.h>
 
 #include <memory>
 #include <string>
@@ -116,60 +118,77 @@ MouseButton ToMouseButton(Uint8 button) noexcept {
 
 } // namespace
 
-SDLWindow::SDLWindow(const WindowDesc& desc) {
+SDLWindow::SDLWindow(const WindowDesc& desc) : m_Api(desc.api), m_Vsync(desc.vsync) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         GS_LOG_ERROR("SDL 视频子系统初始化失败: {}", SDL_GetError());
         return;
     }
 
-    // 以下属性必须在创建窗口之前设置。
-    // 3.3 Core 与 LearnOpenGL 教程、glad 的生成配置保持一致。
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-
-    // 2D 引擎不需要默认帧缓冲的深度/模板，省一点显存。
-    // 注意：M2 的离屏 FBO 会自己创建需要的附件，与这里无关。
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
-
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
-    if (desc.resizable) {
-        flags |= SDL_WINDOW_RESIZABLE;
-    }
-
-    m_Window = SDL_CreateWindow(desc.title, desc.width, desc.height, flags);
-    if (m_Window == nullptr) {
-        GS_LOG_ERROR("窗口创建失败: {}", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        return;
-    }
-
-    m_GLContext = SDL_GL_CreateContext(m_Window);
-    if (m_GLContext == nullptr) {
-        GS_LOG_ERROR("GL 上下文创建失败: {}", SDL_GetError());
-        SDL_DestroyWindow(m_Window);
-        m_Window = nullptr;
-        SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        return;
-    }
-
-    if (!SDL_GL_MakeCurrent(m_Window, static_cast<SDL_GLContext>(m_GLContext))) {
-        GS_LOG_WARN("SDL_GL_MakeCurrent 失败: {}", SDL_GetError());
-    }
-
-    if (!SDL_GL_SetSwapInterval(desc.vsync ? 1 : 0)) {
-        GS_LOG_WARN("垂直同步设置失败: {}", SDL_GetError());
-    }
-
-    // 诊断用：确认 vsync 是否真的被接受，以及窗口所在显示器的刷新率。
-    int swapInterval = -1;
-    if (SDL_GL_GetSwapInterval(&swapInterval)) {
-        GS_LOG_INFO("SwapInterval: requested={} actual={}",
-                     desc.vsync ? 1 : 0, swapInterval);
+    if (desc.api == GraphicsApi::Vulkan) {
+        // Vulkan 窗口：只要 SDL_WINDOW_VULKAN，不碰任何 SDL_GL_* 属性、不建 GL 上下文。
+        // surface / swapchain 由 Vulkan 后端通过 CreateVulkanSurface 与 IWindow::Size 驱动。
+        SDL_WindowFlags flags = SDL_WINDOW_VULKAN;
+        if (desc.resizable) {
+            flags |= SDL_WINDOW_RESIZABLE;
+        }
+        m_Window = SDL_CreateWindow(desc.title, desc.width, desc.height, flags);
+        if (m_Window == nullptr) {
+            GS_LOG_ERROR("Vulkan 窗口创建失败: {}", SDL_GetError());
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            return;
+        }
     } else {
-        GS_LOG_WARN("查询 SwapInterval 失败: {}", SDL_GetError());
+        // ---- OpenGL 路径：保持原有行为一字不改 ----
+        //
+        // 以下属性必须在创建窗口之前设置。
+        // 3.3 Core 与 LearnOpenGL 教程、glad 的生成配置保持一致。
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+        // 2D 引擎不需要默认帧缓冲的深度/模板，省一点显存。
+        // 注意：M2 的离屏 FBO 会自己创建需要的附件，与这里无关。
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+        SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
+
+        SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
+        if (desc.resizable) {
+            flags |= SDL_WINDOW_RESIZABLE;
+        }
+
+        m_Window = SDL_CreateWindow(desc.title, desc.width, desc.height, flags);
+        if (m_Window == nullptr) {
+            GS_LOG_ERROR("窗口创建失败: {}", SDL_GetError());
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            return;
+        }
+
+        m_GLContext = SDL_GL_CreateContext(m_Window);
+        if (m_GLContext == nullptr) {
+            GS_LOG_ERROR("GL 上下文创建失败: {}", SDL_GetError());
+            SDL_DestroyWindow(m_Window);
+            m_Window = nullptr;
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            return;
+        }
+
+        if (!SDL_GL_MakeCurrent(m_Window, static_cast<SDL_GLContext>(m_GLContext))) {
+            GS_LOG_WARN("SDL_GL_MakeCurrent 失败: {}", SDL_GetError());
+        }
+
+        if (!SDL_GL_SetSwapInterval(desc.vsync ? 1 : 0)) {
+            GS_LOG_WARN("垂直同步设置失败: {}", SDL_GetError());
+        }
+
+        // 诊断用：确认 vsync 是否真的被接受，以及窗口所在显示器的刷新率。
+        int swapInterval = -1;
+        if (SDL_GL_GetSwapInterval(&swapInterval)) {
+            GS_LOG_INFO("SwapInterval: requested={} actual={}",
+                         desc.vsync ? 1 : 0, swapInterval);
+        } else {
+            GS_LOG_WARN("查询 SwapInterval 失败: {}", SDL_GetError());
+        }
     }
 
     const SDL_DisplayID display = SDL_GetDisplayForWindow(m_Window);
@@ -303,7 +322,8 @@ std::unique_ptr<Event> SDLWindow::PollEvent() {
 }
 
 void SDLWindow::SwapBuffers() {
-    if (m_Window != nullptr) {
+    // Vulkan 窗口：呈现由 VKDevice::EndFrame 提交并 present，这里没有可做的事。
+    if (m_Window != nullptr && m_Api == GraphicsApi::OpenGL) {
         SDL_GL_SwapWindow(m_Window);
     }
 }
@@ -344,8 +364,43 @@ void SDLWindow::SetTextInputEnabled(bool enabled) {
 }
 
 void* SDLWindow::GetProcAddress(const char* name) {
+    // 仅 OpenGL 窗口有 GL 上下文；Vulkan 后端不使用这条路径（volk 直接加载 vulkan-1.dll）。
+    if (m_Api != GraphicsApi::OpenGL) {
+        return nullptr;
+    }
     // SDL_FunctionPointer 是函数指针；转成 void* 是给 glad 的加载器用的。
     return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
+}
+
+bool SDLWindow::CreateVulkanSurface(void* instance, void** outSurface) {
+    if (m_Window == nullptr || instance == nullptr || outSurface == nullptr) {
+        return false;
+    }
+    if (m_Api != GraphicsApi::Vulkan) {
+        GS_LOG_ERROR("CreateVulkanSurface: 当前窗口不是以 Vulkan 方式创建的（{}）",
+                     ToString(m_Api));
+        return false;
+    }
+
+    // SDL 头文件把 VkInstance / VkSurfaceKHR 定义成不透明指针（x64 上），
+    // 这里只做 void* 与句柄类型之间的搬运，不调用任何 Vulkan 函数。
+    VkSurfaceKHR surface = nullptr;
+    if (!SDL_Vulkan_CreateSurface(m_Window, reinterpret_cast<VkInstance>(instance),
+                                  nullptr, &surface)) {
+        GS_LOG_ERROR("SDL_Vulkan_CreateSurface 失败: {}", SDL_GetError());
+        return false;
+    }
+
+    *outSurface = reinterpret_cast<void*>(surface);
+    return true;
+}
+
+void SDLWindow::DestroyVulkanSurface(void* instance, void* surface) {
+    if (instance == nullptr || surface == nullptr) {
+        return;
+    }
+    SDL_Vulkan_DestroySurface(reinterpret_cast<VkInstance>(instance),
+                              reinterpret_cast<VkSurfaceKHR>(surface), nullptr);
 }
 
 void* SDLWindow::NativeHandle() const {
