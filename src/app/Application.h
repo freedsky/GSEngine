@@ -23,7 +23,7 @@ struct EngineContext;
 struct AppConfig {
     int width = 1280;
     int height = 720;
-    const char* title = "EVAEngine";
+    const char* title = "GSEngine";
     bool vsync = true;
 
     // 虚拟分辨率：两者都 > 0 时启用。

@@ -16,7 +16,7 @@
 //
 // 为什么是 header-only：
 //   只有 25 行、无状态、无成员。单独配一个 .cpp 就要同步改 3 份工程清单
-//   （EVAEngine.vcxproj / .filters / link_check 的探针），而这段代码没有值得隐藏的实现。
+//   （GSEngine.vcxproj / .filters / 工程校验脚本），而这段代码没有值得隐藏的实现。
 //   与 `framework/tilemap/Tilemap.h`、`core/Rng.h` 的处理方式一致。
 //
 // 分层：本文件属于 foundation，读文件（platform）与建 GPU 资源（render）都在它的允许范围内。

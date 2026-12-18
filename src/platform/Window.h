@@ -8,14 +8,14 @@
 namespace gs {
 
 // 创建窗口时的配置。聚合体，用 designated initializers 写起来最清楚：
-//   WindowDesc desc{ .width = 1280, .height = 720, .title = "EVAEngine" };
+//   WindowDesc desc{ .width = 1280, .height = 720, .title = "GSEngine" };
 struct WindowDesc {
     int width = 1280;
     int height = 720;
 
     // 只保存指针，SDL 会在创建窗口时拷贝标题。
     // 所以传字面量或生命周期足够长的字符串，不要传临时 std::string。
-    const char* title = "EVAEngine";
+    const char* title = "GSEngine";
 
     bool vsync = true;
     bool resizable = true;
