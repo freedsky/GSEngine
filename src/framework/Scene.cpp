@@ -20,6 +20,8 @@ Entity& Scene::CreateEntity(std::string entityName, std::string entityTag) {
     const EntityId id = m_Entities.Create(std::move(entity));
     Entity* created = m_Entities.Get(id)->get();
     created->id = id;
+    // 创建序：给"顺序"一个不依赖槽位复用的稳定来源（重载后 id.index 会逆序）。
+    created->order = m_NextOrder++;
     return *created;
 }
 
@@ -58,11 +60,7 @@ void Scene::Update(float deltaSeconds) {
     //    不按实体数组顺序直接算 world = parent.world * local——父可能排在子后面，
     //    子会用上一帧的父矩阵，表现为"子物体随机漂移，时好时坏"。
     //    这里不判 active：矩阵刷新很便宜（脏才重算），禁用实体的子节点仍要正确显示。
-    m_Entities.ForEach([](std::unique_ptr<Entity>& entity) {
-        if (entity->transform.IsRoot()) {
-            entity->transform.UpdateWorldRecursive();
-        }
-    });
+    RefreshTransforms();
 
     // 2) 组件更新（Entity::Update 内部会跳过 active=false 的实体）。
     m_Entities.ForEach([deltaSeconds](std::unique_ptr<Entity>& entity) {
@@ -70,6 +68,18 @@ void Scene::Update(float deltaSeconds) {
     });
 
     // 3) 本帧的销毁请求统一兑现。
+    FlushDestroyQueue();
+}
+
+void Scene::RefreshTransforms() {
+    m_Entities.ForEach([](std::unique_ptr<Entity>& entity) {
+        if (entity->transform.IsRoot()) {
+            entity->transform.UpdateWorldRecursive();
+        }
+    });
+}
+
+void Scene::FlushPendingDestroy() {
     FlushDestroyQueue();
 }
 
@@ -90,6 +100,7 @@ void Scene::Clear() {
     });
     m_Entities.Clear();
     m_PendingDestroy.clear();
+    m_NextOrder = 1;
 }
 
 // ---- 私有 ----

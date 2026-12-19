@@ -95,6 +95,8 @@
     <None Include="assets\textures\ui_atlas.png" />
     <None Include="assets\fonts\yahei16.fnt" />
     <None Include="assets\fonts\yahei16.png" />
+    <None Include="assets\fonts\NotoSansSC-Regular.otf" />
+    <None Include="assets\fonts\NotoSansSC-LICENSE.txt" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="third_party\src\glad.c" />

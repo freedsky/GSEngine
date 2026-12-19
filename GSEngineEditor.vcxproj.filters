@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="editor">
+      <UniqueIdentifier>{A1B2C3D4-1111-4A1B-9C2D-000000000001}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="editor\core">
+      <UniqueIdentifier>{A1B2C3D4-1111-4A1B-9C2D-000000000002}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="editor\ui">
+      <UniqueIdentifier>{A1B2C3D4-1111-4A1B-9C2D-000000000003}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="assets">
+      <UniqueIdentifier>{A1B2C3D4-1111-4A1B-9C2D-000000000004}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="editor\main.cpp">
+      <Filter>editor</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\EditorLayer.cpp">
+      <Filter>editor</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\ImGuiBackend.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\EditorLayout.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\MainMenuBar.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\StatusBar.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\Selection.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\SceneTextureBinder.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\SceneFileService.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\EditorCommands.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\UndoStack.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\SceneCommands.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\PlayModeController.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\EditorActions.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\Widgets.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\PropertyRegistry.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\ConsolePanel.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\HierarchyPanel.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\InspectorPanel.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\SceneViewPanel.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\ProjectPanel.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\EditorModals.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\ui\Toolbar.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\EditorSettings.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="editor\EditorLayer.h">
+      <Filter>editor</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\EditorContext.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\ImGuiBackend.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\EditorLayout.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\MainMenuBar.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\StatusBar.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\Selection.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\SceneTextureBinder.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\SceneFileService.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\EditorCommands.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\UndoStack.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\SceneCommands.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\PlayModeController.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\EditorActions.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\Widgets.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\PropertyRegistry.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\ConsolePanel.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\HierarchyPanel.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\InspectorPanel.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\SceneViewPanel.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\ProjectPanel.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\EditorModals.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\Toolbar.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\EditorSettings.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="assets\fonts\NotoSansSC-Regular.otf">
+      <Filter>assets</Filter>
+    </None>
+    <None Include="assets\fonts\NotoSansSC-LICENSE.txt">
+      <Filter>assets</Filter>
+    </None>
+    <None Include="assets\scenes\demo.scene">
+      <Filter>assets</Filter>
+    </None>
+  </ItemGroup>
+</Project>

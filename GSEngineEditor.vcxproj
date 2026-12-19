@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{3C9E7A52-6B14-4D8F-A2E5-91C0B7D4F6A8}</ProjectGuid>
+    <RootNamespace>GSEngineEditor</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <OutDir>$(ProjectDir)x64\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)x64\$(Configuration)\obj\GSEngineEditor\</IntDir>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <OutDir>$(ProjectDir)x64\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)x64\$(Configuration)\obj\GSEngineEditor\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;SDL_MAIN_HANDLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <TreatSpecificWarningsAsErrors>4458</TreatSpecificWarningsAsErrors>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)src;$(ProjectDir)third_party\include;$(ProjectDir)third_party\include\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalLibraryDirectories>$(ProjectDir)third_party\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;SDL_MAIN_HANDLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <TreatSpecificWarningsAsErrors>4458</TreatSpecificWarningsAsErrors>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)src;$(ProjectDir)third_party\include;$(ProjectDir)third_party\include\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalLibraryDirectories>$(ProjectDir)third_party\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="editor\main.cpp" />
+    <ClCompile Include="editor\EditorLayer.cpp" />
+    <ClCompile Include="editor\ui\ImGuiBackend.cpp" />
+    <ClCompile Include="editor\ui\EditorLayout.cpp" />
+    <ClCompile Include="editor\ui\MainMenuBar.cpp" />
+    <ClCompile Include="editor\ui\StatusBar.cpp" />
+    <ClCompile Include="editor\core\Selection.cpp" />
+    <ClCompile Include="editor\core\SceneTextureBinder.cpp" />
+    <ClCompile Include="editor\core\SceneFileService.cpp" />
+    <ClCompile Include="editor\core\EditorCommands.cpp" />
+    <ClCompile Include="editor\core\UndoStack.cpp" />
+    <ClCompile Include="editor\core\SceneCommands.cpp" />
+    <ClCompile Include="editor\core\PlayModeController.cpp" />
+    <ClCompile Include="editor\core\EditorActions.cpp" />
+    <ClCompile Include="editor\ui\Widgets.cpp" />
+    <ClCompile Include="editor\ui\PropertyRegistry.cpp" />
+    <ClCompile Include="editor\ui\ConsolePanel.cpp" />
+    <ClCompile Include="editor\ui\HierarchyPanel.cpp" />
+    <ClCompile Include="editor\ui\InspectorPanel.cpp" />
+    <ClCompile Include="editor\ui\SceneViewPanel.cpp" />
+    <ClCompile Include="editor\ui\ProjectPanel.cpp" />
+    <ClCompile Include="editor\ui\EditorModals.cpp" />
+    <ClCompile Include="editor\ui\Toolbar.cpp" />
+    <ClCompile Include="editor\core\EditorSettings.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="editor\EditorLayer.h" />
+    <ClInclude Include="editor\core\EditorContext.h" />
+    <ClInclude Include="editor\ui\ImGuiBackend.h" />
+    <ClInclude Include="editor\ui\EditorLayout.h" />
+    <ClInclude Include="editor\ui\MainMenuBar.h" />
+    <ClInclude Include="editor\ui\StatusBar.h" />
+    <ClInclude Include="editor\core\Selection.h" />
+    <ClInclude Include="editor\core\SceneTextureBinder.h" />
+    <ClInclude Include="editor\core\SceneFileService.h" />
+    <ClInclude Include="editor\core\EditorCommands.h" />
+    <ClInclude Include="editor\core\UndoStack.h" />
+    <ClInclude Include="editor\core\SceneCommands.h" />
+    <ClInclude Include="editor\core\PlayModeController.h" />
+    <ClInclude Include="editor\core\EditorActions.h" />
+    <ClInclude Include="editor\ui\Widgets.h" />
+    <ClInclude Include="editor\ui\PropertyRegistry.h" />
+    <ClInclude Include="editor\ui\ConsolePanel.h" />
+    <ClInclude Include="editor\ui\HierarchyPanel.h" />
+    <ClInclude Include="editor\ui\InspectorPanel.h" />
+    <ClInclude Include="editor\ui\SceneViewPanel.h" />
+    <ClInclude Include="editor\ui\ProjectPanel.h" />
+    <ClInclude Include="editor\ui\EditorModals.h" />
+    <ClInclude Include="editor\ui\Toolbar.h" />
+    <ClInclude Include="editor\core\EditorSettings.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="assets\fonts\NotoSansSC-Regular.otf" />
+    <None Include="assets\fonts\NotoSansSC-LICENSE.txt" />
+    <None Include="assets\scenes\demo.scene" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="GSEngine.vcxproj">
+      <Project>{1DD8B685-9EA0-5DD0-95EE-C7F33CAF02DB}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <PostBuildEvent>
+      <Command>copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul</Command>
+      <Message>拷贝 SDL3.dll 到输出目录（缺它 exe 起不来）</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <PostBuildEvent>
+      <Command>copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul</Command>
+      <Message>拷贝 SDL3.dll 到输出目录（缺它 exe 起不来）</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

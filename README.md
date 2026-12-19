@@ -35,13 +35,15 @@
 
 ```
 GSEngine/
-├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，两个工程）
+├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，三个工程）
 ├── GSEngine.vcxproj         ① 静态库工程（Debug/Release · x64）
 ├── GSEngineShell.vcxproj    ② 宿主 exe（按 F5 能跑起来的那一个）
+├── GSEngineEditor.vcxproj   ③ 编辑器 exe（ImGui 基础版，M3 可编辑已落地）
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
 │   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
 ├── shell/                   宿主层：main.cpp + EngineShellLayer（2D 自检）+ Scene3DLayer（--scene=3d 的 3D 示例 + 2D HUD）
+├── editor/                  编辑器源码：main.cpp + EditorLayer + core/（不依赖 imgui）+ ui/（只在这里 include imgui）
 ├── assets/                  引擎运行时需要的最小资源
 │   ├── shaders/gl/sprite.vert|frag   OpenGL 副本（GLSL 330）；Renderer2DFactory / ConsoleLayer 经 ShaderLibrary 读它
 │   ├── shaders/gl/mesh.vert|frag     3D 网格着色器 OpenGL 副本（GLSL 330）
@@ -49,10 +51,13 @@ GSEngine/
 │   ├── shaders/vk/mesh.vert|frag     3D 网格着色器 Vulkan 副本（GLSL 450）+ mesh.vert.spv / mesh.frag.spv
 │   ├── textures/ui_atlas.png        UITheme 的九宫格图集
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
+│   ├── fonts/NotoSansSC-Regular.otf 编辑器 ImGui 界面中文字体（OFL 1.1，见同目录 LICENSE）
+│   ├── scenes/demo.scene            编辑器验收用的最小样例场景（7 个实体，v1 格式）
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
 ├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）
 ├── log/添加Vulkan图形库支持.md      双后端的方案、里程碑与每轮实施记录
+├── log/添加引擎编辑器.md            编辑器的方案评审、里程碑与每轮实施记录
 └── third_party/             SDL3 / glad / glm / stb / nlohmann / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）
 ```
 
@@ -66,6 +71,7 @@ GSEngine/
 |---|---|---|---|
 | `GSEngine` | 静态库 | `x64/<Config>/GSEngine.lib` | 给下游游戏/编辑器链接，**不能直接运行** |
 | `GSEngineShell` | 控制台 exe | `x64/<Config>/GSEngineShell.exe` | 按 F5 直接跑；生成后自动把 `SDL3.dll` 拷到输出目录 |
+| `GSEngineEditor` | 控制台 exe | `x64/<Config>/GSEngineEditor.exe` | 编辑器基础版（当前 M4 体验）；方案见 `docs/编辑器基础版方案计划书.md`，过程见 `log/添加引擎编辑器.md` |
 
 > **`.lib` 按 F5 会报「不是有效的 Win32 应用程序」** —— 静态库是零件箱，不是车。
 > 想验证引擎装好了没，把 `GSEngineShell` 设为启动项目再按 F5。
@@ -130,7 +136,31 @@ third_party/include/imgui/
 ```
 
 删掉的是用不上的部分：`examples/`、`docs/`、`misc/`，以及 dx9–dx12 / vulkan / metal / glfw / win32 / sdlgpu3 等
-其它平台后端（本引擎图形后端是 `render/backend/gl` 与 `render/backend/vk`；imgui 编辑器尚未接入，届时再摘 `imgui_impl_vulkan`）。`LICENSE.txt` 保留在原处。
+其它平台后端（本引擎图形后端是 `render/backend/gl` 与 `render/backend/vk`；编辑器的 Vulkan 对接留到 M5，届时再摘 `imgui_impl_vulkan`）。`LICENSE.txt` 保留在原处。
+
+编辑器工程（`GSEngineEditor`，源码在 `editor/`）现状（M4 体验 —— 好用）：
+
+- 独立 exe，仅支持 `--api=opengl`（其它值记一条 WARN 并强制 OpenGL）；`virtualWidth=0` 直接画窗口默认帧缓冲；
+- 支持 `--open=<path>`（相对 `assets/` 或绝对路径）；未指定时按 `editor.settings.json` 的 `lastScene` → `assets/scenes/` 首个 `.scene` → 空场景；
+- `ImGuiBackend` 收口初始化/帧序/销毁（Docking 开、多视口关，`imgui.ini` 写在 exe 同目录；启动时校验 `imgui.ini`，损坏/乱码自动删除并重建默认布局 + WARN）；
+- 默认停靠布局：左「层级」/ 右「检视」/ 中「场景视图」/ 下「项目 + 控制台」双 Tab + 顶部主菜单（文件/编辑/播放/视图/帮助）+ 工具栏（新建/打开/保存 | 播放/暂停/单步/停止 | 场景名[*] | 状态 | 缩放）+ 底部状态栏（fps / 后端 / 渲染目标 / 场景路径与未保存 `*` / 编辑·播放中·已暂停 / 缩放）；
+- **动作表** `EditorActionTable`（`editor/core/EditorActions.*`）一处定义，菜单 / 工具栏 / 快捷键共用：Ctrl+N/O/S/Shift+S、Ctrl+Z/Y（Ctrl+Shift+Z 重做）、Ctrl+D、Delete、F5/F6/F10/Shift+F5、F 聚焦；快捷键在 `OnEvent` 处理，`WantCaptureKeyboard/WantTextInput` 或模态框打开时不触发；
+- **输入门控**（M4.1）：ImGui 捕获键盘/鼠标时 `OnEvent` 吞掉输入事件；文本框激活（`WantTextInput`）时 `OnUpdate` 对账 `input.SetEnabled(false)`，退出恢复，`OnDetach` 兜底恢复；
+- 五块面板：
+  - **层级**：搜索框（过滤 + 命中路径自动展开）、拖拽改父（保持世界位置、拒绝挂到后代、一步撤销，拖到空白 = 设为根）、创建 / 复制 / 删除 / 改名 / 右键「设为根」；
+  - **检视**：Transform 与内置 4 组件全字段可编辑（一次拖拽 = 一条撤销）、组件添加/移除、名称/启用状态、纹理路径「使用所选」、`SpriteRenderer` 32×32 纹理缩略图；
+  - **场景视图**：网格（自适应细分）+ 相机平移/缩放/`F` 聚焦/重置、顶部播放控制条、左键旋转 OBB 拾取 + 拖动 + 选中框、空白清选中；
+  - **项目**：懒加载目录树、递归搜索框、右键「引用到选中实体」（写入选中实体的 `SpriteRenderer.texturePath`，可撤销）、双击 `.scene` 打开、另存为后自动刷新；
+  - **控制台**：实时日志 Sink 4096 条 + 级别过滤/清空/自动滚动 + 命令输入（`help`、`edit.*`、`scene`、`play/pause/resume/step/stop`、`prof`、`quit` 等）；
+- **状态持久化**（M4.4）：`imgui.ini`（布局）+ exe 同目录 `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 五项），退出时写出、启动时恢复；两者已在 `.gitignore`；
+- 撤销栈：`UndoStack`（`Execute`/`Push` 双入口、`Revision` 驱动 Dirty、深度 256）+ 命令（`ComponentFieldCommand`、`SceneStructureCommand`、`EntityNameCommand`、`EntityActiveCommand`、`TransformCommand`）；
+- 文件：保存（Ctrl+S）、另存为（Ctrl+Shift+S，内置模态框）、打开（Ctrl+O，内置场景列表模态框）、新建（Ctrl+N，脏态确认）、重新加载；中文 UTF-8 路径可读写；
+- 播放模式：`PlayModeController` 进入播放时 `SaveToString` 快照，仅 `Playing` 时调 `Scene::Update`，停止用快照回滚并清选中/撤销栈（保留播放前 Dirty）；播放期面板「允许看、禁止改」；
+- 中文字体 `assets/fonts/NotoSansSC-Regular.otf`（加载失败时回退 ImGui 默认字体并 WARN）；
+- 不挂 `ConsoleLayer`，命令在控制台面板里输入；`editor/core/` 不依赖 imgui/SDL/GL，只有 `editor/ui/` 接触 ImGui；
+- 编辑器对引擎的接口：`IWindow::SetRawEventListener`（原始事件旁路）、`IWindow::GLContextHandle`（GL 上下文句柄）、
+  `ITexture::NativeId`（原生纹理名）、`FileSystem::ListDirectory`（目录枚举）、`FileSystem::Exists`、`Log::AddSink/RemoveSink`（日志接收器）、
+  `Scene::RefreshTransforms/FlushPendingDestroy`、`SceneSerializer::CreateComponent/ComponentTypeNames`；引擎侧的读写修复仅 `FileSystem` UTF-8 路径与 `WriteText`、`SceneSerializer::Save`。`GSEngineShell` 零改动。
 
 接入方式（一个 Layer 里就能跑）：
 
@@ -140,8 +170,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 // 每帧：ImGui_ImplOpenGL3_NewFrame(); ImGui_ImplSDL3_NewFrame(); ImGui::NewFrame(); ... ImGui::Render();
 ```
 
-> 注意：引擎主渲染走 320×240 虚拟分辨率 + 整数倍呈现；编辑器 UI 一般想按窗口实际像素画，
-> 两者需要在 Presenter 之后单独一遍（或换一个不缩放的 FBO）。这一点等真正做编辑器时再定方案。
+> 注意：引擎游戏主渲染走虚拟分辨率 + 整数倍呈现；编辑器用 `virtualWidth=virtualHeight=0` 直接画窗口默认帧缓冲，
+> 场景视图另建一张离屏 FBO 贴进面板（`ImGui::Image` 翻 V 后显示），互不干扰。
 
 ---
 
@@ -155,6 +185,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 | `assets/shaders/vk/mesh.vert.spv` + `.frag.spv`（Vulkan） | 同上（`tools/compile_shaders.bat` 重新生成） |
 | `assets/textures/ui_atlas.png` | UI 面板/光标/九宫格画不出来 |
 | `assets/fonts/yahei16.fnt` + `.png` | 控制台与 UI 文本一个字都没有（`pixel8` 只有 ASCII，不能画中文） |
+| `assets/fonts/NotoSansSC-Regular.otf` | 仅影响编辑器：ImGui 回退默认字体，界面中文显示为问号（仍可运行） |
+| `assets/scenes/demo.scene` | 仅影响编辑器：首次启动没有可打开的样例场景，回退为空场景（仍可运行） |
 | `assets/data/input.json` | 按键映射为空，所有 `InputAction` 都读不到 |
 | `assets/data/audio.json` | 只影响"按名字播放"；可以完全不提供，改用路径直接播 |
 

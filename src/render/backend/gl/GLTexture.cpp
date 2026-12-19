@@ -36,6 +36,7 @@ public:
     [[nodiscard]] int Width() const noexcept override { return m_Width; }
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
     [[nodiscard]] bool IsValid() const noexcept override { return m_Id != 0; }
+    [[nodiscard]] u64 NativeId() const noexcept override { return m_Id; }
 
     bool Upload(const Image& image) override;
 

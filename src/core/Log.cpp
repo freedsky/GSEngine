@@ -16,6 +16,16 @@ std::atomic<LogLevel> g_Level{LogLevel::Trace};
 std::mutex g_WriteMutex;
 bool g_ColorEnabled = false;
 
+// 接收器表：固定数组（最多 kMaxSinks 个），不引入 std::function / 堆分配。
+// 锁序约定：Write 先持有 g_WriteMutex，再短暂持有 g_SinkMutex 做快照；
+// AddSink/RemoveSink 只拿 g_SinkMutex，不会与 g_WriteMutex 形成环。
+struct SinkEntry {
+    Log::Sink fn = nullptr;
+    void* user = nullptr;
+};
+std::mutex g_SinkMutex;
+SinkEntry g_Sinks[Log::kMaxSinks];
+
 constexpr const char* kColorReset = "\x1b[0m";
 
 const char* ColorCode(LogLevel level) noexcept {
@@ -130,10 +140,61 @@ void Log::Init() {
 }
 
 void Log::Shutdown() {
+    // 先清接收器：进程退出阶段面板/宿主可能已销毁，回调里的裸指针不能再用。
+    {
+        std::lock_guard<std::mutex> sinkLock(g_SinkMutex);
+        for (SinkEntry& entry : g_Sinks) {
+            entry.fn = nullptr;
+            entry.user = nullptr;
+        }
+    }
     std::lock_guard<std::mutex> lock(g_WriteMutex);
     std::fflush(stdout);
     std::fflush(stderr);
     g_ColorEnabled = false;
+}
+
+void Log::AddSink(Sink sink, void* user) {
+    if (sink == nullptr) {
+        return;
+    }
+    bool full = false;
+    {
+        std::lock_guard<std::mutex> lock(g_SinkMutex);
+        for (const SinkEntry& entry : g_Sinks) {
+            if (entry.fn == sink && entry.user == user) {
+                return; // 重复登记：幂等
+            }
+        }
+        bool placed = false;
+        for (SinkEntry& entry : g_Sinks) {
+            if (entry.fn == nullptr) {
+                entry.fn = sink;
+                entry.user = user;
+                placed = true;
+                break;
+            }
+        }
+        full = !placed;
+    }
+    if (full) {
+        // 锁外告警（此时 g_WriteMutex 未被持有，可安全写日志）。
+        GS_LOG_WARN("Log: 接收器已达上限 {}，新接收器被忽略", kMaxSinks);
+    }
+}
+
+void Log::RemoveSink(Sink sink, void* user) {
+    if (sink == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_SinkMutex);
+    for (SinkEntry& entry : g_Sinks) {
+        if (entry.fn == sink && entry.user == user) {
+            entry.fn = nullptr;
+            entry.user = nullptr;
+            return;
+        }
+    }
 }
 
 void Log::SetLevel(LogLevel level) noexcept {
@@ -172,6 +233,22 @@ void Log::Write(LogLevel level, const char* file, int line, std::string_view mes
         std::fputc('\n', stream);
     }
     std::fflush(stream);
+
+    // 分发接收器：先快照到栈上（释放 g_SinkMutex，允许回调里 Add/RemoveSink），
+    // 但仍持有 g_WriteMutex——保证多个线程写日志时终端顺序与接收器顺序一致。
+    // 回调里不要打日志（会撞上未递归的 g_WriteMutex，自锁）。
+    SinkEntry local[kMaxSinks];
+    {
+        std::lock_guard<std::mutex> sinkLock(g_SinkMutex);
+        for (std::size_t i = 0; i < kMaxSinks; ++i) {
+            local[i] = g_Sinks[i];
+        }
+    }
+    for (const SinkEntry& entry : local) {
+        if (entry.fn != nullptr) {
+            entry.fn(entry.user, level, text);
+        }
+    }
 }
 
 } // namespace gs

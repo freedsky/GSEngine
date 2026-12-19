@@ -4,4 +4,5 @@
   </Configurations>
   <Project Path="GSEngine.vcxproj" Id="1DD8B685-9EA0-5DD0-95EE-C7F33CAF02DB" />
   <Project Path="GSEngineShell.vcxproj" Id="FCEB736D-2C0D-5263-B85A-102B450EC52C" />
+  <Project Path="GSEngineEditor.vcxproj" Id="3C9E7A52-6B14-4D8F-A2E5-91C0B7D4F6A8" />
 </Solution>

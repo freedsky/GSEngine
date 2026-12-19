@@ -99,8 +99,23 @@ public:
     virtual void DestroyVulkanSurface(void* instance, void* surface) = 0;
 
     // 原生句柄（SDL_Window*）。给需要直接和窗口系统打交道的模块用，
-    // 例如 M5 的 ImGui 后端。普通游戏代码不应调用。
+    // 例如编辑器的 ImGui 后端。普通游戏代码不应调用。
     [[nodiscard]] virtual void* NativeHandle() const = 0;
+
+    // 当前窗口绑定的 OpenGL 上下文句柄（不透明指针，仅转交 GL 相关模块用，
+    // 例如 ImGui_ImplSDL3_InitForOpenGL 的第二个参数）。
+    // 非 OpenGL 窗口（Vulkan）返回 nullptr。普通游戏代码不应调用。
+    [[nodiscard]] virtual void* GLContextHandle() const noexcept { return nullptr; }
+
+    // ---- 原始平台事件旁路（给 ImGui 后端等需要看原始事件的模块用）----
+    // 回调在 PollEvents() 里每条事件转发一次，先于引擎 Event 的转换；user 原样带回。
+    // 未设置时无任何额外开销。SDK/平台事件类型以 void* 传递，本接口不认识它，
+    // 只有平台后端的实现才知道它实际是什么类型。
+    using RawEventListener = void (*)(void* user, const void* rawEvent);
+    virtual void SetRawEventListener(RawEventListener listener, void* user) {
+        (void)listener;
+        (void)user;
+    }
 };
 
 // 工厂函数。返回具体实现由 platform/backend 决定，调用方只拿到接口。

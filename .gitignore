@@ -33,6 +33,9 @@ obj/
 framebuffer.tga
 screenshot_*.png
 assets/saves/
+# 编辑器运行期状态（写到 exe 同目录；若在仓库根运行也一并忽略）
+imgui.ini
+editor.settings.json
 
 # ---- 一次性探针/编译验证的暂存区 ----
 build_check/

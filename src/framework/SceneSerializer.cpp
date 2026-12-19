@@ -92,17 +92,45 @@ void SceneSerializer::RegisterBuiltinComponents() {
     (void)s_Registered;
 }
 
+std::unique_ptr<Component> SceneSerializer::CreateComponent(std::string_view typeName) {
+    RegisterBuiltinComponents();
+    const auto& registry = Registry();
+    const auto it = registry.find(std::string{typeName});
+    if (it == registry.end()) {
+        return nullptr;
+    }
+    // 与 LoadFromString 里的工厂调用同一语义：返回空由调用方（或序列化层）跳过。
+    return it->second();
+}
+
+std::vector<std::string> SceneSerializer::ComponentTypeNames() {
+    RegisterBuiltinComponents();
+    const auto& registry = Registry();
+    std::vector<std::string> names;
+    names.reserve(registry.size());
+    for (const auto& [typeName, factory] : registry) {
+        (void)factory;
+        names.push_back(typeName);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
 // ---- 保存 -------------------------------------------------------------------
 
 std::string SceneSerializer::SaveToString(const Scene& scene) {
     RegisterBuiltinComponents();
 
-    // 收集并按运行时槽位升序——存档序号（1 起）就是"创建顺序"，
-    // 与运行时 index 的实际数值无关（index 可能有空洞，序号不会）。
+    // 按创建序（Entity::order）升序：存档数组顺序就是"创建顺序"的事实来源。
+    // 不能按 id.index 排——槽位 LIFO 复用，重载/删除后新建都会让 index 与逻辑顺序脱节，
+    // 每存一次档顺序就翻一次（M3.0 补丁；order 相等只会出现在异常的 0 值上，用 index 兜底成全序）。
     std::vector<const Entity*> entities;
     entities.reserve(scene.EntityCount());
     scene.ForEachEntity([&entities](const Entity& entity) { entities.push_back(&entity); });
     std::sort(entities.begin(), entities.end(), [](const Entity* a, const Entity* b) {
+        if (a->order != b->order) {
+            return a->order < b->order;
+        }
         return a->id.index < b->id.index;
     });
 
@@ -169,17 +197,10 @@ std::string SceneSerializer::SaveToString(const Scene& scene) {
 bool SceneSerializer::Save(const Scene& scene, const std::string& path) {
     const std::string text = SaveToString(scene);
 
-    // 用标准库直写，不经 FileSystem：后者定位是"资源只读接口"（见其头注释），
-    // 存档是运行时数据，也不需要资源根解析。（M5 编辑器要做统一文件 IO 时再抽。）
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    if (!file) {
-        GS_LOG_ERROR("保存场景失败: 无法写入 {}", path);
-        return false;
-    }
-
-    file.write(text.data(), static_cast<std::streamsize>(text.size()));
-    if (!file) {
-        GS_LOG_ERROR("保存场景失败: 写入中断 {}", path);
+    // 经 FileSystem::WriteText：Windows 下它统一做 UTF-8→宽字符转换，
+    // 这样另存为输入中文场景名也能真正落盘（直接 ofstream(std::string) 会按 GBK 乱码/失败）。
+    if (!FileSystem::WriteText(path, text)) {
+        GS_LOG_ERROR("保存场景失败: {}", path);
         return false;
     }
 

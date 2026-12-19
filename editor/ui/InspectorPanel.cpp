@@ -1,0 +1,436 @@
+#include "editor/ui/InspectorPanel.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
+
+#include "imgui.h"
+
+#include "core/Log.h"
+#include "editor/core/EditorActions.h"
+#include "editor/core/EditorContext.h"
+#include "editor/core/SceneTextureBinder.h"
+#include "editor/ui/EditorLayout.h"
+#include "editor/ui/PropertyRegistry.h"
+#include "editor/ui/Widgets.h"
+#include "framework/Component.h"
+#include "framework/Scene.h"
+#include "framework/SceneSerializer.h"
+
+namespace gs::editor {
+
+// ---- 编辑会话兜底 -----------------------------------------------------------
+
+void InspectorPanel::OnFieldCommitted() {
+    m_FieldDeactivated = true;
+}
+
+void InspectorPanel::CancelTracking() {
+    m_TrackComponent = false;
+    m_FieldDeactivated = false;
+    m_TrackEntity = EntityId{};
+    m_TrackTypeName.clear();
+    m_TrackTransform = false;
+    m_TransformDeactivated = false;
+    m_TrackTransformEntity = EntityId{};
+}
+
+void InspectorPanel::FlushComponentTracking(EditorContext& ctx) {
+    if (!m_TrackComponent) {
+        return;
+    }
+    const EntityId entityId = m_TrackEntity;
+    const std::string typeName = m_TrackTypeName;
+    const nlohmann::json before = m_TrackBefore;
+    const nlohmann::json after = m_TrackLastAfter;
+    m_TrackComponent = false;
+    m_FieldDeactivated = false;
+    m_TrackEntity = EntityId{};
+    m_TrackTypeName.clear();
+
+    if (before == after || ctx.scene == nullptr) {
+        return;
+    }
+    gs::Entity* entity = ctx.scene->Find(entityId);
+    if (entity == nullptr) {
+        return;
+    }
+    // 值早已由控件写进组件：只入栈登记（Undo/Redo 时按 before/after 快照 FromJson）。
+    ctx.undo.Push(std::make_unique<ComponentFieldCommand>(*ctx.scene, &ctx.engine.resources,
+                                                          entityId, typeName, before, after,
+                                                          "修改 " + typeName));
+    if (typeName == "SpriteRenderer") {
+        SceneTextureBinder::BindEntity(*entity, ctx.engine.resources);
+    }
+}
+
+void InspectorPanel::FlushTransformTracking(EditorContext& ctx) {
+    if (!m_TrackTransform) {
+        return;
+    }
+    const EntityId entityId = m_TrackTransformEntity;
+    const TransformValues before = m_TrackTransformBefore;
+    const TransformValues after = m_TrackTransformLast;
+    m_TrackTransform = false;
+    m_TransformDeactivated = false;
+    m_TrackTransformEntity = EntityId{};
+
+    if (before == after || ctx.scene == nullptr || ctx.scene->Find(entityId) == nullptr) {
+        return;
+    }
+    ctx.undo.Push(std::make_unique<TransformCommand>(*ctx.scene, entityId, before, after));
+}
+
+// ---- 实体头 -----------------------------------------------------------------
+
+void InspectorPanel::DrawEntityHeader(EditorContext& ctx, gs::Entity& entity, bool editable) {
+    if (m_HeaderEntity != entity.id) {
+        m_HeaderEntity = entity.id;
+        m_NameActive = false;
+    }
+    if (!editable) {
+        m_NameActive = false;
+    }
+    if (!m_NameActive) {
+        std::snprintf(m_NameBuffer, sizeof(m_NameBuffer), "%s", entity.name.c_str());
+    }
+
+    if (!editable) {
+        ImGui::BeginDisabled();
+    }
+    const bool enter = ImGui::InputText(
+        "名称", m_NameBuffer, sizeof(m_NameBuffer),
+        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    const bool active = ImGui::IsItemActive();
+    const bool deactivated = ImGui::IsItemDeactivated();
+    const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
+    if (editable) {
+        m_NameActive = active;
+        if (enter || (deactivated && deactivatedAfterEdit)) {
+            const std::string newName = m_NameBuffer;
+            m_NameActive = false;
+            if (newName != entity.name) {
+                RenameEntity(ctx, entity.id, newName); // 动作层写回 + EntityNameCommand
+            }
+        }
+    }
+    if (!editable) {
+        ImGui::EndDisabled();
+    }
+
+    // 标签：M3 只展示（改名/改标签走层级或后续里程碑）
+    char tag[128] = {};
+    std::snprintf(tag, sizeof(tag), "%s", entity.tag.c_str());
+    ImGui::InputText("标签", tag, sizeof(tag), ImGuiInputTextFlags_ReadOnly);
+
+    bool activeFlag = entity.active;
+    if (!editable) {
+        ImGui::BeginDisabled();
+    }
+    if (ImGui::Checkbox("启用（active）", &activeFlag) && editable) {
+        SetEntityActive(ctx, entity.id, activeFlag); // 动作层写回 + EntityActiveCommand
+    }
+    if (!editable) {
+        ImGui::EndDisabled();
+    }
+
+    ImGui::TextDisabled("EntityId #%u（世代 %u） | 创建序 %llu", entity.id.index,
+                        entity.id.generation, static_cast<unsigned long long>(entity.order));
+}
+
+// ---- Transform --------------------------------------------------------------
+
+void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool editable) {
+    if (m_TrackTransform && m_TrackTransformEntity != entity.id) {
+        FlushTransformTracking(ctx); // 选中切换：先把上一次编辑提交掉
+    }
+
+    gs::Transform& transform = entity.transform;
+    ImGui::SeparatorText("Transform");
+
+    const TransformValues pre = TransformValues::Capture(transform);
+    m_TransformDeactivated = false;
+
+    if (!editable) {
+        ImGui::BeginDisabled();
+    }
+
+    float position[2] = {transform.GetLocalPosition().x, transform.GetLocalPosition().y};
+    if (widgets::DragFloat2Row("位置", position, 1.0f, 0.0f, 0.0f, "%.1f") && editable) {
+        transform.SetLocalPosition(glm::vec2{position[0], position[1]});
+    }
+    if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
+        m_TransformDeactivated = true;
+    }
+
+    // 旋转：内部存弧度，界面按角度显示与输入。
+    float rotationDegrees = glm::degrees(transform.GetLocalRotation());
+    if (widgets::DragFloatRow("旋转 (°)", &rotationDegrees, 0.5f, 0.0f, 0.0f, "%.1f") &&
+        editable) {
+        transform.SetLocalRotation(glm::radians(rotationDegrees));
+    }
+    if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
+        m_TransformDeactivated = true;
+    }
+
+    // 缩放钳到 >= 0.01：0/负缩放会让父矩阵不可逆（子实体世界换算失真）。
+    float scale[2] = {transform.GetLocalScale().x, transform.GetLocalScale().y};
+    if (widgets::DragFloat2Row("缩放", scale, 0.01f, 0.01f, 0.0f, "%.3f") && editable) {
+        transform.SetLocalScale(glm::vec2{scale[0], scale[1]});
+    }
+    if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
+        m_TransformDeactivated = true;
+    }
+
+    if (!editable) {
+        ImGui::EndDisabled();
+    }
+
+    const TransformValues post = TransformValues::Capture(transform);
+    const glm::vec2 world = transform.WorldPosition();
+    ImGui::TextDisabled("世界坐标: (%.1f, %.1f)", world.x, world.y);
+
+    if (!editable) {
+        m_TrackTransform = false; // 进入播放：放弃未提交的手势（值已写入，但不该再改场景）
+        m_TransformDeactivated = false;
+        return;
+    }
+
+    if (!m_TrackTransform) {
+        if (post != pre) {
+            m_TrackTransform = true;
+            m_TrackTransformEntity = entity.id;
+            m_TrackTransformBefore = pre;
+            m_TrackTransformLast = post;
+        }
+        return; // 手势起始帧先不提交，等松手 / 下一帧兜底
+    }
+    if (m_TrackTransformEntity != entity.id) {
+        return;
+    }
+    m_TrackTransformLast = post;
+    if (m_TransformDeactivated || !ImGui::IsAnyItemActive()) {
+        if (m_TrackTransformBefore != m_TrackTransformLast) {
+            ctx.undo.Push(std::make_unique<TransformCommand>(
+                *ctx.scene, m_TrackTransformEntity, m_TrackTransformBefore,
+                m_TrackTransformLast));
+        }
+        m_TrackTransform = false;
+        m_TransformDeactivated = false;
+        m_TrackTransformEntity = EntityId{};
+    }
+}
+
+// ---- 组件 -------------------------------------------------------------------
+
+void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool editable) {
+    if (m_TrackComponent && m_TrackEntity != entity.id) {
+        FlushComponentTracking(ctx);
+    }
+
+    ImGui::SeparatorText("组件");
+    const auto& components = entity.Components();
+    if (components.empty()) {
+        ImGui::TextDisabled("（没有组件）");
+    }
+
+    PropertyDrawContext drawContext;
+    drawContext.edit = editable ? this : nullptr;
+    drawContext.pickedAsset = &ctx.projectSelection;
+    drawContext.entity = entity.id;
+
+    int index = 0;
+    for (const auto& componentPtr : components) {
+        gs::Component& component = *componentPtr;
+        const std::string typeName{component.TypeName()};
+
+        // 注意：不在这里按"类型不同"做 Flush——拖一个组件时后面的组件每帧都会经过这里，
+        // 会把同一次拖拽拆成多条撤销。正在跟踪的组件在它自己的绘制分支里按"松手/停用"提交；
+        // 这里只处理"实体换了"（选中被外部改动等兜底）。
+        if (m_TrackComponent && m_TrackEntity != entity.id) {
+            FlushComponentTracking(ctx);
+        }
+
+        ImGui::PushID(index++);
+        const bool open = ImGui::CollapsingHeader(
+            typeName.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+
+        // 标题行右侧「移除」按钮：只记录意图，遍历结束后统一执行。
+        if (editable && PropertyRegistry::Get().HasRemover(typeName)) {
+            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 48.0f);
+            if (ImGui::SmallButton("移除")) {
+                m_PendingRemoveType = typeName;
+            }
+        }
+
+        if (open) {
+            if (editable) {
+                // 注意：ToJson 是往传入的 json 上**追加**字段，不负责清空——
+                // 复用成员必须每帧重置为对象，否则会残留上一个组件的字段（假编辑）。
+                m_PreFrameJson = nlohmann::json::object();
+                component.ToJson(m_PreFrameJson);
+                m_FieldDeactivated = false;
+
+                if (!PropertyRegistry::Get().Draw(component, PropertyMode::Edit, drawContext)) {
+                    // 未注册绘制器：组件自己的 JSON 只读兜底（字段再多也不丢信息）。
+                    nlohmann::json json;
+                    component.ToJson(json);
+                    const std::string text = json.dump(2);
+                    ImGui::TextUnformatted(text.c_str());
+                }
+
+                // ---- 组件字段编辑会话：差异检测 + 停用提交 ----
+                nlohmann::json post;
+                component.ToJson(post);
+                if (!m_TrackComponent) {
+                    if (post != m_PreFrameJson) {
+                        m_TrackComponent = true;
+                        m_TrackEntity = entity.id;
+                        m_TrackTypeName = typeName;
+                        m_TrackBefore = m_PreFrameJson;
+                        m_TrackLastAfter = post;
+                    }
+                } else if (m_TrackEntity == entity.id && m_TrackTypeName == typeName) {
+                    m_TrackLastAfter = post;
+                    if (m_FieldDeactivated || !ImGui::IsAnyItemActive()) {
+                        if (m_TrackBefore != m_TrackLastAfter) {
+                            ctx.undo.Push(std::make_unique<ComponentFieldCommand>(
+                                *ctx.scene, &ctx.engine.resources, m_TrackEntity,
+                                m_TrackTypeName, m_TrackBefore, m_TrackLastAfter,
+                                "修改 " + m_TrackTypeName));
+                            if (m_TrackTypeName == "SpriteRenderer") {
+                                // texturePath 可能刚改：立刻回填纹理指针，画面即时反映。
+                                SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
+                            }
+                        }
+                        m_TrackComponent = false;
+                        m_FieldDeactivated = false;
+                        m_TrackEntity = EntityId{};
+                        m_TrackTypeName.clear();
+                    }
+                }
+            } else {
+                if (!PropertyRegistry::Get().Draw(component, PropertyMode::ReadOnly, drawContext)) {
+                    nlohmann::json json;
+                    component.ToJson(json);
+                    const std::string text = json.dump(2);
+                    ImGui::TextUnformatted(text.c_str());
+                }
+            }
+        }
+        ImGui::PopID();
+    }
+
+    // ---- 添加组件（弹窗列出注册表，过滤已有类型）----
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!editable);
+    if (ImGui::Button("添加组件")) {
+        ImGui::OpenPopup("##add_component_popup");
+    }
+    ImGui::EndDisabled();
+    if (ImGui::BeginPopup("##add_component_popup")) {
+        const std::vector<std::string> typeNames = gs::SceneSerializer::ComponentTypeNames();
+        bool any = false;
+        for (const std::string& typeName : typeNames) {
+            if (entity.Has(typeName)) {
+                continue; // 已有同类型：过滤（避免 Entity::Add 的"替换并告警"语义）
+            }
+            any = true;
+            if (ImGui::MenuItem(typeName.c_str())) {
+                m_PendingAddType = typeName;
+            }
+        }
+        if (!any) {
+            ImGui::TextDisabled("（所有已注册组件都已添加）");
+        }
+        ImGui::EndPopup();
+    }
+
+    // ---- 延后的组件增删（此时已离开 Components() 遍历）----
+    if (!m_PendingRemoveType.empty()) {
+        const std::string typeName = m_PendingRemoveType;
+        m_PendingRemoveType.clear();
+        if (editable) {
+            if (m_TrackComponent && m_TrackEntity == entity.id && m_TrackTypeName == typeName) {
+                FlushComponentTracking(ctx); // 先提交该组件上未落栈的字段编辑
+            }
+            const std::string before = gs::SceneSerializer::SaveToString(*ctx.scene);
+            if (PropertyRegistry::Get().RemoveComponent(entity, typeName)) {
+                const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+                ctx.undo.Push(std::make_unique<SceneStructureCommand>(
+                    *ctx.scene, &ctx.engine.resources, "移除组件 " + typeName, before, after));
+                GS_LOG_INFO("编辑器: 实体 '{}' 移除组件 {}", entity.name, typeName);
+            } else {
+                GS_LOG_WARN("编辑器: 无法移除组件 '{}'（未注册移除桥）", typeName);
+            }
+        }
+    }
+
+    if (!m_PendingAddType.empty()) {
+        const std::string typeName = m_PendingAddType;
+        m_PendingAddType.clear();
+        if (editable) {
+            const std::string before = gs::SceneSerializer::SaveToString(*ctx.scene);
+            std::unique_ptr<gs::Component> component =
+                gs::SceneSerializer::CreateComponent(typeName);
+            if (component != nullptr) {
+                entity.Add(std::move(component)); // OnAttach 由 Add 负责
+                const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+                ctx.undo.Push(std::make_unique<SceneStructureCommand>(
+                    *ctx.scene, &ctx.engine.resources, "添加组件 " + typeName, before, after));
+                GS_LOG_INFO("编辑器: 实体 '{}' 添加组件 {}", entity.name, typeName);
+            } else {
+                GS_LOG_WARN("编辑器: 无法创建组件 '{}'（未注册）", typeName);
+            }
+        }
+    }
+}
+
+// ---- 面板入口 ---------------------------------------------------------------
+
+void InspectorPanel::Draw(EditorContext& ctx) {
+    if (!ctx.showInspector) {
+        return; // 面板隐藏（视图菜单/右上角关闭）：不提交窗口，停靠页随之隐藏
+    }
+    if (!ImGui::Begin(kInspectorWindow, &ctx.showInspector, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::End();
+        return;
+    }
+
+    const bool editable = ctx.IsEditable();
+    if (!editable) {
+        // 进入播放：未提交的手势先落栈（值已写入的不能丢），之后整块只读。
+        FlushComponentTracking(ctx);
+        FlushTransformTracking(ctx);
+    }
+
+    gs::Entity* entity =
+        (ctx.scene != nullptr) ? ctx.scene->Find(ctx.selection.Primary()) : nullptr;
+    if (entity == nullptr) {
+        // 选中被清空 / 实体被删：把旧手势提交掉（实体还在就入栈）。
+        FlushComponentTracking(ctx);
+        FlushTransformTracking(ctx);
+        ImGui::TextDisabled("未选中实体");
+        ImGui::Spacing();
+        ImGui::TextWrapped("在「层级」面板或场景视图中点击一个实体，这里会显示并编辑它的 "
+                           "Transform 与组件（可编辑并支持撤销；播放期间只读）。");
+        ImGui::End();
+        return;
+    }
+
+    ImGui::PushID(static_cast<int>(entity->id.index));
+    DrawEntityHeader(ctx, *entity, editable);
+    DrawTransform(ctx, *entity, editable);
+    DrawComponents(ctx, *entity, editable);
+    ImGui::PopID();
+
+    ImGui::End();
+}
+
+} // namespace gs::editor

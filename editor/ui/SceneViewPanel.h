@@ -1,0 +1,97 @@
+#pragma once
+
+#include <memory>
+
+#include <glm/glm.hpp>
+
+#include "core/SlotMap.h"
+#include "framework/Entity.h"
+#include "editor/core/SceneCommands.h"
+#include "render/Camera2D.h"
+
+namespace gs {
+class Entity;
+class IFramebuffer;
+class IRenderer2D;
+class Scene;
+} // namespace gs
+
+namespace gs::editor {
+
+struct EditorContext;
+
+// 场景视图面板（M2 离屏渲染 + 相机；M3 拾取 / 拖动 / 选中框 / 播放控制）。
+//
+// 每帧时序（方案书 §2.3 / §M2.5）：
+//   1. EditorLayer::OnRender 最开始调用 RenderScene()（在 ImGui NewFrame 之前）：
+//      按上一帧记录的面板可用区尺寸重建 FBO（尺寸稳定后才重建，避免拖分隔条刷日志），
+//      Bind → Clear → Scene::Render（只走 RefreshTransforms，不跑组件 Update）→
+//      DrawSelectionOverlay（选中框 / 空实体十字标记）→ Unbind → 视口还给窗口。
+//   2. ImGui 帧内调用 Draw()：贴 FBO 颜色附件（uv0=(0,1)、uv1=(1,0) 翻 V）；
+//      播放控制按钮；相机平移 / 滚轮锚点缩放 / F 聚焦；左键拾取（layer 升序、上层优先）
+//      与拖动选中实体（世界位移经父矩阵逆变换换算成局部位置，释放时入一条 TransformCommand）。
+//
+// 本面板不拥有场景与纹理（归 EditorContext / ResourceManager），只借指针。
+class SceneViewPanel {
+public:
+    SceneViewPanel();
+    ~SceneViewPanel();
+
+    SceneViewPanel(const SceneViewPanel&) = delete;
+    SceneViewPanel& operator=(const SceneViewPanel&) = delete;
+
+    // OnAttach 时调用（GL 上下文已就绪）：创建本面板独占的 2D 渲染器。
+    void Init(EditorContext& ctx);
+    // OnDetach 时调用（GL 上下文仍存活）：先放 FBO 再放渲染器。
+    void Shutdown();
+
+    // ImGui 帧开始之前调用：离屏渲染场景（面板尺寸 ≤0 / 无场景 / 无渲染器时跳过）。
+    void RenderScene(EditorContext& ctx);
+    // ImGui 帧内调用：显示场景图像、播放控制条、相机交互、拾取与拖动。
+    void Draw(EditorContext& ctx);
+
+    // 重置视角：相机回到「世界原点对齐左上角、缩放 100%」（下一帧 RenderScene 生效）。
+    void ResetView();
+
+    // ---- 相机状态（M4.4 持久化 / 测试）----
+    [[nodiscard]] glm::vec2 CameraPosition() const noexcept { return m_Camera.Position(); }
+    [[nodiscard]] float CameraZoom() const noexcept { return m_Camera.Zoom(); }
+    // 恢复上次会话的相机（同时把当前场景代次记为已见，避免首帧被"切场景自动重置视角"冲掉）。
+    void ApplyCameraState(glm::vec2 position, float zoom, unsigned long long loadSerial);
+
+private:
+    bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
+    void DrawGrid();
+    void DrawSelectionOverlay(EditorContext& ctx);
+
+    std::unique_ptr<gs::IFramebuffer> m_Framebuffer;
+    std::unique_ptr<gs::IRenderer2D> m_Renderer;
+    gs::Camera2D m_Camera;
+
+    // Draw 记录面板可用区（像素取整）→ 下一帧 RenderScene 使用；≤0 表示面板不可见。
+    int m_PendingWidth = 0;
+    int m_PendingHeight = 0;
+
+    int m_FramebufferWidth = 0;
+    int m_FramebufferHeight = 0;
+
+    // 尺寸稳定检测：面板尺寸变化后连续两帧一致才重建 FBO（拖分隔条时不每帧重建）。
+    int m_SettleWidth = 0;
+    int m_SettleHeight = 0;
+
+    // 视角尚未被用户操作（平移/缩放/聚焦）时为 true：相机始终"世界原点对齐左上角、
+    // 缩放 100%"。面板尺寸变化（首帧停靠布局生效、拖分隔条、改窗口大小）时自动重新居中。
+    bool m_FollowOrigin = true;
+    bool m_NeedResetView = true;
+    bool m_Panning = false;
+    unsigned long long m_SeenLoadSerial = 0;
+
+    // ---- M3.6 实体拖动会话（按下记 before，鼠标释放入一条 TransformCommand）----
+    bool m_DraggingEntity = false;
+    EntityId m_DragEntity{};
+    glm::vec2 m_DragStartWorld{0.0f, 0.0f};    // 按下时的世界坐标（光标锚点）
+    glm::vec2 m_DragStartWorldPos{0.0f, 0.0f}; // 按下时实体世界位置
+    TransformValues m_DragBefore;
+};
+
+} // namespace gs::editor

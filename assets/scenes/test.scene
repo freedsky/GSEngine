@@ -1,0 +1,58 @@
+{
+  "entities": [
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "layer": 0,
+          "size": [
+            100.0,
+            100.0
+          ],
+          "texture": "",
+          "type": "SpriteRenderer",
+          "uv": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            32.0,
+            32.0
+          ],
+          "trigger": false,
+          "type": "BoxCollider"
+        }
+      ],
+      "id": 1,
+      "name": "Entity",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          415.0,
+          291.0
+        ],
+        "rot": 0.4974188208580017,
+        "scale": [
+          2.640000104904175,
+          2.549999952316284
+        ]
+      }
+    }
+  ],
+  "version": 1
+}

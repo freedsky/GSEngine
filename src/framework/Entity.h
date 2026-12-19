@@ -49,6 +49,13 @@ public:
     // false 的实体不参与 Update（渲染与否由场景决定——编辑器里要能看见被禁用的对象）。
     bool active = true;
 
+    // 创建序：由 Scene 在 CreateEntity 时单调递增分配（1 起，删除不回退，Clear 归 1）。
+    // 只服务"稳定顺序"——层级树显示与存档写出都按它排；**不进 JSON**，文件里的数组顺序
+    // 才是事实来源，加载时按文件顺序重新创建，order 自然还原成 1..n。
+    // 为什么不用 id.index：SlotMap 的槽位按 LIFO 复用，重载/重建时 id.index 会逆序，
+    // 而 id.index 是内存复用的实现细节，不该拿来当顺序语义。
+    u64 order = 0;
+
     // Transform 是固有属性而不是组件：每个实体必然有位置，层级关系也挂在它上面。
     Transform transform;
 

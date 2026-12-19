@@ -1,0 +1,534 @@
+#include "editor/core/EditorActions.h"
+
+#include <memory>
+#include <string>
+#include <utility>
+
+#include <glm/gtc/matrix_inverse.hpp>
+
+#include "core/Log.h"
+#include "editor/core/EditorContext.h"
+#include "editor/core/SceneCommands.h"
+#include "editor/core/SceneTextureBinder.h"
+#include "framework/Components.h"
+#include "framework/Scene.h"
+#include "framework/SceneSerializer.h"
+
+namespace gs::editor {
+namespace {
+
+// 结构变更统一套路：先兑现延迟销毁（保证快照与真实状态一致），再截 before。
+std::string TakeStructureSnapshot(gs::Scene& scene) {
+    scene.FlushPendingDestroy();
+    return gs::SceneSerializer::SaveToString(scene);
+}
+
+void PushStructureCommand(EditorContext& ctx, const char* displayName, std::string before,
+                          std::string after) {
+    ctx.undo.Push(std::make_unique<SceneStructureCommand>(*ctx.scene, &ctx.engine.resources,
+                                                          displayName, std::move(before),
+                                                          std::move(after)));
+}
+
+// 打开 / 新建 / 重载后的统一收尾：选中与撤销历史都对应旧场景，必须清。
+void ResetEditingState(EditorContext& ctx) {
+    ctx.selection.Clear();
+    ctx.undo.Clear();
+    ctx.undo.MarkSaved();
+    ctx.statusError.clear();
+}
+
+} // namespace
+
+// ---- 文件 -------------------------------------------------------------------
+
+bool OpenScene(EditorContext& ctx, const std::string& path) {
+    if (!ctx.files.Open(path, &ctx.engine.resources)) {
+        return false;
+    }
+    ResetEditingState(ctx);
+    return true;
+}
+
+bool ReloadScene(EditorContext& ctx) {
+    if (!ctx.files.Reload(&ctx.engine.resources)) {
+        return false;
+    }
+    ResetEditingState(ctx);
+    return true;
+}
+
+void NewScene(EditorContext& ctx) {
+    ctx.files.New();
+    ResetEditingState(ctx);
+}
+
+bool SaveScene(EditorContext& ctx) {
+    if (!ctx.files.HasPath()) {
+        return false; // 调用方（RequestSave / 菜单）负责转另存为
+    }
+    if (!ctx.files.Save()) {
+        ctx.statusError = "保存失败（详见控制台日志）";
+        return false;
+    }
+    ctx.undo.MarkSaved();
+    ctx.statusError.clear();
+    return true;
+}
+
+bool SaveSceneAs(EditorContext& ctx, const std::string& rawInput) {
+    if (!ctx.files.SaveAs(rawInput)) {
+        ctx.statusError = "另存为失败（详见控制台日志）";
+        return false;
+    }
+    ctx.undo.MarkSaved();
+    ctx.statusError.clear();
+    ++ctx.projectRefreshSerial; // 项目面板下次绘制时刷新缓存，看到新文件
+    return true;
+}
+
+void RequestNewScene(EditorContext& ctx) {
+    if (ctx.IsDirty()) {
+        ctx.requestNewConfirm = true;
+        return;
+    }
+    NewScene(ctx);
+}
+
+void RequestSave(EditorContext& ctx) {
+    if (ctx.files.HasPath()) {
+        SaveScene(ctx);
+        return;
+    }
+    ctx.requestSaveAs = true;
+}
+
+// ---- 撤销 / 重做 -------------------------------------------------------------
+
+bool UndoAction(EditorContext& ctx) {
+    if (!ctx.IsEditable() || !ctx.undo.CanUndo()) {
+        return false;
+    }
+    const std::string name = ctx.undo.UndoName();
+    if (!ctx.undo.Undo()) {
+        return false;
+    }
+    // 结构命令会把场景整份重载（实体 id 全部重排）：失效的选中由 Prune 剔除。
+    ctx.selection.Prune(*ctx.scene);
+    GS_LOG_INFO("编辑器: 已撤销 '{}'", name);
+    return true;
+}
+
+bool RedoAction(EditorContext& ctx) {
+    if (!ctx.IsEditable() || !ctx.undo.CanRedo()) {
+        return false;
+    }
+    const std::string name = ctx.undo.RedoName();
+    if (!ctx.undo.Redo()) {
+        return false;
+    }
+    ctx.selection.Prune(*ctx.scene);
+    GS_LOG_INFO("编辑器: 已重做 '{}'", name);
+    return true;
+}
+
+// ---- 实体 -------------------------------------------------------------------
+
+EntityId CreateEmptyEntity(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return EntityId{};
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Entity& entity = ctx.scene->CreateEntity("Entity");
+    // 默认放在画面左上角内侧（世界原点在视图左上角，放 (0,0) 会被裁掉一半），
+    // 创建后立刻能在场景视图看到十字选中标记。
+    entity.transform.SetLocalPosition(glm::vec2{64.0f, 64.0f});
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "创建空实体", before, after);
+    ctx.selection.Select(entity.id);
+    GS_LOG_INFO("编辑器: 创建空实体 '{}'", entity.name);
+    return entity.id;
+}
+
+EntityId CreateSpriteEntity(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return EntityId{};
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Entity& entity = ctx.scene->CreateEntity("Sprite");
+    entity.transform.SetLocalPosition(glm::vec2{96.0f, 96.0f});
+    auto& sprite = entity.Add<gs::SpriteRenderer>();
+    // 默认给个可见的纯白方块：无纹理且 size=0 时 Scene::MakeSprite 会退化成 1×1，
+    // 新对象就"看不见"了（验收要求"立即出现在场景视图"）。
+    sprite.size = glm::vec2{64.0f, 64.0f};
+    sprite.color = glm::vec4{1.0f, 1.0f, 1.0f, 1.0f};
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "创建 2D 对象", before, after);
+    ctx.selection.Select(entity.id);
+    GS_LOG_INFO("编辑器: 创建 2D 对象 '{}'", entity.name);
+    return entity.id;
+}
+
+bool DeleteEntity(EditorContext& ctx, EntityId id) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
+    gs::Entity* entity = ctx.scene->Find(id);
+    if (entity == nullptr) {
+        return false;
+    }
+    const std::string name = entity->name;
+
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    ctx.scene->DestroyEntity(id);
+    // DestroyEntity 只是入队：紧接 FlushPendingDestroy 让删除立即生效（C6），
+    // 同时让 before/after 快照真正反映差异；子节点由 FlushDestroyQueue 恢复成根。
+    ctx.scene->FlushPendingDestroy();
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    if (before == after) {
+        return false;
+    }
+    PushStructureCommand(ctx, "删除实体", before, after);
+    ctx.selection.Prune(*ctx.scene);
+    GS_LOG_INFO("编辑器: 删除实体 '{}'", name);
+    return true;
+}
+
+EntityId DuplicateEntity(EditorContext& ctx, EntityId id) {
+    if (!ctx.IsEditable()) {
+        return EntityId{};
+    }
+    // 先截快照（内部会 FlushPendingDestroy），再取源实体：避免源实体正好在
+    // 待销毁队列里、被 Flush 释放后还拿旧指针。
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Entity* source = ctx.scene->Find(id);
+    if (source == nullptr) {
+        return EntityId{};
+    }
+
+    const std::string copyName = source->name + " 副本";
+    gs::Entity& copy = ctx.scene->CreateEntity(copyName, source->tag);
+    copy.active = source->active;
+    copy.transform.SetLocalPosition(source->transform.GetLocalPosition());
+    copy.transform.SetLocalRotation(source->transform.GetLocalRotation());
+    copy.transform.SetLocalScale(source->transform.GetLocalScale());
+    // 深拷贝组件：统一走 组件 ToJson → 工厂 CreateComponent → FromJson，
+    // 不依赖任何 Clone() 接口；新组件类型只要可序列化就自动获得复制能力。
+    for (const auto& component : source->Components()) {
+        if (component == nullptr) {
+            continue;
+        }
+        const std::string typeName{component->TypeName()};
+        std::unique_ptr<gs::Component> clone = gs::SceneSerializer::CreateComponent(typeName);
+        if (clone == nullptr) {
+            GS_LOG_WARN("编辑器: 复制实体时跳过未注册组件 '{}'", typeName);
+            continue;
+        }
+        nlohmann::json data;
+        component->ToJson(data);
+        if (!clone->FromJson(data)) {
+            GS_LOG_WARN("编辑器: 复制实体时组件 '{}' 数据非法，已跳过", typeName);
+            continue;
+        }
+        copy.Add(std::move(clone)); // Add(unique_ptr) 内部调 OnAttach
+    }
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "复制实体", before, after);
+    ctx.selection.Select(copy.id);
+    GS_LOG_INFO("编辑器: 复制实体 '{}' → '{}'", source->name, copyName);
+    return copy.id;
+}
+
+bool RenameEntity(EditorContext& ctx, EntityId id, const std::string& newName) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
+    gs::Entity* entity = ctx.scene->Find(id);
+    if (entity == nullptr || entity->name == newName) {
+        return false;
+    }
+    const std::string oldName = entity->name;
+    entity->name = newName; // 控件/调用方已写入值：Push 登记即可
+    ctx.undo.Push(std::make_unique<EntityNameCommand>(*ctx.scene, id, oldName, newName));
+    GS_LOG_INFO("编辑器: 重命名 '{}' → '{}'", oldName, newName);
+    return true;
+}
+
+bool SetEntityActive(EditorContext& ctx, EntityId id, bool active) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
+    gs::Entity* entity = ctx.scene->Find(id);
+    if (entity == nullptr || entity->active == active) {
+        return false;
+    }
+    const bool before = entity->active;
+    entity->active = active;
+    ctx.undo.Push(std::make_unique<EntityActiveCommand>(*ctx.scene, id, before, active));
+    GS_LOG_INFO("编辑器: 实体 '{}' {}", entity->name, active ? "启用" : "禁用");
+    return true;
+}
+
+bool DetachEntityToRoot(EditorContext& ctx, EntityId id) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
+    gs::Entity* entity = ctx.scene->Find(id);
+    if (entity == nullptr || entity->transform.IsRoot()) {
+        return false;
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    entity = ctx.scene->Find(id); // FlushPendingDestroy 后重新取一次（防御：指向同一堆对象）
+    if (entity == nullptr || entity->transform.IsRoot()) {
+        return false;
+    }
+    entity->transform.SetParent(nullptr);
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "设为根", before, after);
+    GS_LOG_INFO("编辑器: 实体 '{}' 设为根", entity->name);
+    return true;
+}
+
+// ---- 播放 -------------------------------------------------------------------
+
+bool PlayStart(EditorContext& ctx) {
+    if (ctx.play.IsRunning()) {
+        return false;
+    }
+    return ctx.play.Play(*ctx.scene, ctx.selection, ctx.undo);
+}
+
+void PlayPause(EditorContext& ctx) {
+    ctx.play.Pause();
+}
+
+void PlayResume(EditorContext& ctx) {
+    ctx.play.Resume();
+}
+
+void PlayStep(EditorContext& ctx) {
+    ctx.play.Step(*ctx.scene);
+}
+
+bool PlayStop(EditorContext& ctx) {
+    return ctx.play.Stop(*ctx.scene, &ctx.engine.resources, ctx.selection, ctx.undo);
+}
+
+// ---- 动作表（M4.2）----------------------------------------------------------
+
+const std::vector<EditorActionEntry>& EditorActionTable() {
+    // 顺序即匹配优先级：Shift+F5 与 F5 互斥（shift 精确比较），Ctrl+Shift+S 与 Ctrl+S 同理。
+    static const std::vector<EditorActionEntry> kTable = {
+        {EditorActionId::NewScene, "新建场景", "Ctrl+N", Key::N, true, false},
+        {EditorActionId::OpenScene, "打开场景…", "Ctrl+O", Key::O, true, false},
+        {EditorActionId::Save, "保存", "Ctrl+S", Key::S, true, false},
+        {EditorActionId::SaveAs, "另存为…", "Ctrl+Shift+S", Key::S, true, true},
+        {EditorActionId::Undo, "撤销", "Ctrl+Z", Key::Z, true, false},
+        {EditorActionId::Redo, "重做", "Ctrl+Y", Key::Y, true, false},
+        {EditorActionId::Duplicate, "复制选中", "Ctrl+D", Key::D, true, false},
+        {EditorActionId::Delete, "删除选中", "Delete", Key::Delete, false, false},
+        {EditorActionId::Play, "播放/恢复", "F5", Key::F5, false, false},
+        {EditorActionId::Pause, "暂停", "F6", Key::F6, false, false},
+        {EditorActionId::Step, "单步（1/60 秒）", "F10", Key::F10, false, false},
+        {EditorActionId::Stop, "停止", "Shift+F5", Key::F5, false, true},
+        {EditorActionId::Focus, "聚焦选中", "F", Key::F, false, false},
+    };
+    return kTable;
+}
+
+const EditorActionEntry* FindEditorAction(EditorActionId id) {
+    for (const EditorActionEntry& entry : EditorActionTable()) {
+        if (entry.id == id) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+bool IsActionEnabled(const EditorContext& ctx, EditorActionId id) {
+    const bool editable = ctx.IsEditable();
+    const bool hasSelection = ctx.selection.HasSelection();
+    switch (id) {
+        case EditorActionId::NewScene:
+        case EditorActionId::OpenScene:
+        case EditorActionId::Save:
+        case EditorActionId::SaveAs:
+            return editable;
+        case EditorActionId::Undo:
+            return editable && ctx.undo.CanUndo();
+        case EditorActionId::Redo:
+            return editable && ctx.undo.CanRedo();
+        case EditorActionId::Duplicate:
+        case EditorActionId::Delete:
+            return editable && hasSelection;
+        case EditorActionId::Play:
+            // 停止态 → 播放；暂停态 → 恢复（F5 兼任）；播放中不可用。
+            return !ctx.play.IsPlaying();
+        case EditorActionId::Pause:
+            return ctx.play.IsPlaying();
+        case EditorActionId::Step:
+            return ctx.play.CanStep();
+        case EditorActionId::Stop:
+            return ctx.play.IsRunning();
+        case EditorActionId::Focus:
+            return hasSelection && ctx.scene != nullptr &&
+                   ctx.scene->Find(ctx.selection.Primary()) != nullptr;
+    }
+    return false;
+}
+
+void InvokeAction(EditorContext& ctx, EditorActionId id) {
+    if (!IsActionEnabled(ctx, id)) {
+        return;
+    }
+    const EntityId primary = ctx.selection.Primary();
+    switch (id) {
+        case EditorActionId::NewScene:
+            RequestNewScene(ctx);
+            break;
+        case EditorActionId::OpenScene:
+            ctx.requestOpenScene = true;
+            break;
+        case EditorActionId::Save:
+            RequestSave(ctx);
+            break;
+        case EditorActionId::SaveAs:
+            ctx.requestSaveAs = true;
+            break;
+        case EditorActionId::Undo:
+            UndoAction(ctx);
+            break;
+        case EditorActionId::Redo:
+            RedoAction(ctx);
+            break;
+        case EditorActionId::Duplicate:
+            DuplicateEntity(ctx, primary);
+            break;
+        case EditorActionId::Delete:
+            DeleteEntity(ctx, primary);
+            break;
+        case EditorActionId::Play:
+            if (ctx.play.IsPaused()) {
+                PlayResume(ctx);
+            } else {
+                PlayStart(ctx);
+            }
+            break;
+        case EditorActionId::Pause:
+            PlayPause(ctx);
+            break;
+        case EditorActionId::Step:
+            PlayStep(ctx);
+            break;
+        case EditorActionId::Stop:
+            PlayStop(ctx);
+            break;
+        case EditorActionId::Focus:
+            ctx.requestFocusSelection = true;
+            break;
+    }
+}
+
+bool HandleEditorShortcut(EditorContext& ctx, Key key, bool ctrl, bool shift) {
+    if (ctrl && shift && key == Key::Z) { // Ctrl+Shift+Z = 重做（与 Ctrl+Y 并存）
+        if (IsActionEnabled(ctx, EditorActionId::Redo)) {
+            InvokeAction(ctx, EditorActionId::Redo);
+        }
+        return true;
+    }
+    for (const EditorActionEntry& entry : EditorActionTable()) {
+        if (entry.key != key || entry.ctrl != ctrl || entry.shift != shift) {
+            continue;
+        }
+        if (IsActionEnabled(ctx, entry.id)) {
+            InvokeAction(ctx, entry.id);
+        }
+        return true;
+    }
+    return false;
+}
+
+// ---- 拖拽改父 / 引用资源（M4.3）-----------------------------------------------
+
+bool ReparentEntity(EditorContext& ctx, EntityId child, EntityId newParent) {
+    if (!ctx.IsEditable() || child.IsNull()) {
+        return false;
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Entity* childEntity = ctx.scene->Find(child);
+    if (childEntity == nullptr) {
+        return false;
+    }
+    gs::Transform* newParentTransform = nullptr;
+    if (!newParent.IsNull()) {
+        gs::Entity* parentEntity = ctx.scene->Find(newParent);
+        if (parentEntity == nullptr) {
+            return false;
+        }
+        newParentTransform = &parentEntity->transform;
+    }
+    if (childEntity->transform.GetParent() == newParentTransform) {
+        return false; // 父级没变
+    }
+    // 反成环：newParent 是自己或自己的后代 → 拒绝（UI 在拖放前已不提示，这里是硬保证）。
+    for (const gs::Transform* t = newParentTransform; t != nullptr; t = t->GetParent()) {
+        if (t == &childEntity->transform) {
+            GS_LOG_WARN("编辑器: 拒绝改父（不能把 '{}' 挂到自己的后代下）", childEntity->name);
+            return false;
+        }
+    }
+
+    // 改父前记录世界位置，改父后反算局部位置 → 画面位置不动。
+    const glm::vec2 worldBefore = childEntity->transform.WorldPosition();
+    childEntity->transform.SetParent(newParentTransform);
+    if (newParentTransform != nullptr) {
+        const glm::mat4 inverseParent = glm::inverse(newParentTransform->WorldMatrix());
+        const glm::vec4 local = inverseParent * glm::vec4{worldBefore.x, worldBefore.y, 0.0f, 1.0f};
+        childEntity->transform.SetLocalPosition(glm::vec2{local.x, local.y});
+    } else {
+        childEntity->transform.SetLocalPosition(worldBefore);
+    }
+    ctx.scene->RefreshTransforms();
+
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    if (before == after) {
+        return false;
+    }
+    PushStructureCommand(ctx, newParent.IsNull() ? "设为根" : "拖拽改父", before, after);
+    GS_LOG_INFO("编辑器: 实体 '{}' 改父 → {}（保持世界位置）", childEntity->name,
+                newParent.IsNull() ? "根" : "新父级");
+    return true;
+}
+
+bool AssignAssetToSelected(EditorContext& ctx, const std::string& assetPath) {
+    if (!ctx.IsEditable() || assetPath.empty() || ctx.scene == nullptr) {
+        return false;
+    }
+    gs::Entity* entity = ctx.scene->Find(ctx.selection.Primary());
+    if (entity == nullptr) {
+        ctx.statusError = "引用资源失败：没有选中实体";
+        return false;
+    }
+    auto* sprite = entity->Get<gs::SpriteRenderer>();
+    if (sprite == nullptr) {
+        ctx.statusError = "引用资源失败：选中实体没有 SpriteRenderer";
+        return false;
+    }
+    nlohmann::json before = nlohmann::json::object();
+    sprite->ToJson(before);
+    sprite->texturePath = assetPath;
+    nlohmann::json after = nlohmann::json::object();
+    sprite->ToJson(after);
+    if (before == after) {
+        return true;
+    }
+    ctx.undo.Push(std::make_unique<ComponentFieldCommand>(*ctx.scene, &ctx.engine.resources,
+                                                          entity->id, "SpriteRenderer", before,
+                                                          after, "引用资源"));
+    SceneTextureBinder::BindEntity(*entity, ctx.engine.resources);
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 实体 '{}' 的纹理引用为 '{}'", entity->name, assetPath);
+    return true;
+}
+
+} // namespace gs::editor

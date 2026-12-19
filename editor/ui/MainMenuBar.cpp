@@ -1,0 +1,100 @@
+#include "editor/ui/MainMenuBar.h"
+
+#include <string>
+
+#include "imgui.h"
+
+#include "editor/core/EditorActions.h"
+#include "editor/core/EditorContext.h"
+#include "editor/ui/EditorLayout.h"
+#include "platform/Window.h"
+
+namespace gs::editor {
+namespace {
+
+// 菜单项统一走动作表（M4.2）：名称/快捷键/可用条件/执行体都来自 EditorActions。
+// labelOverride 用于动态文案（如「撤销 修改 Transform」）。
+void ActionMenuItem(EditorContext& ctx, EditorActionId id, const char* labelOverride = nullptr) {
+    const EditorActionEntry* entry = FindEditorAction(id);
+    if (entry == nullptr) {
+        return;
+    }
+    const char* label = (labelOverride != nullptr) ? labelOverride : entry->label;
+    const bool enabled = IsActionEnabled(ctx, id);
+    if (ImGui::MenuItem(label, entry->shortcutLabel, false, enabled)) {
+        InvokeAction(ctx, id);
+    }
+}
+
+} // namespace
+
+void MainMenuBar::Draw(EditorContext& ctx) {
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
+    }
+
+    const bool editable = ctx.IsEditable();
+
+    if (ImGui::BeginMenu("文件")) {
+        ActionMenuItem(ctx, EditorActionId::NewScene);
+        ActionMenuItem(ctx, EditorActionId::OpenScene);
+        if (ImGui::MenuItem("重新加载当前场景", nullptr, false, editable && ctx.files.HasPath())) {
+            ReloadScene(ctx);
+        }
+        ImGui::Separator();
+        ActionMenuItem(ctx, EditorActionId::Save);
+        ActionMenuItem(ctx, EditorActionId::SaveAs);
+        ImGui::Separator();
+        if (ImGui::MenuItem("退出", "Alt+F4")) {
+            ctx.engine.window.RequestClose();
+        }
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("编辑")) {
+        const std::string undoLabel =
+            ctx.undo.CanUndo() ? std::string{"撤销 "} + ctx.undo.UndoName() : std::string{"撤销"};
+        ActionMenuItem(ctx, EditorActionId::Undo, undoLabel.c_str());
+        const std::string redoLabel =
+            ctx.undo.CanRedo() ? std::string{"重做 "} + ctx.undo.RedoName() : std::string{"重做"};
+        ActionMenuItem(ctx, EditorActionId::Redo, redoLabel.c_str());
+        ImGui::Separator();
+        ActionMenuItem(ctx, EditorActionId::Delete);
+        ActionMenuItem(ctx, EditorActionId::Duplicate);
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("播放")) {
+        ActionMenuItem(ctx, EditorActionId::Play);
+        ActionMenuItem(ctx, EditorActionId::Pause);
+        // 「继续」只暂停态可用：动作表里 F5 兼任播放/恢复，这里给菜单一个独立入口。
+        if (ImGui::MenuItem("继续", nullptr, false, ctx.play.IsPaused())) {
+            PlayResume(ctx);
+        }
+        ActionMenuItem(ctx, EditorActionId::Step);
+        ImGui::Separator();
+        ActionMenuItem(ctx, EditorActionId::Stop);
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("视图")) {
+        // 面板右上角关闭只是隐藏，勾选这里重新显示。
+        ImGui::MenuItem(kHierarchyWindow, nullptr, &ctx.showHierarchy);
+        ImGui::MenuItem(kInspectorWindow, nullptr, &ctx.showInspector);
+        ImGui::MenuItem(kSceneViewWindow, nullptr, &ctx.showSceneView);
+        ImGui::MenuItem(kProjectWindow, nullptr, &ctx.showProject);
+        ImGui::MenuItem(kConsoleWindow, nullptr, &ctx.showConsole);
+        ImGui::Separator();
+        ActionMenuItem(ctx, EditorActionId::Focus);
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("帮助")) {
+        ImGui::MenuItem("关于 GSEngine 编辑器", nullptr, false, false);
+        ImGui::EndMenu();
+    }
+
+    ImGui::EndMainMenuBar();
+}
+
+} // namespace gs::editor

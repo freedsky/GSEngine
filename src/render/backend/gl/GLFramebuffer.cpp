@@ -37,12 +37,13 @@ public:
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
     [[nodiscard]] bool IsValid() const noexcept override { return m_Id != 0; }
 
+    // 颜色附件的 GL 纹理名：给需要把它贴进别处（如 ImGui::Image）的集成层用。
+    [[nodiscard]] u64 NativeId() const noexcept override { return m_Id; }
+
     // 渲染目标的存储由 FBO 管，往里"上传一张图片"没有语义。
     // 这里显式拒绝，而不是在 ITexture 里给个默认空实现：
     // 将来再加一种纹理时，编译器会提醒"这个也得想清楚支不支持热重载"。
     bool Upload(const Image&) override { return false; }
-
-    [[nodiscard]] GLuint Id() const noexcept { return m_Id; }
 
 private:
     GLuint m_Id = 0;

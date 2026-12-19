@@ -6,6 +6,7 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 #include "framework/Component.h"
 
@@ -29,12 +30,12 @@ class Scene;
 //   1. version 必须存在且认识；不认识 → 报错拒绝，不猜。
 //   2. 未知组件 → 警告 + 跳过，不阻塞整个场景（旧存档遇到新组件不该全废）。
 //   3. parent 存实体 id，**加载后二次遍历**建立父子关系（父可能排在子后面）。
-//   4. 保存前按 id 排序 → 两次保存的文本可比对（便于 diff / 版本管理）。
+//   4. 保存前按创建序（Entity::order）排序 → 两次保存的文本可比对（便于 diff / 版本管理）。
 //
 // 关于 id 的语义（重要）：
-//   存档里的 id 是**文本内的序号**（按运行时槽位升序编号，1 起），不是运行时
-//   的 Handle.index。这样存档文本紧凑稳定（1..n 无空洞），加载后由 SlotMap
-//   重新分配真实句柄，二者解耦。0 表示"没有父"。
+//   存档里的 id 是**文本内的序号**（按创建序编号，1 起），不是运行时
+//   的 Handle.index。这样存档文本紧凑稳定（1..n 无空洞），加载后按文件数组顺序
+//   重新创建实体（order 还原为 1..n），由 SlotMap 重新分配真实句柄，二者解耦。0 表示"没有父"。
 //
 // 组件分发用注册表 + 工厂：加新组件 = Register<T>() 一行，序列化层不认识任何
 // 具体字段（字段由组件自己的 ToJson/FromJson 负责）。
@@ -63,6 +64,13 @@ public:
     // 内置组件（SpriteRenderer / BoxCollider / CameraTarget / Animator）。
     // Save/Load 内部会自动确保注册过，调用方不需要手动调。
     static void RegisterBuiltinComponents();
+
+    // 按类型名造一个默认实例（未注册 / 工厂返回空时给 nullptr）。
+    // 供"添加组件"菜单用：与场景加载使用同一张注册表，避免两份类型清单分叉。
+    [[nodiscard]] static std::unique_ptr<Component> CreateComponent(std::string_view typeName);
+
+    // 已注册的类型名列表（按字典序）。包含通过 Register<T>() 追加的插件组件。
+    [[nodiscard]] static std::vector<std::string> ComponentTypeNames();
 
     // ---- 存 / 读 ----
 

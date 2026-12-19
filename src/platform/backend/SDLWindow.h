@@ -46,6 +46,8 @@ public:
     bool CreateVulkanSurface(void* instance, void** outSurface) override;
     void DestroyVulkanSurface(void* instance, void* surface) override;
     [[nodiscard]] void* NativeHandle() const override;
+    [[nodiscard]] void* GLContextHandle() const noexcept override;
+    void SetRawEventListener(RawEventListener listener, void* user) override;
 
 private:
     void PushEvent(std::unique_ptr<Event> event);
@@ -68,6 +70,10 @@ private:
     // 创建时读一次就存下来。每帧去问 SDL 没必要，而显示器热插拔换刷新率
     // 又要重新配限帧——那是比"帧率略不准"更麻烦的事，先不做。
     float m_RefreshRate = 0.0f;
+
+    // 原始事件旁路监听者（未设置时 PollEvents 只多一次判空）。user 原样回传。
+    RawEventListener m_RawListener = nullptr;
+    void* m_RawUser = nullptr;
 
     // 用 deque 而不是 vector：每帧都要从队头取事件，
     // vector 的 pop_front 是 O(n)，deque 是 O(1)。

@@ -73,6 +73,14 @@ public:
     // 每帧一次：刷新世界矩阵 → 驱动各实体组件 → 处理延迟销毁。
     void Update(float deltaSeconds);
 
+    // 仅刷新全部根到叶的世界矩阵，不驱动组件逻辑（编辑态每帧调用）。
+    // 与 Update 的第 1 步相同：脏才重算，且不判 active。
+    void RefreshTransforms();
+
+    // 立即兑现当前排队的延迟销毁（编辑器删除实体后、Play 快照前用）。
+    // 正常主循环里不需要调：Update 的第 3 步会自动处理。
+    void FlushPendingDestroy();
+
     // 提交本场景可见的 Sprite。调用方负责 BeginScene/EndScene 与清屏。
     void Render(IRenderer2D& renderer);
 
@@ -91,6 +99,8 @@ private:
     std::string m_Name;
     SlotMap<std::unique_ptr<Entity>> m_Entities;
     std::vector<EntityId> m_PendingDestroy;
+    // 下一个要分配的创建序（Entity::order）。单调递增、删除不回退，Clear() 重置为 1。
+    u64 m_NextOrder = 1;
 };
 
 } // namespace gs

@@ -52,6 +52,12 @@ public:
     [[nodiscard]] virtual int Height() const noexcept = 0;
     [[nodiscard]] virtual bool IsValid() const noexcept = 0;
 
+    // 图形后端的原生纹理标识（OpenGL：GLuint 纹理名；Vulkan：当前返回 0，编辑器
+    // 的 Vulkan 对接留到 M5）。只给需要直接与图形 API 打交道的集成层用
+    // （例如把帧缓冲颜色附件贴进 ImGui），上层逻辑不应依赖它。
+    // 0 表示当前后端不支持或对象无效。不要把它当资源 ID 长期缓存。
+    [[nodiscard]] virtual u64 NativeId() const noexcept { return 0; }
+
     // ---- 原地更新（M5.4 热重载）----
     // 用新像素覆盖同一张纹理。**对象地址与 GPU 纹理名都不变**，
     // 所以所有持有 `const ITexture*` 的 Sprite / 图集继续有效——

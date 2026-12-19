@@ -1,0 +1,86 @@
+#include "editor/core/PlayModeController.h"
+
+#include <utility>
+
+#include "core/Log.h"
+#include "editor/core/SceneTextureBinder.h"
+#include "editor/core/Selection.h"
+#include "editor/core/UndoStack.h"
+#include "framework/Scene.h"
+#include "framework/SceneSerializer.h"
+
+namespace gs::editor {
+
+bool PlayModeController::Play(gs::Scene& scene, Selection& selection, UndoStack& undo) {
+    (void)undo;
+    if (m_State != PlayState::Stopped) {
+        return false;
+    }
+
+    // 快照必须与"此刻看到的场景"一致：先把排队中的延迟销毁兑现掉，
+    // 否则已被删除但未落地的实体会被一起存进快照、Stop 时"复活"。
+    scene.FlushPendingDestroy();
+
+    std::string snapshot = gs::SceneSerializer::SaveToString(scene);
+    if (snapshot.empty()) {
+        GS_LOG_ERROR("播放模式: 无法生成场景快照，保持编辑状态");
+        return false;
+    }
+
+    m_Snapshot = std::move(snapshot);
+    selection.Clear();
+    m_State = PlayState::Playing;
+    GS_LOG_INFO("播放模式: 开始播放（快照 {} 字节）", m_Snapshot.size());
+    return true;
+}
+
+void PlayModeController::Pause() {
+    if (m_State == PlayState::Playing) {
+        m_State = PlayState::Paused;
+        GS_LOG_INFO("播放模式: 已暂停");
+    }
+}
+
+void PlayModeController::Resume() {
+    if (m_State == PlayState::Paused) {
+        m_State = PlayState::Playing;
+        GS_LOG_INFO("播放模式: 继续播放");
+    }
+}
+
+void PlayModeController::Step(gs::Scene& scene) {
+    if (m_State != PlayState::Paused) {
+        return;
+    }
+    scene.Update(kStepSeconds);
+}
+
+bool PlayModeController::Stop(gs::Scene& scene, gs::ResourceManager* resources,
+                              Selection& selection, UndoStack& undo) {
+    if (m_State == PlayState::Stopped) {
+        return true;
+    }
+
+    std::string error;
+    if (!gs::SceneSerializer::LoadFromString(scene, m_Snapshot, &error)) {
+        // 保留现场与快照：不丢用户数据、不改状态，允许重试或手工处理。
+        GS_LOG_ERROR("播放模式: 停止失败——快照无法还原（{}），当前场景与播放状态保持不变",
+                     error);
+        return false;
+    }
+
+    if (resources != nullptr) {
+        SceneTextureBinder::Bind(scene, *resources);
+    }
+    scene.RefreshTransforms();
+
+    // 快照还原后实体 id 全部重排：选中与撤销命令里存的旧 EntityId 都已失效，必须清。
+    selection.Clear();
+    undo.Clear();
+    m_Snapshot.clear();
+    m_State = PlayState::Stopped;
+    GS_LOG_INFO("播放模式: 已停止并还原到播放前快照");
+    return true;
+}
+
+} // namespace gs::editor

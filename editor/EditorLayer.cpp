@@ -1,0 +1,280 @@
+#include "editor/EditorLayer.h"
+
+#include <utility>
+
+#include "imgui.h"
+
+#include "core/Color.h"
+#include "core/Event.h"
+#include "core/Log.h"
+#include "editor/core/EditorActions.h"
+#include "editor/core/EditorCommands.h"
+#include "editor/core/EditorContext.h"
+#include "editor/ui/EditorLayout.h"
+#include "editor/ui/EditorModals.h"
+#include "editor/ui/MainMenuBar.h"
+#include "editor/ui/PropertyRegistry.h"
+#include "editor/ui/StatusBar.h"
+#include "editor/ui/Toolbar.h"
+#include "foundation/ProfilerCommands.h"
+#include "framework/Scene.h"
+#include "platform/Input.h"
+#include "platform/Window.h"
+#include "render/Device.h"
+#include "render/GraphicsApi.h"
+
+namespace gs::editor {
+namespace {
+
+// 面板之间露出的画布底色（深灰蓝，与 ImGui 深色主题协调）。
+constexpr Color kEditorClearColor{0.075f, 0.082f, 0.098f, 1.0f};
+
+} // namespace
+
+EditorLayer::EditorLayer(std::string initialScenePath)
+    : m_InitialScenePath(std::move(initialScenePath)) {}
+
+EditorLayer::~EditorLayer() = default;
+
+void EditorLayer::OnAttach(EngineContext& ctx) {
+    Layer::OnAttach(ctx);
+
+    // ① ImGui 后端（GL 上下文此时已由 Application 建好；失败则本层保持非就绪）
+    if (!m_ImGui.Init(ctx)) {
+        GS_LOG_ERROR("编辑器: ImGui 后端初始化失败，编辑器界面不可用");
+        return;
+    }
+
+    // ② 服务集合（必须晚于 ImGui 初始化：字体失败时已有日志可用）
+    m_Editor = std::make_unique<EditorContext>(ctx);
+
+    // ③ 控制台命令：引擎内置 help/clear 已有；prof 复用；编辑器命令（edit.open 等）
+    RegisterProfilerCommands(m_Editor->console);
+    RegisterEditorCommands(*m_Editor);
+
+    // ④ 日志接收器：main 已在创建 Application 前安装（捕获启动日志），这里幂等补齐
+    ConsolePanel::InstallLogCapture();
+
+    // ⑤ 属性绘制器（内置 4 组件；插件组件在此之后再追加自己的 RegisterDrawer）
+    PropertyRegistry::RegisterBuiltinDrawers();
+
+    // ⑥ 初始场景（M4.4）：
+    //    --open 优先；否则上次会话的 lastScene（若还能打开）；否则 assets/scenes 下第一个
+    //    .scene；都没有 → 空场景（OpenInitial 的既有兜底）。
+    m_SettingsPath = ImGuiBackend::ExeDirectory() + "/editor.settings.json";
+    m_Settings = EditorSettings::Load(m_SettingsPath);
+    m_Editor->showHierarchy = m_Settings.showHierarchy;
+    m_Editor->showInspector = m_Settings.showInspector;
+    m_Editor->showSceneView = m_Settings.showSceneView;
+    m_Editor->showProject = m_Settings.showProject;
+    m_Editor->showConsole = m_Settings.showConsole;
+
+    bool openedInitial = false;
+    if (!m_InitialScenePath.empty()) {
+        openedInitial = m_Editor->files.OpenInitial(m_InitialScenePath, &ctx.resources);
+    } else if (!m_Settings.lastScene.empty()) {
+        openedInitial = m_Editor->files.Open(m_Settings.lastScene, &ctx.resources);
+        if (!openedInitial) {
+            GS_LOG_WARN("编辑器: 上次打开的场景 '{}' 已无法打开，回退到默认场景", m_Settings.lastScene);
+        }
+    }
+    if (!openedInitial) {
+        (void)m_Editor->files.OpenInitial({}, &ctx.resources);
+    }
+    // 启动时撤销栈为空且与存档点一致（Revision 0 == SavedRevision 0）→ 干净的未修改态。
+
+    // ⑦ 场景视图渲染器（需要 GL 上下文；OnAttach 时已就绪）+ 恢复上次相机（M4.4）
+    m_SceneViewPanel.Init(*m_Editor);
+    if (m_Settings.hasCamera) {
+        m_SceneViewPanel.ApplyCameraState({m_Settings.cameraX, m_Settings.cameraY},
+                                          m_Settings.cameraZoom, m_Editor->files.LoadSerial());
+    }
+
+    // ⑧ 原始事件旁路：SDL 原始事件先送给 ImGui，再转成引擎 Event 分发
+    ctx.window.SetRawEventListener(&ImGuiBackend::OnRawEvent, nullptr);
+
+    m_Ready = true;
+    GS_LOG_INFO("编辑器就绪 | 后端 {} | 窗口 {}x{} | 设置 {}",
+                ToString(ctx.api), ctx.windowSize.width, ctx.windowSize.height,
+                m_Settings.lastScene.empty() ? "(无)" : m_Settings.lastScene);
+}
+
+void EditorLayer::OnDetach() {
+    // 逆序清理（方案书 §2.3）：
+    //   存设置 → 摘事件钩子 + 恢复输入 → 注销日志接收器 → 释放 FBO/渲染器 → 关 ImGui（GL 上下文仍活）
+    //   → 释放服务集合。
+    SaveSettings();
+    if (m_Ctx != nullptr) {
+        m_Ctx->window.SetRawEventListener(nullptr, nullptr);
+        if (m_InputDisabled) {
+            m_Ctx->input.SetEnabled(true); // 退出时必须把轮询屏蔽恢复（M4.1）
+            m_InputDisabled = false;
+        }
+    }
+    ConsolePanel::ShutdownLogCapture();
+    m_SceneViewPanel.Shutdown();
+    m_ImGui.Shutdown();
+    m_Editor.reset();
+    m_Ready = false;
+    Layer::OnDetach();
+}
+
+void EditorLayer::SaveSettings() {
+    if (m_Editor == nullptr || m_SettingsPath.empty()) {
+        return;
+    }
+    EditorSettings settings = m_Settings;
+    if (m_Editor->files.HasPath()) {
+        settings.lastScene = m_Editor->files.Path();
+    }
+    // 相机：总是写入当前值（含默认视角），下次启动即可原样恢复。
+    settings.hasCamera = true;
+    const glm::vec2 cameraPos = m_SceneViewPanel.CameraPosition();
+    settings.cameraX = cameraPos.x;
+    settings.cameraY = cameraPos.y;
+    settings.cameraZoom = m_SceneViewPanel.CameraZoom();
+    settings.showHierarchy = m_Editor->showHierarchy;
+    settings.showInspector = m_Editor->showInspector;
+    settings.showSceneView = m_Editor->showSceneView;
+    settings.showProject = m_Editor->showProject;
+    settings.showConsole = m_Editor->showConsole;
+    m_Settings = settings;
+    (void)settings.Save(m_SettingsPath);
+}
+
+void EditorLayer::OnUpdate(float dt) {
+    // 轮询路径屏蔽（M4.1）：不变量 —— 文本框激活时 input.SetEnabled(false)，
+    // 退出文本输入立即恢复，序列/控制台等下层轮询 IsKeyDown 的玩法逻辑不会被打字驱动。
+    if (m_Ctx != nullptr) {
+        const bool wantDisabled = m_WantTextInput;
+        if (wantDisabled != m_InputDisabled) {
+            m_Ctx->input.SetEnabled(!wantDisabled);
+            m_InputDisabled = wantDisabled;
+            GS_LOG_INFO("编辑器: 输入门控 → input.SetEnabled({})",
+                        wantDisabled ? "false（文本输入中）" : "true（退出文本输入）");
+        }
+    }
+
+    if (m_Editor == nullptr || m_Editor->scene == nullptr) {
+        return;
+    }
+    EditorContext& ctx = *m_Editor;
+
+    // 播放中：这是编辑态唯一会调 Scene::Update 的地方（Animator 等组件按 dt 推进）。
+    // 暂停/编辑态：只刷新世界矩阵（脏才重算），不驱动组件逻辑。
+    if (ctx.play.IsPlaying()) {
+        ctx.scene->Update(dt);
+    } else {
+        ctx.scene->RefreshTransforms();
+    }
+
+    // 选中校验：实体被销毁 / 场景结构命令重载 / 停止播放后，世代句柄自然失配 → 剔除。
+    ctx.selection.Prune(*ctx.scene);
+}
+
+void EditorLayer::OnRender() {
+    if (!m_Ready || m_Editor == nullptr) {
+        return;
+    }
+
+    // ① 先把场景渲进场景视图的离屏 FBO（在 ImGui NewFrame 之前）。
+    //    内部会 Bind/Unbind 并把视口还给窗口；无场景 / 面板尺寸为 0 时自动跳过。
+    m_SceneViewPanel.RenderScene(*m_Editor);
+
+    // ② 清窗口默认帧缓冲（编辑器底色）；随后 ImGui 叠上去。
+    m_Ctx->device.SetViewport(m_Ctx->windowSize);
+    m_Ctx->device.SetClearColor(kEditorClearColor);
+    m_Ctx->device.Clear();
+
+    if (!m_ImGui.BeginFrame()) {
+        return;
+    }
+
+    // 顺序有讲究：Viewport Side Bar 先提交（它们决定本帧工作区）：
+    // 顶部主菜单栏 → 工具栏 → 底部状态栏；DockSpace 再占据剩余区域，最后各面板以普通窗口 Begin 进停靠节点。
+    MainMenuBar::Draw(*m_Editor);
+    Toolbar::Draw(*m_Editor);
+    StatusBar::Draw(*m_Editor);
+    EditorLayout::DrawDockSpace(ImGui::GetMainViewport());
+
+    m_HierarchyPanel.Draw(*m_Editor);
+    m_InspectorPanel.Draw(*m_Editor);
+    m_SceneViewPanel.Draw(*m_Editor);
+    m_ProjectPanel.Draw(*m_Editor);
+    m_ConsolePanel.Draw(*m_Editor);
+
+    // 模态框放在所有面板之后：根 ID 栈打开/渲染同一个弹出层（未保存新建确认、另存为、打开场景）。
+    EditorModals::Draw(*m_Editor);
+
+    // 缓存本帧 ImGui 捕获状态（M4.1）：OnEvent / OnUpdate 在下一帧开头读它。
+    const ImGuiIO& io = ImGui::GetIO();
+    m_WantCaptureMouse = io.WantCaptureMouse;
+    m_WantCaptureKeyboard = io.WantCaptureKeyboard;
+    m_WantTextInput = io.WantTextInput;
+
+    m_ImGui.EndFrame();
+}
+
+bool EditorLayer::OnEvent(Event& event) {
+    if (!m_Ready || m_Editor == nullptr) {
+        return false;
+    }
+    const EventType type = event.GetType();
+
+    // ---- 修饰键自跟踪（所有提前返回之前）----
+    // 标题栏失焦时按着的修饰键收不到抬起事件，必须在 WindowFocus 里清掉，否则回来后
+    // 字母键会一直被当成 Ctrl+字母（与 ConsoleLayer 同款处理）。
+    if (type == EventType::KeyPressed || type == EventType::KeyReleased) {
+        const Key key = (type == EventType::KeyPressed)
+                            ? static_cast<const KeyPressedEvent&>(event).GetKey()
+                            : static_cast<const KeyReleasedEvent&>(event).GetKey();
+        const bool pressed = (type == EventType::KeyPressed);
+        if (key == Key::LeftControl || key == Key::RightControl) {
+            m_CtrlHeld = pressed;
+        } else if (key == Key::LeftShift || key == Key::RightShift) {
+            m_ShiftHeld = pressed;
+        }
+    }
+
+    // ---- 窗口级事件永远放行：关闭 / 改尺寸 / 焦点 ----
+    switch (type) {
+        case EventType::WindowClose:
+        case EventType::WindowResize:
+            return false;
+        case EventType::WindowFocus:
+            m_CtrlHeld = false;
+            m_ShiftHeld = false;
+            return false;
+        default:
+            break;
+    }
+
+    // ---- 全局快捷键（M4.2，动作表）：必须未被 ImGui 捕获、且没有模态框 ----
+    // 在 InputText 里按 Ctrl+S 时 WantCaptureKeyboard/WantTextInput 为真 → 不触发保存。
+    if (type == EventType::KeyPressed) {
+        const auto& keyEvent = static_cast<const KeyPressedEvent&>(event);
+        if (!keyEvent.IsRepeat() && !m_WantCaptureKeyboard && !m_WantTextInput &&
+            !m_Editor->anyModalOpen) {
+            if (HandleEditorShortcut(*m_Editor, keyEvent.GetKey(), m_CtrlHeld, m_ShiftHeld)) {
+                return true; // 命中的快捷键事件归编辑器，不再传给下层
+            }
+        }
+    }
+
+    // ---- 其余输入事件：ImGui 已捕获时吞掉，避免驱动下方玩法层（M4.1 事件路径）----
+    const bool capturedByUi = m_WantCaptureMouse || m_WantCaptureKeyboard;
+    switch (type) {
+        case EventType::KeyPressed:
+        case EventType::KeyReleased:
+        case EventType::MouseMoved:
+        case EventType::MouseButtonPressed:
+        case EventType::MouseButtonReleased:
+        case EventType::MouseScrolled:
+        case EventType::TextInput:
+            return capturedByUi;
+        default:
+            return false;
+    }
+}
+
+} // namespace gs::editor

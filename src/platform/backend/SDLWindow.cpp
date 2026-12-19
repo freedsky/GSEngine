@@ -233,6 +233,12 @@ void SDLWindow::PollEvents() {
 
     SDL_Event sdlEvent;
     while (SDL_PollEvent(&sdlEvent)) {
+        // 原始事件旁路：放在 switch 之前，保证监听者（如 ImGui 后端）看到全部原始事件，
+        // 不按事件类型过滤——鼠标移动、滚轮、文本输入都需要原样转发。
+        if (m_RawListener != nullptr) {
+            m_RawListener(m_RawUser, &sdlEvent);
+        }
+
         switch (sdlEvent.type) {
             case SDL_EVENT_QUIT:
                 m_ShouldClose = true;
@@ -405,6 +411,16 @@ void SDLWindow::DestroyVulkanSurface(void* instance, void* surface) {
 
 void* SDLWindow::NativeHandle() const {
     return m_Window;
+}
+
+void* SDLWindow::GLContextHandle() const noexcept {
+    // OpenGL 窗口为 SDL_GLContext 句柄；Vulkan 窗口不创建 GL 上下文，保持 nullptr。
+    return m_GLContext;
+}
+
+void SDLWindow::SetRawEventListener(RawEventListener listener, void* user) {
+    m_RawListener = listener;
+    m_RawUser = user;
 }
 
 std::unique_ptr<IWindow> CreateWindow(const WindowDesc& desc) {
