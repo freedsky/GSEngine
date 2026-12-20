@@ -35,14 +35,13 @@
 
 ```
 GSEngine/
-├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，三个工程）
+├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，两个工程）
 ├── GSEngine.vcxproj         ① 静态库工程（Debug/Release · x64）
-├── GSEngineShell.vcxproj    ② 宿主 exe（按 F5 能跑起来的那一个）
-├── GSEngineEditor.vcxproj   ③ 编辑器 exe（ImGui 基础版，M3 可编辑已落地）
+├── GSEngineEditor.vcxproj   ② 编辑器 exe（ImGui 基础版，M4 体验已落地；当前唯一可直接运行的工程）
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
 │   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
-├── shell/                   宿主层：main.cpp + EngineShellLayer（2D 自检）+ Scene3DLayer（--scene=3d 的 3D 示例 + 2D HUD）
+├── shell/                   历史宿主层（保留在磁盘，未纳入解决方案、不参与构建）：main.cpp + EngineShellLayer（2D 自检）+ Scene3DLayer（原 --scene=3d 的 3D 示例 + 2D HUD）
 ├── editor/                  编辑器源码：main.cpp + EditorLayer + core/（不依赖 imgui）+ ui/（只在这里 include imgui）
 ├── assets/                  引擎运行时需要的最小资源
 │   ├── shaders/gl/sprite.vert|frag   OpenGL 副本（GLSL 330）；Renderer2DFactory / ConsoleLayer 经 ShaderLibrary 读它
@@ -61,6 +60,10 @@ GSEngine/
 └── third_party/             SDL3 / glad / glm / stb / nlohmann / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）
 ```
 
+> **Shell 已移出解决方案（2026-12-20）**：`GSEngineShell.vcxproj` / `.filters` 与 `shell/` 全部保留在磁盘，
+> 只是不再登记进 `GSEngine.slnx`、不再参与构建。需要时把工程手动加回解决方案即可恢复。
+> 下文凡提到 Shell 的验收描述均为历史记录。
+
 ---
 
 ## 构建
@@ -70,15 +73,14 @@ GSEngine/
 | 工程 | 类型 | 产物 | 怎么用 |
 |---|---|---|---|
 | `GSEngine` | 静态库 | `x64/<Config>/GSEngine.lib` | 给下游游戏/编辑器链接，**不能直接运行** |
-| `GSEngineShell` | 控制台 exe | `x64/<Config>/GSEngineShell.exe` | 按 F5 直接跑；生成后自动把 `SDL3.dll` 拷到输出目录 |
-| `GSEngineEditor` | 控制台 exe | `x64/<Config>/GSEngineEditor.exe` | 编辑器基础版（当前 M4 体验）；方案见 `docs/编辑器基础版方案计划书.md`，过程见 `log/添加引擎编辑器.md` |
+| `GSEngineEditor` | 控制台 exe | `x64/<Config>/GSEngineEditor.exe` | 编辑器基础版（当前 M4 体验），也是当前唯一可直接运行的工程；方案见 `docs/编辑器基础版方案计划书.md`，过程见 `log/添加引擎编辑器.md` |
 
 > **`.lib` 按 F5 会报「不是有效的 Win32 应用程序」** —— 静态库是零件箱，不是车。
-> 想验证引擎装好了没，把 `GSEngineShell` 设为启动项目再按 F5。
+> 想验证引擎装好了没，把 `GSEngineEditor` 设为启动项目再按 F5。
 
-`GSEngineShell` 里的 `EngineShellLayer` 刻意做得极简：开窗 → 深色清屏 → 用引擎自己的字体画三行字
-→ 叠上调试 HUD（F2 开关）。它串起窗口、渲染器、字体排版、资源缓存四条主干，坏一条屏幕上就少东西。
-它不是 demo 也不是游戏；真正的游戏层落地后，这个文件可以整份删掉。
+`GSEngineShell` 是早期的最小自检宿主：`EngineShellLayer` 开窗 → 深色清屏 → 用引擎自己的字体画三行字
+→ 叠上调试 HUD（F2 开关），串起窗口、渲染器、字体排版、资源缓存四条主干。它既不是游戏也不是编辑器，
+2026-12-20 已从解决方案移除；源码与工程文件仍保留在磁盘，必要时可加回解决方案做冒烟测试。
 
 工程选项与母工程一致：`/std:c++20`、`/utf-8`、`/W3`、`/we4458`（局部变量遮蔽成员直接报错）、
 `SDL_MAIN_HANDLED`、Release 开全程序优化。
@@ -160,7 +162,7 @@ third_party/include/imgui/
 - 不挂 `ConsoleLayer`，命令在控制台面板里输入；`editor/core/` 不依赖 imgui/SDL/GL，只有 `editor/ui/` 接触 ImGui；
 - 编辑器对引擎的接口：`IWindow::SetRawEventListener`（原始事件旁路）、`IWindow::GLContextHandle`（GL 上下文句柄）、
   `ITexture::NativeId`（原生纹理名）、`FileSystem::ListDirectory`（目录枚举）、`FileSystem::Exists`、`Log::AddSink/RemoveSink`（日志接收器）、
-  `Scene::RefreshTransforms/FlushPendingDestroy`、`SceneSerializer::CreateComponent/ComponentTypeNames`；引擎侧的读写修复仅 `FileSystem` UTF-8 路径与 `WriteText`、`SceneSerializer::Save`。`GSEngineShell` 零改动。
+  `Scene::RefreshTransforms/FlushPendingDestroy`、`SceneSerializer::CreateComponent/ComponentTypeNames`；引擎侧的读写修复仅 `FileSystem` UTF-8 路径与 `WriteText`、`SceneSerializer::Save`。当时的宿主层（`GSEngineShell`）零改动；该宿主现已移出解决方案。
 
 接入方式（一个 Layer 里就能跑）：
 
@@ -203,10 +205,12 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
    跨后端着色器由 `assets/ShaderLibrary` 按当前激活后端读取（GL → `shaders/gl/`，VK → `shaders/vk/*.spv`）。
 
 图形后端的切换是**启动期**行为：`AppConfig.api` 默认 `Auto`（优先 Vulkan，初始化失败回退 OpenGL），
-宿主可用命令行 `--api=auto|vulkan|opengl` 覆盖；不支持运行中热切。
+下游宿主可用命令行 `--api=auto|vulkan|opengl` 覆盖；不支持运行中热切。
+注意：当前 `GSEngineEditor` 只接受 `--api=opengl`（其它值记 WARN 并强制 OpenGL），Vulkan 的运行时冒烟测试
+需要另建宿主——原 `GSEngineShell` 曾承担这个角色，现已移出解决方案，可作为参考。
 
-命名空间是 `gs`（2026-12-18 由历史命名 `eva` 整体替换）。宿主工程与引擎共用同一个命名空间，
-这样下游写 `gs::Application` 时不用再切上下文。
+命名空间是 `gs`（2026-12-18 由历史命名 `eva` 整体替换）。下游宿主工程与引擎共用同一个命名空间，
+这样写 `gs::Application` 时不用再切上下文。
 
 ---
 
@@ -222,8 +226,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
   贴图 × 颜色 tint；两个后端（`GLRenderer3D` / `VKRenderer3D`）行为一致。暂不含模型加载器、PBR、骨骼、阴影。
 - 3D 需要带深度的离屏目标：`AppConfig{ .virtualWidth = 1280, .virtualHeight = 720, .depthBuffer = true }`；
   同一个 FBO 里先 3D 后 2D（HUD/文字）时，2D 管线不参与深度测试，状态互不污染。
-- 示例：`GSEngineShell.exe --scene=3d`（默认 `--scene=2d` 是 M6 的 2D 基线）；`Scene3DLayer` 旋转立方体 + 棋盘格地面 + 漂浮块 + 2D HUD，
-  可与 `--api=vulkan` / `--api=opengl` / `--api=auto` 任意组合。
+- 示例层：历史示例 `shell/Scene3DLayer`（旋转立方体 + 棋盘格地面 + 漂浮块 + 2D HUD，原由 `GSEngineShell.exe --scene=3d` 启动）
+  保留在磁盘但已随 Shell 工程移出解决方案；3D 接口与两个后端的实现都在引擎库里，下游工程可直接自建 Layer 复现。
 
 ```cpp
 // 创建（任何激活后端下都可用；失败返回 nullptr，只影响 3D）
@@ -239,6 +243,8 @@ renderer3d->EndScene();   // 之后照常 BeginScene(Camera2D) 画 2D HUD
 ```
 
 ## 稳定性与验证
+
+> 以下为历史验收记录（当时使用 `GSEngineShell` 作为运行宿主；该宿主已于 2026-12-20 移出解决方案，记录在案不代表当前仍可直接复跑）。
 
 - Debug 构建下 Vulkan 后端会自动启用 `VK_LAYER_KHRONOS_validation`（找不到校验层时照常运行），
   校验消息以 `[VK validation]` 前缀进日志；Windows 上若校验层不在默认搜索路径，可设 `VK_ADD_LAYER_PATH` 指向 Vulkan SDK 的 `Bin`。
