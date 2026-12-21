@@ -2,10 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
+#include "core/Log.h"
 #include "framework/Components.h"
 
 namespace gs::gui {
+namespace {
+
+// 未识别的 renderMode 值只告警一次（反复加载同一份脏存档/撤销重做时不刷屏）。
+bool g_LoggedUnknownRenderMode = false;
+
+} // namespace
 
 const char* UIRootScaleModeToString(UIRootScaleMode mode) noexcept {
     switch (mode) {
@@ -24,6 +32,22 @@ bool ParseUIRootScaleMode(std::string_view text, UIRootScaleMode& out) noexcept 
     }
     if (text == "matchWidthOrHeight" || text == "match") {
         out = UIRootScaleMode::MatchWidthOrHeight;
+        return true;
+    }
+    return false;
+}
+
+const char* UIRootRenderModeToString(UIRootRenderMode mode) noexcept {
+    switch (mode) {
+    case UIRootRenderMode::Overlay:
+    default:
+        return "overlay";
+    }
+}
+
+bool ParseUIRootRenderMode(std::string_view text, UIRootRenderMode& out) noexcept {
+    if (text == "overlay") {
+        out = UIRootRenderMode::Overlay;
         return true;
     }
     return false;
@@ -64,6 +88,7 @@ void UIRoot::ToJson(nlohmann::json& out) const {
     const float referenceValues[2] = {referenceResolution.x, referenceResolution.y};
     component_detail::WriteFloats(out, "reference", referenceValues, 2);
     out["scaleMode"] = UIRootScaleModeToString(scaleMode);
+    out["renderMode"] = UIRootRenderModeToString(renderMode);
     out["match"] = match;
     out["defaultTexture"] = defaultTexturePath;
 }
@@ -80,6 +105,17 @@ bool UIRoot::FromJson(const nlohmann::json& in) {
         UIRootScaleMode parsed = scaleMode;
         if (ParseUIRootScaleMode(it->get<std::string>(), parsed)) {
             scaleMode = parsed;
+        }
+    }
+    // renderMode：缺字段 = 旧存档，按默认 Overlay 读入不告警；
+    // 存在但无法识别（如未来版本的 cameraSpace/worldSpace）→ 回落 Overlay + 告警一次（容错铁律 2）。
+    if (const auto it = in.find("renderMode"); it != in.end()) {
+        UIRootRenderMode parsed = renderMode;
+        if (it->is_string() && ParseUIRootRenderMode(it->get<std::string>(), parsed)) {
+            renderMode = parsed;
+        } else if (!g_LoggedUnknownRenderMode) {
+            g_LoggedUnknownRenderMode = true;
+            GS_LOG_WARN("UIRoot: 未识别的 renderMode，已回落为 overlay（本期仅支持 overlay）");
         }
     }
     if (float matchValue = match; component_detail::ReadFloat(in, "match", matchValue)) {

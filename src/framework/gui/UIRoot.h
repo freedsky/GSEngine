@@ -22,6 +22,16 @@ enum class UIRootScaleMode : u8 {
 [[nodiscard]] const char* UIRootScaleModeToString(UIRootScaleMode mode) noexcept;
 [[nodiscard]] bool ParseUIRootScaleMode(std::string_view text, UIRootScaleMode& out) noexcept;
 
+// 画布渲染模式（M8.4 §8.4.1）：形式化 Unity Canvas 的 Render Mode 概念，本期只实现 Overlay。
+// Overlay = 屏幕空间叠加（独立屏幕相机、永远画在世界之上，与 Unity「Screen Space - Overlay」一致）；
+// Camera Space / World Space 登记为扩展位，Parse 暂不识别（读到未知值回落 Overlay + 告警一次）。
+enum class UIRootRenderMode : u8 {
+    Overlay = 0,
+};
+
+[[nodiscard]] const char* UIRootRenderModeToString(UIRootRenderMode mode) noexcept;
+[[nodiscard]] bool ParseUIRootRenderMode(std::string_view text, UIRootRenderMode& out) noexcept;
+
 // UIRoot：一棵 UI 子树的画布根。
 //
 // 屏幕空间相机：UI 始终画在独立于场景相机的屏幕空间里（参考 Unity UGUI 的
@@ -37,6 +47,9 @@ public:
 
     glm::vec2 referenceResolution{1280.0f, 720.0f};
     UIRootScaleMode scaleMode = UIRootScaleMode::ConstantPixel;
+    // 渲染模式：本期恒 Overlay（枚举留 CameraSpace / WorldSpace 扩展位）。
+    // 序列化为 "renderMode"（字符串）；缺字段按 Overlay 读入（旧场景零改动），未知值回落 + 告警一次。
+    UIRootRenderMode renderMode = UIRootRenderMode::Overlay;
     // 仅 MatchWidthOrHeight 生效：0 = 完全按宽匹配，1 = 完全按高匹配，0.5 = 对数权重折中。
     float match = 0.5f;
     // 可选：本画布下 UIImage 缺省纹理（相对资源根目录；空 = 使用纯色回退）。

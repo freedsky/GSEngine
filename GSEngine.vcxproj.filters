@@ -93,6 +93,9 @@
     <ClCompile Include="src\foundation\InputAction.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
+    <ClCompile Include="src\foundation\PrimitiveMeshCache.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
     <ClCompile Include="src\foundation\ProfilerCommands.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
@@ -105,7 +108,19 @@
     <ClCompile Include="src\framework\Animator.cpp">
       <Filter>framework</Filter>
     </ClCompile>
+    <ClCompile Include="src\framework\Camera.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\Components.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
     <ClCompile Include="src\framework\Entity.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\MeshRenderer.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\Rotator.cpp">
       <Filter>framework</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\Scene.cpp">
@@ -410,6 +425,9 @@
     <ClInclude Include="src\foundation\InputAction.h">
       <Filter>foundation</Filter>
     </ClInclude>
+    <ClInclude Include="src\foundation\PrimitiveMeshCache.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
     <ClInclude Include="src\foundation\ProfilerCommands.h">
       <Filter>foundation</Filter>
     </ClInclude>
@@ -434,10 +452,25 @@
     <ClInclude Include="src\framework\Components.h">
       <Filter>framework</Filter>
     </ClInclude>
+    <ClInclude Include="src\framework\Camera.h">
+      <Filter>framework</Filter>
+    </ClInclude>
     <ClInclude Include="src\framework\Entity.h">
       <Filter>framework</Filter>
     </ClInclude>
+    <ClInclude Include="src\framework\MeshRenderer.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\Rotator.h">
+      <Filter>framework</Filter>
+    </ClInclude>
     <ClInclude Include="src\framework\Scene.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\SpriteBatchSceneVisitor.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\SceneDrawVisitor.h">
       <Filter>framework</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\SceneManager.h">

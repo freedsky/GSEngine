@@ -18,7 +18,7 @@
 | `assets/` | 资源根寻址、图片解码、BMFont、图集 | `AssetPaths.h` `TextureAtlas.h` |
 | `foundation/` | 资源管理、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
-| `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、UI 组件 | `Scene.h` `Tilemap.h` `UIElement.h` |
+| `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、UI 组件 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UIElement.h` |
 
 | 留在游戏侧（**没有搬**） | 为什么 |
 |---|---|
@@ -51,7 +51,8 @@ GSEngine/
 │   ├── textures/ui_atlas.png        UITheme 的九宫格图集
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
 │   ├── fonts/NotoSansSC-Regular.otf 编辑器 ImGui 界面中文字体（OFL 1.1，见同目录 LICENSE）
-│   ├── scenes/demo.scene            编辑器验收用的最小样例场景（7 个实体，v1 格式）
+│   ├── scenes/demo.scene            编辑器验收用的最小样例场景（8 个实体，v1 格式）
+│   ├── scenes/demo_mixed.scene      2D/3D/UI 混合验收场景（5 个实体，v2：旋转精灵 + 贴图立方体 + 相机 + UI 按钮）
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
 ├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）

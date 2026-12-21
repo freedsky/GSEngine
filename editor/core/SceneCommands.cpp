@@ -19,20 +19,22 @@ namespace gs::editor {
 TransformValues TransformValues::Capture(const gs::Transform& transform) {
     TransformValues values;
     values.position = transform.GetLocalPosition();
-    values.rotation = transform.GetLocalRotation();
+    values.euler = transform.GetLocalEuler();
     values.scale = transform.GetLocalScale();
     return values;
 }
 
 void TransformValues::ApplyTo(gs::Transform& transform) const {
     transform.SetLocalPosition(position);
-    transform.SetLocalRotation(rotation);
+    transform.SetLocalEuler(euler);
     transform.SetLocalScale(scale);
 }
 
 bool TransformValues::operator==(const TransformValues& other) const noexcept {
     return position.x == other.position.x && position.y == other.position.y &&
-           rotation == other.rotation && scale.x == other.scale.x && scale.y == other.scale.y;
+           position.z == other.position.z && euler.x == other.euler.x &&
+           euler.y == other.euler.y && euler.z == other.euler.z &&
+           scale.x == other.scale.x && scale.y == other.scale.y && scale.z == other.scale.z;
 }
 
 // ---- ComponentFieldCommand --------------------------------------------------

@@ -16,6 +16,7 @@
 #include "editor/ui/PropertyRegistry.h"
 #include "editor/ui/StatusBar.h"
 #include "editor/ui/Toolbar.h"
+#include "foundation/PrimitiveMeshCache.h"
 #include "foundation/ProfilerCommands.h"
 #include "framework/Scene.h"
 #include "framework/gui/UISystem.h"
@@ -116,6 +117,9 @@ void EditorLayer::OnDetach() {
     m_SceneViewPanel.Shutdown();
     m_ImGui.Shutdown();
     m_Editor.reset();
+    // 进程级图元网格缓存持有 GPU Mesh：场景与渲染器已释放、GL 上下文仍存活时显式清空，
+    // 避免静态析构晚于图形后端销毁。
+    PrimitiveMeshCache::Clear();
     m_Ready = false;
     Layer::OnDetach();
 }
@@ -294,6 +298,10 @@ bool EditorLayer::OnEvent(Event& event) {
     }
 
     // ---- M2 播放态 UI 输入路由：ImGui 模态/弹窗优先 → UISystem 捕获/悬停 → 世界层 ----
+    // M8.4 §8.4.2 收口确认：这是编辑态拾取（ScenePicking.h::PickEntityAt：UI → 3D/2D）在播放态的
+    // 对应链——UI 优先且 HandleEvent 返回 true 时直接截断（return true），世界/玩法层不可见；
+    // 编辑态拾取只在非播放态执行，两条路径互斥，不存在同一事件被 UI 与世界各消费一次。
+    // 注意：UI 实体同时挂 SpriteRenderer/MeshRenderer 的误配置在 CollectDrawables 已按 UI 域排除。
     if (m_Editor->play.IsPlaying() && !m_Editor->anyModalOpen && !m_ImGuiPopupOpen) {
         glm::vec2 viewportPx{0.0f, 0.0f};
         const bool mapped =

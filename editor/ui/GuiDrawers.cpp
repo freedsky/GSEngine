@@ -31,6 +31,7 @@ using gs::gui::UIInteractive;
 using gs::gui::UIImage;
 using gs::gui::UILayout;
 using gs::gui::UIRoot;
+using gs::gui::UIRootRenderMode;
 using gs::gui::UIRootScaleMode;
 using gs::gui::UIScrollRect;
 using gs::gui::UISlider;
@@ -358,6 +359,15 @@ void DrawUIRoot(UIRoot& root, PropertyMode mode, PropertyDrawContext& ctx) {
     }
     widgets::TrackEdit(ctx.edit);
     widgets::HintText("constantPixel：1 UI 单位 = 1 像素；matchWidthOrHeight：按参考分辨率缩放");
+
+    // 渲染模式（M8.4 §8.4.1）：本期恒 Overlay；下拉只列已实现值，Camera Space / World Space 留扩展位。
+    const char* renderModeItems[] = {"overlay（屏幕空间叠加）"};
+    int renderModeIndex = 0;
+    if (ImGui::Combo("渲染模式", &renderModeIndex, renderModeItems, 1) && mode == PropertyMode::Edit) {
+        root.renderMode = UIRootRenderMode::Overlay;
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("本期仅支持 overlay（独立屏幕相机、恒画在世界之上）；Camera Space / World Space 为扩展位");
 
     if (root.scaleMode == UIRootScaleMode::MatchWidthOrHeight) {
         float match = root.match;

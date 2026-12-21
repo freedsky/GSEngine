@@ -18,12 +18,14 @@ class Transform;
 namespace gs::editor {
 
 // ---- TransformValues --------------------------------------------------------
-// Transform 的前后值快照（pos 2 + rot 1 + scale 2 个 float）。
+// Transform 的前后值快照（pos 3 + euler 3 + scale 3 个 float，M8.3 旋转升维）。
 // Transform 不是组件、没有 ToJson，所以单独一个值类型给 TransformCommand 用。
+// 旋转以欧拉角（弧度：x=pitch / y=yaw / z=roll）快照，与 Transform::Get/SetLocalEuler
+// 同一口径；纯 z 旋转时 x/y 恒为 0（与旧「绕 z 单角」逐值等价）。
 struct TransformValues {
-    glm::vec2 position{0.0f, 0.0f};
-    float rotation = 0.0f; // 弧度（与 Transform 内部一致）
-    glm::vec2 scale{1.0f, 1.0f};
+    glm::vec3 position{0.0f, 0.0f, 0.0f};
+    glm::vec3 euler{0.0f, 0.0f, 0.0f}; // 弧度（与 Transform 内部 quat 同口径）
+    glm::vec3 scale{1.0f, 1.0f, 1.0f};
 
     [[nodiscard]] static TransformValues Capture(const gs::Transform& transform);
     void ApplyTo(gs::Transform& transform) const;

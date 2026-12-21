@@ -74,6 +74,16 @@ struct CreateUIMenuItem {
     bool separatorBefore = false;
 };
 
+struct CreateMeshMenuItem {
+    MeshEntityKind kind;
+    const char* label;
+};
+
+constexpr CreateMeshMenuItem kCreateMeshMenuItems[] = {
+    {MeshEntityKind::Box, "立方体（Cube）"},
+    {MeshEntityKind::Plane, "平面（Plane）"},
+};
+
 constexpr CreateUIMenuItem kCreateUIMenuItems[] = {
     {UIElementKind::Canvas, "Canvas（画布）"},
     {UIElementKind::Image, "Image（图片）"},
@@ -325,6 +335,17 @@ void HierarchyPanel::DrawEntityNode(EditorContext& ctx, const TreeSnapshot& snap
             }
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("3D 对象", editable)) {
+            for (const CreateMeshMenuItem& item : kCreateMeshMenuItems) {
+                if (ImGui::MenuItem(item.label)) {
+                    m_PendingCreateMesh = item.kind;
+                }
+            }
+            if (ImGui::MenuItem("相机（Camera）")) {
+                m_PendingCreateCamera = true;
+            }
+            ImGui::EndMenu();
+        }
         ImGui::EndPopup();
     }
 
@@ -351,6 +372,19 @@ void HierarchyPanel::ProcessPendingActions(EditorContext& ctx) {
             } else {
                 CreateEmptyEntity(ctx);
             }
+        }
+    }
+    if (m_PendingCreateMesh.has_value()) {
+        const MeshEntityKind kind = *m_PendingCreateMesh;
+        m_PendingCreateMesh.reset();
+        if (ctx.IsEditable()) {
+            CreateMeshEntity(ctx, kind);
+        }
+    }
+    if (m_PendingCreateCamera) {
+        m_PendingCreateCamera = false;
+        if (ctx.IsEditable()) {
+            CreateCameraEntity(ctx);
         }
     }
     if (m_PendingCreateUI.has_value()) {
@@ -431,6 +465,22 @@ void HierarchyPanel::Draw(EditorContext& ctx) {
     ImGui::SameLine();
     if (ImGui::SmallButton("＋ 2D 对象")) {
         m_PendingCreate = 2;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("＋ 3D 对象")) {
+        ImGui::OpenPopup("##hierarchy_create_3d");
+    }
+    if (ImGui::BeginPopup("##hierarchy_create_3d")) {
+        for (const CreateMeshMenuItem& item : kCreateMeshMenuItems) {
+            if (ImGui::MenuItem(item.label)) {
+                m_PendingCreateMesh = item.kind;
+            }
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("相机（Camera）")) {
+            m_PendingCreateCamera = true;
+        }
+        ImGui::EndPopup();
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("＋ UI")) {

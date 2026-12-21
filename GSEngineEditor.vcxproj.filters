@@ -116,6 +116,9 @@
     <ClInclude Include="editor\core\SceneTextureBinder.h">
       <Filter>editor\core</Filter>
     </ClInclude>
+    <ClInclude Include="editor\core\ScenePicking.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
     <ClInclude Include="editor\core\SceneFileService.h">
       <Filter>editor\core</Filter>
     </ClInclude>

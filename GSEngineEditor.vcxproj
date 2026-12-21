@@ -122,6 +122,7 @@
     <ClInclude Include="editor\ui\MainMenuBar.h" />
     <ClInclude Include="editor\ui\StatusBar.h" />
     <ClInclude Include="editor\core\Selection.h" />
+    <ClInclude Include="editor\core\ScenePicking.h" />
     <ClInclude Include="editor\core\SceneTextureBinder.h" />
     <ClInclude Include="editor\core\SceneFileService.h" />
     <ClInclude Include="editor\core\EditorCommands.h" />

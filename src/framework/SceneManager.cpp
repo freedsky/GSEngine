@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/Log.h"
+#include "framework/SpriteBatchSceneVisitor.h"
 #include "render/Renderer2D.h"
 
 namespace gs {
@@ -86,8 +87,10 @@ void SceneManager::RenderScenes(IRenderer2D& renderer) {
             break;
         }
     }
+    // 场景栈只持有 2D 绘制能力（多场景淡入淡出属于 2D 游戏宿主）；MeshDrawItem 在此忽略。
+    SpriteBatchSceneVisitor visitor(renderer);
     for (usize i = start; i < m_Stack.size(); ++i) {
-        m_Stack[i]->Render(renderer);
+        m_Stack[i]->CollectDrawables(visitor);
     }
 }
 

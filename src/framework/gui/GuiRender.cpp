@@ -587,6 +587,8 @@ void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer, u
     UiTree tree;
     UpdateLayout(scene, tree);
 
+    // 每个 UIRoot 独立成一段（M8.4 起 renderMode 形式化，本期恒 Overlay：屏幕空间叠加，
+    // 永远画在世界段之后；Camera Space / World Space 属扩展位，届时在这里按模式分支）。
     for (Entity* rootEntity : tree.roots) {
         const auto* root = rootEntity->Get<UIRoot>();
         if (root == nullptr || !rootEntity->active) {

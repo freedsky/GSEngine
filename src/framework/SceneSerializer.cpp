@@ -11,7 +11,10 @@
 
 #include "core/Log.h"
 #include "framework/Animator.h"
+#include "framework/Camera.h"
 #include "framework/Components.h"
+#include "framework/MeshRenderer.h"
+#include "framework/Rotator.h"
 #include "framework/Scene.h"
 #include "framework/gui/GuiComponents.h"
 #include "platform/FileSystem.h"
@@ -37,7 +40,9 @@ float ReadFloat(const Json& object, const char* key, float fallback) {
     return (it != object.end() && it->is_number()) ? it->get<float>() : fallback;
 }
 
-glm::vec2 ReadVec2(const Json& object, const char* key, glm::vec2 fallback) {
+// 读 vec3：3 元组读 xyz；2 元组合法（v1 存档 / 2D 写法，z 用 fallbackZ 补齐）。
+// 类型不符的第三元按缺失处理（容错规则：能加载总比整份作废好）。
+glm::vec3 ReadVec3(const Json& object, const char* key, glm::vec3 fallback, float fallbackZ) {
     const auto it = object.find(key);
     if (it == object.end() || !it->is_array() || it->size() < 2) {
         return fallback;
@@ -47,7 +52,11 @@ glm::vec2 ReadVec2(const Json& object, const char* key, glm::vec2 fallback) {
     if (!x.is_number() || !y.is_number()) {
         return fallback;
     }
-    return glm::vec2{x.get<float>(), y.get<float>()};
+    float z = fallbackZ;
+    if (it->size() >= 3 && (*it)[2].is_number()) {
+        z = (*it)[2].get<float>();
+    }
+    return glm::vec3{x.get<float>(), y.get<float>(), z};
 }
 
 // 读整数 id：允许有符号写法（"id": 3），但只接受 >= 1 的正数。
@@ -87,7 +96,10 @@ void SceneSerializer::RegisterBuiltinComponents() {
         Register<SpriteRenderer>();
         Register<BoxCollider>();
         Register<CameraTarget>();
+        Register<Camera>();
         Register<Animator>();
+        Register<MeshRenderer>();
+        Register<Rotator>();
         gui::RegisterGuiComponents();
         return true;
     }();
@@ -159,11 +171,18 @@ std::string SceneSerializer::SaveToString(const Scene& scene) {
 
         const Transform& transform = entity.transform;
         Json transformJson;
-        const glm::vec2 position = transform.GetLocalPosition();
-        const glm::vec2 scale = transform.GetLocalScale();
-        transformJson["pos"] = {position.x, position.y};
-        transformJson["rot"] = transform.GetLocalRotation();
-        transformJson["scale"] = {scale.x, scale.y};
+        const glm::vec3 position = transform.GetLocalPosition();
+        const glm::vec3 scale = transform.GetLocalScale();
+        transformJson["pos"] = {position.x, position.y, position.z};
+        // 旋转写出规则（确定性，§3.1）：仅当欧拉 x、y 均为 0 时写 "rot"（绕 z 标量），
+        // 否则写 "euler" 三元组（弧度）；两者互斥、读取时同现 euler 优先。
+        const glm::vec3 euler = transform.GetLocalEuler();
+        if (euler.x == 0.0f && euler.y == 0.0f) {
+            transformJson["rot"] = euler.z;
+        } else {
+            transformJson["euler"] = {euler.x, euler.y, euler.z};
+        }
+        transformJson["scale"] = {scale.x, scale.y, scale.z};
 
         u32 parentSerial = 0; // 0 = 没有父（id 从 1 起，所以 0 是安全哨兵）
         if (const Transform* parent = transform.GetParent()) {
@@ -243,9 +262,10 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
         return fail("缺少整数 \"version\" 字段");
     }
     const i64 version = versionIt->get<i64>();
-    if (version != kVersion) {
-        return fail("不认识的存档版本 " + std::to_string(version) + "（本引擎只认 " +
-                    std::to_string(kVersion) + "）");
+    if (version != kVersion && version != kMinSupportedVersion) {
+        return fail("不认识的存档版本 " + std::to_string(version) + "（本引擎支持 " +
+                    std::to_string(kMinSupportedVersion) + "、" + std::to_string(kVersion) +
+                    "）");
     }
 
     const auto entitiesIt = root.find("entities");
@@ -285,10 +305,30 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
 
         const auto transformIt = item.find("transform");
         if (transformIt != item.end() && transformIt->is_object()) {
+            // v1/v2 通用读取：pos/scale 允许 2 元组或 3 元组（2 元组时 z 补 0 / 1）。
+            // 旋转：v2 起支持 "euler"（三轴，弧度）与 "rot"（仅绕 z，标量）互斥写法；
+            // 同现时 euler 优先（§3.1）；euler 形态非法时告警并回落到 rot。
             entity.transform.SetLocalPosition(
-                ReadVec2(*transformIt, "pos", glm::vec2{0.0f, 0.0f}));
-            entity.transform.SetLocalRotation(ReadFloat(*transformIt, "rot", 0.0f));
-            entity.transform.SetLocalScale(ReadVec2(*transformIt, "scale", glm::vec2{1.0f, 1.0f}));
+                ReadVec3(*transformIt, "pos", glm::vec3{0.0f, 0.0f, 0.0f}, 0.0f));
+            const auto eulerIt = transformIt->find("euler");
+            bool hasEuler = false;
+            if (eulerIt != transformIt->end()) {
+                if (eulerIt->is_array() && eulerIt->size() >= 3 && (*eulerIt)[0].is_number() &&
+                    (*eulerIt)[1].is_number() && (*eulerIt)[2].is_number()) {
+                    entity.transform.SetLocalEuler(glm::vec3{(*eulerIt)[0].get<float>(),
+                                                             (*eulerIt)[1].get<float>(),
+                                                             (*eulerIt)[2].get<float>()});
+                    hasEuler = true;
+                } else {
+                    GS_LOG_WARN("序列化: 实体 '{}' 的 euler 不是 3 个数字，已忽略（回落到 rot）",
+                                entity.name);
+                }
+            }
+            if (!hasEuler) {
+                entity.transform.SetLocalRotation(ReadFloat(*transformIt, "rot", 0.0f));
+            }
+            entity.transform.SetLocalScale(
+                ReadVec3(*transformIt, "scale", glm::vec3{1.0f, 1.0f, 1.0f}, 1.0f));
 
             u32 parentSerial = 0;
             if (ReadSerial(*transformIt, "parent", parentSerial)) {

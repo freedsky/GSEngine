@@ -85,7 +85,8 @@ public:
 
     [[nodiscard]] bool Has(std::string_view typeName) const;
 
-    // 注册内置 4 组件（SpriteRenderer / BoxCollider / CameraTarget / Animator）的绘制器与移除桥。
+    // 注册内置组件（SpriteRenderer / MeshRenderer / BoxCollider / CameraTarget / Animator）
+    // 的绘制器与移除桥。
     // 显式调用一次（EditorLayer::OnAttach），避免静态初始化顺序问题；重复调用无副作用。
     static void RegisterBuiltinDrawers();
 

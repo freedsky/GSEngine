@@ -1,0 +1,240 @@
+{
+  "entities": [
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            1.0,
+            0.8500000238418579,
+            0.44999998807907104,
+            1.0
+          ],
+          "layer": 1,
+          "size": [
+            110.0,
+            110.0
+          ],
+          "texture": "textures/ui_atlas.png",
+          "type": "SpriteRenderer",
+          "uv": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "degreesPerSecond": 90.0,
+          "type": "Rotator"
+        }
+      ],
+      "id": 1,
+      "name": "Spinner",
+      "tag": "demo",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          180.0,
+          370.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            0.9200000166893005,
+            0.9200000166893005,
+            0.9599999785423279,
+            1.0
+          ],
+          "primitive": "box",
+          "size": [
+            1.2999999523162842,
+            1.2999999523162842,
+            1.2999999523162842
+          ],
+          "texture": "textures/ui_atlas.png",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 2,
+      "name": "Cube3D",
+      "tag": "",
+      "transform": {
+        "euler": [
+          0.3490661084651947,
+          0.6108651161193848,
+          0.0
+        ],
+        "parent": 0,
+        "pos": [
+          1.2000000476837158,
+          0.800000011920929,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "clearColor": [
+            0.10000000149011612,
+            0.10999999940395355,
+            0.12999999523162842,
+            1.0
+          ],
+          "far": 100.0,
+          "fovY": 60.0,
+          "near": 0.10000000149011612,
+          "orthoSize": 120.0,
+          "priority": 0,
+          "projection": "perspective",
+          "type": "Camera"
+        }
+      ],
+      "id": 3,
+      "name": "Camera",
+      "tag": "",
+      "transform": {
+        "euler": [
+          -0.39479100704193115,
+          0.0,
+          0.0
+        ],
+        "parent": 0,
+        "pos": [
+          0.0,
+          2.5,
+          6.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "defaultTexture": "",
+          "match": 0.5,
+          "reference": [
+            1280.0,
+            720.0
+          ],
+          "renderMode": "overlay",
+          "scaleMode": "constantPixel",
+          "type": "UIRoot"
+        }
+      ],
+      "id": 4,
+      "name": "HUD",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "anchorMax": [
+            0.0,
+            0.0
+          ],
+          "anchorMin": [
+            0.0,
+            0.0
+          ],
+          "offset": [
+            32.0,
+            32.0,
+            240.0,
+            64.0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "type": "UILayout"
+        },
+        {
+          "disabledColor": [
+            0.3499999940395355,
+            0.3499999940395355,
+            0.3499999940395355,
+            1.0
+          ],
+          "highlightedColor": [
+            0.3499999940395355,
+            0.6200000047683716,
+            0.9599999785423279,
+            1.0
+          ],
+          "interactable": true,
+          "normalColor": [
+            0.2199999988079071,
+            0.47999998927116394,
+            0.8600000143051147,
+            1.0
+          ],
+          "onClick": "",
+          "pressedColor": [
+            0.11999999731779099,
+            0.30000001192092896,
+            0.6200000047683716,
+            1.0
+          ],
+          "type": "UIButton"
+        }
+      ],
+      "id": 5,
+      "name": "ClickButton",
+      "tag": "",
+      "transform": {
+        "parent": 4,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 2
+}

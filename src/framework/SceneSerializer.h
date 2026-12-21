@@ -15,22 +15,30 @@ namespace gs {
 class Scene;
 
 // ---- SceneSerializer --------------------------------------------------------
-// 场景 ⇄ JSON 文本。version 1 的格式：
+// 场景 ⇄ JSON 文本。当前写出格式 version 2（M8.1 起）：
 //
 //   {
-//     "version": 1,
+//     "version": 2,
 //     "entities": [
 //       { "id": 1, "name": "player", "tag": "player", "active": true,
-//         "transform": { "pos": [160,120], "rot": 0, "scale": [1,1], "parent": 0 },
+//         "transform": { "pos": [160,120,0], "rot": 0, "scale": [1,1,1], "parent": 0 },
 //         "components": [ { "type": "SpriteRenderer", ... } ] }
 //     ]
 //   }
 //
-// 四条规则（计划 M4.6）：
+// 版本兼容：
+//   - 写出恒为 kVersion = 2；
+//   - 读取接受 version 1 与 2：v1 的 transform 是 2 元组（pos/scale）+ rot 标量，
+//     读取时 pos.z 补 0、scale.z 补 1；v2 的 2 元组同样合法（向上兼容 2D 写法）；
+//   - version 字段缺失 / 非整数 / 不在 {1,2} 内 → 整份拒绝（不猜字段，out 保持原样）。
+//
+// 四条规则（计划 M4.6，M8 延续不放松）：
 //   1. version 必须存在且认识；不认识 → 报错拒绝，不猜。
 //   2. 未知组件 → 警告 + 跳过，不阻塞整个场景（旧存档遇到新组件不该全废）。
 //   3. parent 存实体 id，**加载后二次遍历**建立父子关系（父可能排在子后面）。
 //   4. 保存前按创建序（Entity::order）排序 → 两次保存的文本可比对（便于 diff / 版本管理）。
+//      写出确定性（M8.3 起）：欧拉 x、y 精确为 0 时写 "rot"（绕 z 标量），否则写 "euler"
+//      三元组（弧度），两者互斥；读取时 euler 优先，euler 非法时告警并回落 rot。
 //
 // 关于 id 的语义（重要）：
 //   存档里的 id 是**文本内的序号**（按创建序编号，1 起），不是运行时
@@ -43,7 +51,9 @@ class SceneSerializer {
 public:
     using ComponentFactory = std::function<std::unique_ptr<Component>()>;
 
-    static constexpr int kVersion = 1;
+    // 当前写出格式版本；读取同时接受 kMinSupportedVersion..kVersion。
+    static constexpr int kVersion = 2;
+    static constexpr int kMinSupportedVersion = 1;
 
     // ---- 组件注册 ----
 

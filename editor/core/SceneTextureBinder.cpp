@@ -2,9 +2,11 @@
 
 #include "assets/FontData.h"
 #include "core/Log.h"
+#include "foundation/PrimitiveMeshCache.h"
 #include "foundation/ResourceManager.h"
 #include "framework/Components.h"
 #include "framework/Entity.h"
+#include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/gui/UIImage.h"
 #include "framework/gui/UIRoot.h"
@@ -13,8 +15,8 @@
 namespace gs::editor {
 
 bool SceneTextureBinder::NeedsRebind(std::string_view typeName) noexcept {
-    return typeName == "SpriteRenderer" || typeName == "UIImage" || typeName == "UIText" ||
-           typeName == "UIRoot";
+    return typeName == "SpriteRenderer" || typeName == "MeshRenderer" || typeName == "UIImage" ||
+           typeName == "UIText" || typeName == "UIRoot";
 }
 
 void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& resources) {
@@ -29,6 +31,23 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
                             entity.name, renderer->texturePath);
             }
             renderer->texture = texture;
+        }
+    }
+
+    // 3D 网格（M8.2）：网格指针由进程级缓存回填，纹理与 SpriteRenderer 同路径同规则。
+    if (auto* mesh = entity.Get<gs::MeshRenderer>()) {
+        mesh->mesh = (mesh->primitive == gs::MeshRenderer::Primitive::Plane)
+                         ? gs::PrimitiveMeshCache::Plane()
+                         : gs::PrimitiveMeshCache::Box();
+        if (mesh->texturePath.empty()) {
+            mesh->texture = nullptr; // 无纹理：渲染层用 1×1 白纹理 × color
+        } else {
+            const gs::ITexture* texture = resources.LoadTexture(mesh->texturePath);
+            if (texture == nullptr) {
+                GS_LOG_WARN("3D 纹理回填失败: 实体 '{}' 的 texturePath '{}' 无法加载，将按纯色显示",
+                            entity.name, mesh->texturePath);
+            }
+            mesh->texture = texture;
         }
     }
 

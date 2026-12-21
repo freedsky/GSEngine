@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include <glm/glm.hpp>
 
@@ -9,11 +10,13 @@
 #include "editor/core/SceneCommands.h"
 #include "foundation/TextRenderer.h"
 #include "render/Camera2D.h"
+#include "render/Camera3D.h"
 
 namespace gs {
 class Entity;
 class IFramebuffer;
 class IRenderer2D;
+class IRenderer3D;
 class Scene;
 } // namespace gs
 
@@ -25,9 +28,11 @@ struct EditorContext;
 //
 // 每帧时序（方案书 §2.3 / §M2.5）：
 //   1. EditorLayer::OnRender 最开始调用 RenderScene()（在 ImGui NewFrame 之前）：
-//      按上一帧记录的面板可用区尺寸重建 FBO（尺寸稳定后才重建，避免拖分隔条刷日志），
-//      Bind → Clear → Scene::Render（只走 RefreshTransforms，不跑组件 Update）→
-//      DrawSelectionOverlay（选中框 / 空实体十字标记）→ Unbind → 视口还给窗口。
+//      按上一帧记录的面板可用区尺寸重建 FBO（带深度附件；尺寸稳定后才重建，避免拖分隔条刷日志），
+//      Bind → Clear + ClearDepth → RefreshTransforms →
+//      Scene::CollectDrawables(本面板收集器) → 分遍提交：
+//        [2D 网格段] → [3D 段：透视兜底相机 + Depth Test，M8.3 接 Camera 组件/视图模式] →
+//        [2D 段：精灵 + 选中框/空实体十字] → [UI 段：UISystem + 编辑覆盖层] → Unbind。
 //   2. ImGui 帧内调用 Draw()：贴 FBO 颜色附件（uv0=(0,1)、uv1=(1,0) 翻 V）；
 //      播放控制按钮；相机平移 / 滚轮锚点缩放 / F 聚焦；左键拾取（layer 升序、上层优先）
 //      与拖动选中实体（世界位移经父矩阵逆变换换算成局部位置，释放时入一条 TransformCommand）。
@@ -51,8 +56,19 @@ public:
     // ImGui 帧内调用：显示场景图像、播放控制条、相机交互、拾取与拖动。
     void Draw(EditorContext& ctx);
 
-    // 重置视角：相机回到「世界原点对齐左上角、缩放 100%」（下一帧 RenderScene 生效）。
+    // 重置视角：2D 相机回到「世界原点对齐左上角、缩放 100%」，3D 轨道回到默认视角
+    // （下一帧 RenderScene 生效）。
     void ResetView();
+
+    // ---- 视图模式（M8.3）----
+    // 2D：锁定现有 Camera2D 正交视角（所见与 M8.2 一致；3D 段仍用固定兜底视角）；
+    // 3D：编辑态用轨道相机（Alt+LMB 环绕、RMB 平移、滚轮缩放，参数不落盘）；
+    //     播放态若有 Camera 组件则按 Camera::FindActive 策略使用场景相机。
+    // 切换模式只改面板视图状态，不写任何场景数据。
+    enum class ViewMode { TwoD, ThreeD };
+    void SetViewMode(ViewMode mode) noexcept { m_ViewMode = mode; }
+    [[nodiscard]] ViewMode CurrentViewMode() const noexcept { return m_ViewMode; }
+    [[nodiscard]] bool Is3DView() const noexcept { return m_ViewMode == ViewMode::ThreeD; }
 
     // ---- 场景视图图像坐标映射（M2 UI 事件路由 / 测试）----
     // 把窗口逻辑像素坐标映射到场景视图离屏 FBO 像素空间；上一帧没有成功画图时返回 false。
@@ -72,11 +88,31 @@ private:
     bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
     void DrawGrid();
     void DrawSelectionOverlay(EditorContext& ctx);
+    void DrawMeshSelectionBox3D(EditorContext& ctx);
     void DrawUIEditOverlays(EditorContext& ctx);
+    // 每帧按视图模式/播放态更新 m_Camera3D（场景相机优先（仅 3D 播放态）→ 轨道/固定兜底）。
+    void UpdateCamera3D(EditorContext& ctx);
+    [[nodiscard]] glm::vec3 ComputeOrbitPosition() const;
 
     std::unique_ptr<gs::IFramebuffer> m_Framebuffer;
     std::unique_ptr<gs::IRenderer2D> m_Renderer;
+    std::unique_ptr<gs::IRenderer3D> m_Renderer3D;
     gs::Camera2D m_Camera;
+    // 3D 段透视相机：2D 视图用固定兜底视角（与 M8.2 一致）；3D 视图用轨道相机
+    // 或播放态的场景 Camera 组件（UpdateCamera3D 每帧写入）。
+    gs::Camera3D m_Camera3D;
+    ViewMode m_ViewMode = ViewMode::TwoD;
+    // 3D 轨道相机参数（不落盘）：目标点 + 球坐标（yaw 绕 +Y、pitch 仰角、distance）。
+    glm::vec3 m_OrbitTarget{0.0f, 0.0f, 0.0f};
+    float m_OrbitDistance = 6.5f;
+    float m_OrbitYaw = 0.0f;
+    float m_OrbitPitch = 0.3948f; // asin(2.5 / 6.5)：与 M8.2 兜底视角 (0, 2.5, 6) 重合
+    bool m_OrbitDragging = false;
+    bool m_ThreeDPanning = false;
+    // 本帧 3D 段相机来源（叠加文字用）：播放态命中场景 Camera 组件时为 true。
+    bool m_UsingSceneCamera = false;
+    std::string m_ActiveCameraName;
+    glm::vec4 m_SceneCameraClearColor{0.105f, 0.115f, 0.135f, 1.0f};
     // 文本渲染器：只借字体/图集指针（由 ResourceManager 持有），随场景视图生命周期创建。
     gs::TextRenderer m_UiText;
 

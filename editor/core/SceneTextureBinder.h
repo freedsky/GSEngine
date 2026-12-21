@@ -27,7 +27,7 @@ public:
     static void BindEntity(gs::Entity& entity, gs::ResourceManager& resources);
 
     // 修改该类型组件的字段后是否需要重新回填运行时资源指针
-    // （SpriteRenderer / UIImage / UIText / UIRoot 的路径或主题字段）。
+    // （SpriteRenderer / MeshRenderer / UIImage / UIText / UIRoot 的路径、图元或主题字段）。
     [[nodiscard]] static bool NeedsRebind(std::string_view typeName) noexcept;
 };
 

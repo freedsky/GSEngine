@@ -1,0 +1,200 @@
+#pragma once
+
+// 场景视图拾取收口（M8.3 §8.3.5；M8.4 §8.4.2 确认为唯一编辑态拾取入口）。
+//
+// 统一链路：UI（PickUIEntity）优先 → 3D 屏幕射线 vs 网格实体 OBB（仅 3D 视图）
+// → 2D 精灵 OBB（仅 2D 视图）。规则只在这里写一次，SceneViewPanel 只调用
+// PickEntityAt，不自行加分支判断。
+//
+// 与播放态路由的关系（M8.4 §8.4.2）：本函数只服务编辑态拾取（SceneViewPanel 仅在
+// ctx.IsEditable() 即非播放态调用）；播放态鼠标事件走 EditorLayer::OnEvent 的同一条优先级
+// 链「ImGui 模态/弹窗 → UISystem::HandleEvent（UI 优先吞事件）→ 世界/玩法层」，UISystem
+// 返回 true 即截断，不再下发；两条路径都以 UI 优先且互斥（播放态不跑本函数），不会双重消费。
+//
+// 3D 拾取口径：单位立方体 [-0.5, 0.5]^3 经 model = WorldMatrix × Scale(size) 变换
+// （与 Scene::CollectDrawables 的 MeshDrawItem.model 同口径），把射线用 model 的逆
+// 变到实体局部空间做 slab 检测；invModel 是线性变换，局部射线参数 t 与世界射线参数
+// 相同，因此不同实体可直接比较 t 取最近命中。旋转 45°/非均匀缩放的实体也贴合。
+//
+// 2D 拾取口径（M3 既有）：精灵世界 OBB（中心 = WorldPosition，旋转 = WorldRotation，
+// 尺寸 = 基准尺寸 × WorldScale），取 layer 最大者；同 layer 取创建序靠后（后画者优先）。
+//
+// 本头文件只含内联函数：SceneViewPanel 与无头探针共用同一份实现，避免测试复制口径。
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include <glm/glm.hpp>
+
+#include "core/Types.h"
+#include "framework/Components.h"
+#include "framework/Entity.h"
+#include "framework/MeshRenderer.h"
+#include "framework/Scene.h"
+#include "framework/gui/GuiRender.h"
+#include "render/Camera2D.h"
+#include "render/Camera3D.h"
+#include "render/Texture.h"
+
+namespace gs::editor {
+
+// 世界空间 OBB：与 Scene::MakeSprite 完全同口径——
+//   中心 = WorldPosition，旋转 = WorldRotation，尺寸 = SpriteRenderer::BaseSize() × WorldScale。
+// 选中框与拾取都按它算，才能和画面上旋转后的精灵对齐。
+struct WorldObb {
+    glm::vec2 center{0.0f, 0.0f};
+    glm::vec2 half{0.0f, 0.0f}; // 局部半宽半高（已乘世界缩放），旋转前
+    float rotation = 0.0f;      // 弧度，与 SpriteBatch 的旋转矩阵同号
+};
+
+inline WorldObb ComputeSpriteWorldObb(gs::Entity& entity, const gs::SpriteRenderer& sprite) {
+    WorldObb obb;
+    obb.center = entity.transform.WorldPosition();
+    obb.half = glm::abs(sprite.BaseSize() * entity.transform.WorldScale()) * 0.5f;
+    obb.rotation = entity.transform.WorldRotation();
+    return obb;
+}
+
+inline bool ObbContains(const WorldObb& obb, const glm::vec2& worldPos) {
+    const glm::vec2 delta = worldPos - obb.center;
+    const float c = std::cos(obb.rotation);
+    const float s = std::sin(obb.rotation);
+    // 把点转回 OBB 局部坐标（R(-θ)）再按半宽半高判断。
+    const float lx = delta.x * c + delta.y * s;
+    const float ly = -delta.x * s + delta.y * c;
+    return std::abs(lx) <= obb.half.x && std::abs(ly) <= obb.half.y;
+}
+
+// 2D 拾取：worldPos 落在哪些带 SpriteRenderer 的实体旋转包围盒内 → 取 layer 最大的；
+// layer 相同取创建序（Entity::order）更大的（近似"后画者优先"，与层级树顺序口径一致）。
+inline gs::Entity* PickSpriteEntity2D(gs::Scene& scene, const glm::vec2& worldPos) {
+    gs::Entity* best = nullptr;
+    int bestLayer = -1;
+    u64 bestOrder = 0;
+    scene.ForEachEntity([&](gs::Entity& entity) {
+        const auto* sprite = entity.Get<gs::SpriteRenderer>();
+        if (sprite == nullptr) {
+            return;
+        }
+        const WorldObb box = ComputeSpriteWorldObb(entity, *sprite);
+        if (!ObbContains(box, worldPos)) {
+            return;
+        }
+        const int layer = std::clamp(sprite->layer, 0, 255);
+        if (best == nullptr || layer > bestLayer ||
+            (layer == bestLayer && entity.order >= bestOrder)) {
+            best = &entity;
+            bestLayer = layer;
+            bestOrder = entity.order;
+        }
+    });
+    return best;
+}
+
+// 射线 vs 单位立方体 [-0.5, 0.5]^3（slab 法）。outT 为射线参数（起点在盒内取 0）。
+inline bool RaySlabUnitCube(const glm::vec3& origin, const glm::vec3& dir, float& outT) {
+    float tMin = -std::numeric_limits<float>::infinity();
+    float tMax = std::numeric_limits<float>::infinity();
+    for (int axis = 0; axis < 3; ++axis) {
+        const float o = origin[axis];
+        const float d = dir[axis];
+        if (std::abs(d) < 1.0e-8f) {
+            if (o < -0.5f || o > 0.5f) {
+                return false; // 射线与该轴对称面平行且在盒外
+            }
+            continue;
+        }
+        float t1 = (-0.5f - o) / d;
+        float t2 = (0.5f - o) / d;
+        if (t1 > t2) {
+            std::swap(t1, t2);
+        }
+        tMin = std::max(tMin, t1);
+        tMax = std::min(tMax, t2);
+        if (tMin > tMax) {
+            return false;
+        }
+    }
+    if (tMax < 0.0f) {
+        return false; // 盒在射线身后
+    }
+    outT = tMin >= 0.0f ? tMin : 0.0f; // 起点在盒内：按最近距离 0 处理
+    return true;
+}
+
+// 3D 视图点击拾取：FBO 像素（左上原点、y 向下）→ 世界射线 → 最近命中的 MeshRenderer 实体。
+// 反投影用 Camera3D 的 GL 约定 ViewProjection（不含 VK 修正矩阵）：NDC y = +1 是画面顶部，
+// 对应像素 y 越小 → ndcY = 1 - 2 * (py / height)。
+inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera,
+                                    const glm::vec2& pixel, const gs::Extent2D& fbSize) {
+    if (fbSize.width <= 0 || fbSize.height <= 0) {
+        return nullptr;
+    }
+    const float ndcX = (pixel.x / static_cast<float>(fbSize.width)) * 2.0f - 1.0f;
+    const float ndcY = 1.0f - (pixel.y / static_cast<float>(fbSize.height)) * 2.0f;
+    const glm::mat4 inverseVp = glm::inverse(camera.GetViewProjection());
+    glm::vec4 nearPoint = inverseVp * glm::vec4{ndcX, ndcY, -1.0f, 1.0f};
+    glm::vec4 farPoint = inverseVp * glm::vec4{ndcX, ndcY, 1.0f, 1.0f};
+    if (std::abs(nearPoint.w) < 1.0e-8f || std::abs(farPoint.w) < 1.0e-8f) {
+        return nullptr;
+    }
+    nearPoint /= nearPoint.w;
+    farPoint /= farPoint.w;
+    const glm::vec3 origin{nearPoint.x, nearPoint.y, nearPoint.z};
+    const glm::vec3 delta{farPoint.x - nearPoint.x, farPoint.y - nearPoint.y,
+                          farPoint.z - nearPoint.z};
+    const float deltaLength = glm::length(delta);
+    if (!(deltaLength > 1.0e-8f)) {
+        return nullptr;
+    }
+    const glm::vec3 direction = delta / deltaLength;
+
+    gs::Entity* best = nullptr;
+    float bestT = std::numeric_limits<float>::max();
+    scene.ForEachEntity([&](gs::Entity& entity) {
+        const auto* mesh = entity.Get<gs::MeshRenderer>();
+        if (mesh == nullptr) {
+            return;
+        }
+        const glm::mat4 model = mesh->ModelMatrix(entity.transform.WorldMatrix());
+        const glm::mat4 inverseModel = glm::inverse(model);
+        const glm::vec4 localOrigin = inverseModel * glm::vec4{origin, 1.0f};
+        const glm::vec4 localDirection = inverseModel * glm::vec4{direction, 0.0f};
+        float tHit = 0.0f;
+        if (!RaySlabUnitCube(glm::vec3{localOrigin.x, localOrigin.y, localOrigin.z},
+                             glm::vec3{localDirection.x, localDirection.y, localDirection.z},
+                             tHit)) {
+            return;
+        }
+        if (tHit < bestT) {
+            bestT = tHit;
+            best = &entity;
+        }
+    });
+    return best;
+}
+
+struct PickAtResult {
+    EntityId uiEntity{};
+    gs::Entity* worldEntity = nullptr;
+};
+
+// 拾取收口：UI（PickUIEntity）优先 → 3D 射线（仅 3D 视图）→ 2D OBB（仅 2D 视图）。
+inline PickAtResult PickEntityAt(gs::Scene& scene, const glm::vec2& mouseFb, bool view3D,
+                                 const gs::Camera2D& camera2D, const gs::Camera3D& camera3D,
+                                 const gs::Extent2D& fbSize) {
+    PickAtResult result;
+    result.uiEntity = gs::gui::PickUIEntity(scene, mouseFb);
+    if (!result.uiEntity.IsNull()) {
+        return result;
+    }
+    if (view3D) {
+        result.worldEntity = PickMeshEntity3D(scene, camera3D, mouseFb, fbSize);
+    } else {
+        result.worldEntity = PickSpriteEntity2D(scene, camera2D.ScreenToWorld(mouseFb));
+    }
+    return result;
+}
+
+} // namespace gs::editor

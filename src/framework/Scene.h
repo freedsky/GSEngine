@@ -12,7 +12,7 @@
 
 namespace gs {
 
-class IRenderer2D;
+class ISceneDrawVisitor;
 struct Sprite;
 
 // ---- Scene ------------------------------------------------------------------
@@ -25,9 +25,10 @@ struct Sprite;
 // 统一处理。立即销毁会让"遍历实体的过程中删掉一个"踩迭代器失效——
 // 这是游戏代码最常见的崩溃来源，宁可延迟一帧。
 //
-// 渲染：遍历带 SpriteRenderer 的实体逐个提交 Sprite，排序交给渲染器的
-// SpriteBatch（排序键 layer|order|texture|y|sequence）。Scene 不自己排序——
-// 排序键与合批规则属于渲染层，两处各写一份迟早不一致。
+// 渲染（M8.2 收口）：Scene 只回答「谁要画、在世界哪、带什么参数」——遍历实体，把带
+// SpriteRenderer 的实体组装成 Sprite、带 MeshRenderer 的实体组装成 MeshDrawItem，经
+// ISceneDrawVisitor 交给宿主；分遍（3D/2D/UI）、排序、BeginScene/EndScene 配对全归宿主。
+// Scene 不再依赖 IRenderer2D/IRenderer3D 接口，只依赖它们的纯数据类型。
 class Scene {
 public:
     explicit Scene(std::string sceneName = "scene") : m_Name(std::move(sceneName)) {}
@@ -81,8 +82,12 @@ public:
     // 正常主循环里不需要调：Update 的第 3 步会自动处理。
     void FlushPendingDestroy();
 
-    // 提交本场景可见的 Sprite。调用方负责 BeginScene/EndScene 与清屏。
-    void Render(IRenderer2D& renderer);
+    // 收集本场景可见的绘制请求，按组件类型分发给宿主实现的 visitor。
+    // 调用方负责分遍（3D 段/2D 段/UI 段）、清屏、BeginScene/EndScene 配对与排序策略。
+    // 这里不做 active 过滤：编辑器要能看见被禁用的对象，可见性属于上层策略。
+    // UI 域互斥（M8.4 §8.4.1）：带 gui::UILayout 的实体归屏幕空间 UI 段（gui::RenderUI 绘制），
+    // 一律不进入世界收集；若它同时挂了 SpriteRenderer/MeshRenderer，按误配置告警一次。
+    void CollectDrawables(ISceneDrawVisitor& visitor);
 
     // 立即清空（场景卸载时用）：所有实体组件收到 OnDetach，待销毁队列一并放弃。
     void Clear();

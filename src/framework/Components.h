@@ -107,6 +107,11 @@ public:
 
     glm::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
 
+    // 基准尺寸解析（渲染与拾取共用，避免两处各写一份规则）：
+    // 显式 size（两轴都 > 0）优先 → 纹理原始尺寸 → 1×1（无纹理纯色块给个可见默认尺寸）。
+    // 世界缩放由调用方乘 WorldScale()。
+    [[nodiscard]] glm::vec2 BaseSize() const noexcept;
+
     void ToJson(nlohmann::json& out) const override {
         out["texture"] = texturePath;
         const float uvValues[4] = {uv.x, uv.y, uv.width, uv.height};

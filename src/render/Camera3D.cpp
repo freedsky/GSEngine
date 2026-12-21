@@ -14,6 +14,8 @@ bool g_LoggedFovClamp = false;
 bool g_LoggedNearFarClamp = false;
 bool g_LoggedAspectClamp = false;
 bool g_LoggedDegenerateUp = false;
+bool g_LoggedOrthoClamp = false;
+bool g_LoggedLookDirDegenerate = false;
 
 } // namespace
 
@@ -33,6 +35,29 @@ void Camera3D::SetPerspective(float fovYDegrees, float nearPlane, float farPlane
         m_FovYDegrees = fovYDegrees;
     }
 
+    m_Mode = Mode::Perspective;
+    ApplyClipPlanes(nearPlane, farPlane);
+}
+
+void Camera3D::SetOrthographic(float halfHeight, float nearPlane, float farPlane) {
+    if (!(halfHeight > 0.0f) || !std::isfinite(halfHeight)) {
+        const float clamped = std::isfinite(halfHeight) ? glm::clamp(halfHeight, 0.01f, 1.0e6f)
+                                                        : 120.0f;
+        if (!g_LoggedOrthoClamp) {
+            g_LoggedOrthoClamp = true;
+            GS_LOG_WARN("Camera3D: 正交 halfHeight={} 非法（必须 > 0），已钳制到 {}", halfHeight,
+                        clamped);
+        }
+        m_OrthoHalfHeight = clamped;
+    } else {
+        m_OrthoHalfHeight = halfHeight;
+    }
+
+    m_Mode = Mode::Orthographic;
+    ApplyClipPlanes(nearPlane, farPlane);
+}
+
+void Camera3D::ApplyClipPlanes(float nearPlane, float farPlane) {
     float nearValue = nearPlane;
     float farValue = farPlane;
     if (!(nearValue > 0.0f)) {
@@ -52,6 +77,21 @@ void Camera3D::SetPerspective(float fovYDegrees, float nearPlane, float farPlane
     }
     m_Near = nearValue;
     m_Far = farValue;
+}
+
+void Camera3D::SetLookDir(const glm::vec3& direction, const glm::vec3& up) {
+    const float lengthSq = glm::dot(direction, direction);
+    if (!(lengthSq > 1.0e-12f) || !std::isfinite(lengthSq)) {
+        if (!g_LoggedLookDirDegenerate) {
+            g_LoggedLookDirDegenerate = true;
+            GS_LOG_WARN("Camera3D: SetLookDir 的 direction ({}, {}, {}) 为零或非法，已忽略",
+                        direction.x, direction.y, direction.z);
+        }
+        return;
+    }
+    m_LookDir = direction / std::sqrt(lengthSq);
+    m_Up = up;
+    m_UseLookDir = true;
 }
 
 void Camera3D::SetAspect(float aspect) {
@@ -75,10 +115,13 @@ void Camera3D::SetViewport(Extent2D viewport) {
 }
 
 glm::mat4 Camera3D::GetView() const {
+    // 朝向来源二选一：SetLookDir 注入的 (position, position + lookDir, up)
+    // 或旧 API 的 (position, target, up)。之后统一走退化保护。
+    const glm::vec3 viewTarget = m_UseLookDir ? (m_Position + m_LookDir) : m_Target;
+    const glm::vec3 forward = viewTarget - m_Position;
+    const float lengthSq = glm::dot(forward, forward);
     // 视线方向与 up 平行时 lookAt 的叉积为零 → 基向量全 NaN，画面直接消失。
     // 这里换成另一个正交轴兜底；只告警一次，调用方按日志修相机配置。
-    const glm::vec3 forward = m_Target - m_Position;
-    const float lengthSq = glm::dot(forward, forward);
     const glm::vec3 side = glm::cross(forward, m_Up);
     if (!(lengthSq > 1.0e-12f) || !(glm::dot(side, side) > 1.0e-12f)) {
         if (!g_LoggedDegenerateUp) {
@@ -94,14 +137,19 @@ glm::mat4 Camera3D::GetView() const {
         const glm::vec3 fallbackUp = (std::abs(direction.z) < 0.9f)
                                          ? glm::vec3{0.0f, 0.0f, 1.0f}
                                          : glm::vec3{0.0f, 1.0f, 0.0f};
-        return glm::lookAt(m_Position, m_Target, fallbackUp);
+        return glm::lookAt(m_Position, viewTarget, fallbackUp);
     }
-    return glm::lookAt(m_Position, m_Target, m_Up);
+    return glm::lookAt(m_Position, viewTarget, m_Up);
 }
 
 glm::mat4 Camera3D::GetProjection() const {
-    // 远平面取负：GLM 默认 GLM_FORCE_DEPTH_ZERO_TO_ONE 未开启，透视矩阵映射到 NDC z [-1,1]。
+    // 远平面取负：GLM 默认 GLM_FORCE_DEPTH_ZERO_TO_ONE 未开启，透视/正交矩阵都映射到 NDC z [-1,1]。
     // 这个宏绝不能全局开启，否则会同时改变 GL/2D 的深度约定（见 §27.5.4）。
+    if (m_Mode == Mode::Orthographic) {
+        const float halfWidth = m_OrthoHalfHeight * m_Aspect;
+        return glm::ortho(-halfWidth, halfWidth, -m_OrthoHalfHeight, m_OrthoHalfHeight, m_Near,
+                          m_Far);
+    }
     return glm::perspective(glm::radians(m_FovYDegrees), m_Aspect, m_Near, m_Far);
 }
 

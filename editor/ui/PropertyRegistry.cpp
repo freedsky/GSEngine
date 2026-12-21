@@ -10,16 +10,22 @@
 #include "editor/ui/GuiDrawers.h"
 #include "editor/ui/Widgets.h"
 #include "framework/Animator.h"
+#include "framework/Camera.h"
 #include "framework/Component.h"
 #include "framework/Components.h"
 #include "framework/Entity.h"
+#include "framework/MeshRenderer.h"
+#include "framework/Rotator.h"
 
 namespace gs::editor {
 namespace {
 
 using gs::Animator;
 using gs::BoxCollider;
+using gs::Camera;
 using gs::CameraTarget;
+using gs::MeshRenderer;
+using gs::Rotator;
 using gs::SpriteRenderer;
 
 // ---- 内置组件绘制器 ----------------------------------------------------------
@@ -29,33 +35,38 @@ using gs::SpriteRenderer;
 //   - 每个可编辑控件画完立即 widgets::TrackEdit(ctx.edit)，让会话知道"手势结束了"；
 //     只读态绘制的控件只做展示，不写回。
 
-void DrawSpriteRenderer(SpriteRenderer& sprite, PropertyMode mode, PropertyDrawContext& ctx) {
-    // 纹理路径用本地编辑缓冲：回车或失焦才写回组件——逐字符写回会触发
-    // 每次按键一次纹理回填 + 一串"加载失败"告警。
-    static char s_PathBuffer[256] = {};
-    static bool s_EditingPath = false;
-    static EntityId s_PathEntity{};
+// 纹理路径编辑控件（SpriteRenderer / MeshRenderer 共用一处实现）：
+// 本地编辑缓冲——回车或失焦才写回组件，逐字符写回会触发每次按键一次纹理回填 +
+// 一串"加载失败"告警。缓冲状态由各组件抽屉各自持有（传入 state），不同组件/实体互不串扰。
+struct TexturePathEditState {
+    char buffer[256] = {};
+    bool editing = false;
+    EntityId entity{};
+};
 
-    if (s_PathEntity != ctx.entity) {
-        s_PathEntity = ctx.entity;
-        s_EditingPath = false; // 切换实体：丢弃上一条未提交的输入
+void DrawTexturePathWidget(TexturePathEditState& state, std::string& texturePath,
+                           const gs::ITexture* texture, PropertyMode mode,
+                           PropertyDrawContext& ctx, const char* unboundHint) {
+    if (state.entity != ctx.entity) {
+        state.entity = ctx.entity;
+        state.editing = false; // 切换实体：丢弃上一条未提交的输入
     }
-    if (!s_EditingPath) {
-        std::snprintf(s_PathBuffer, sizeof(s_PathBuffer), "%s", sprite.texturePath.c_str());
+    if (!state.editing) {
+        std::snprintf(state.buffer, sizeof(state.buffer), "%s", texturePath.c_str());
     }
 
     if (mode == PropertyMode::Edit) {
         ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - 92.0f));
-        const bool enter = ImGui::InputText("纹理", s_PathBuffer, sizeof(s_PathBuffer),
+        const bool enter = ImGui::InputText("纹理", state.buffer, sizeof(state.buffer),
                                             ImGuiInputTextFlags_EnterReturnsTrue);
         const bool active = ImGui::IsItemActive();
         const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
         const bool deactivated = ImGui::IsItemDeactivated();
         if (enter || (deactivated && deactivatedAfterEdit)) {
-            sprite.texturePath = s_PathBuffer;
-            s_EditingPath = false;
+            texturePath = state.buffer;
+            state.editing = false;
         } else {
-            s_EditingPath = active;
+            state.editing = active;
         }
         widgets::TrackEdit(ctx.edit);
 
@@ -65,9 +76,9 @@ void DrawSpriteRenderer(SpriteRenderer& sprite, PropertyMode mode, PropertyDrawC
         const bool pickClicked = ImGui::Button("使用所选");
         ImGui::EndDisabled();
         if (pickClicked && canPick) {
-            sprite.texturePath = *ctx.pickedAsset;
-            std::snprintf(s_PathBuffer, sizeof(s_PathBuffer), "%s", sprite.texturePath.c_str());
-            s_EditingPath = false;
+            texturePath = *ctx.pickedAsset;
+            std::snprintf(state.buffer, sizeof(state.buffer), "%s", texturePath.c_str());
+            state.editing = false;
         }
         if (canPick && ImGui::IsItemHovered()) {
             ImGui::SetTooltip("使用项目面板选中的资源：%s", ctx.pickedAsset->c_str());
@@ -75,18 +86,23 @@ void DrawSpriteRenderer(SpriteRenderer& sprite, PropertyMode mode, PropertyDrawC
         widgets::TrackEdit(ctx.edit);
     } else {
         ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - 92.0f));
-        ImGui::InputText("纹理", s_PathBuffer, sizeof(s_PathBuffer),
+        ImGui::InputText("纹理", state.buffer, sizeof(state.buffer),
                          ImGuiInputTextFlags_ReadOnly);
     }
 
     // 纹理缩略图 32×32（M4.3）：只在已绑定纹理时显示（不在绘制循环里反复调 LoadTexture，
     // 避免无效路径每帧刷 "加载失败" 日志；编辑提交后 Inspector 会立即 BindEntity 回填）。
-    if (sprite.texture != nullptr) {
-        ImGui::Image(ImGuiBackend::ToTexture(sprite.texture), ImVec2(32.0f, 32.0f));
+    if (texture != nullptr) {
+        ImGui::Image(ImGuiBackend::ToTexture(texture), ImVec2(32.0f, 32.0f));
         ImGui::SameLine();
     }
-    widgets::HintText(sprite.texture != nullptr ? "运行时纹理: 已绑定"
-                                                : "运行时纹理: 未绑定");
+    widgets::HintText(texture != nullptr ? "运行时纹理: 已绑定" : unboundHint);
+}
+
+void DrawSpriteRenderer(SpriteRenderer& sprite, PropertyMode mode, PropertyDrawContext& ctx) {
+    static TexturePathEditState s_TexturePathState;
+    DrawTexturePathWidget(s_TexturePathState, sprite.texturePath, sprite.texture, mode, ctx,
+                          "运行时纹理: 未绑定");
 
     float uv[4] = {sprite.uv.x, sprite.uv.y, sprite.uv.width, sprite.uv.height};
     if (widgets::DragFloat4Row("UV", uv, 0.01f, 0.0f, 1.0f, "%.3f") && mode == PropertyMode::Edit) {
@@ -112,6 +128,94 @@ void DrawSpriteRenderer(SpriteRenderer& sprite, PropertyMode mode, PropertyDrawC
         sprite.color = glm::vec4{color[0], color[1], color[2], color[3]};
     }
     widgets::TrackEdit(ctx.edit);
+}
+
+void DrawMeshRenderer(MeshRenderer& renderer, PropertyMode mode, PropertyDrawContext& ctx) {
+    // 图元：字符串枚举 box / plane（未识别值由 FromJson 回落 box + 告警一次）。
+    int primitiveIndex = renderer.primitive == MeshRenderer::Primitive::Plane ? 1 : 0;
+    const char* primitiveItems[] = {"box（立方体）", "plane（平面）"};
+    if (ImGui::Combo("图元", &primitiveIndex, primitiveItems, 2) && mode == PropertyMode::Edit) {
+        renderer.primitive =
+            primitiveIndex == 1 ? MeshRenderer::Primitive::Plane : MeshRenderer::Primitive::Box;
+    }
+    widgets::TrackEdit(ctx.edit); // 提交时 NeedsRebind 会按新图元回填 mesh 指针
+
+    // 尺寸：模型矩阵缩放（单位图元 Mesh 全局一份）。钳到 >= 0.01 与 Transform 缩放同理由：
+    // 0/负尺寸会让模型矩阵退化。
+    float size[3] = {renderer.size.x, renderer.size.y, renderer.size.z};
+    if (widgets::DragFloat3Row("尺寸", size, 0.1f, 0.01f, 0.0f, "%.2f") &&
+        mode == PropertyMode::Edit) {
+        renderer.size = glm::vec3{size[0], size[1], size[2]};
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    // 纹理路径：与 SpriteRenderer 共用同一控件（各持一份编辑缓冲状态）。
+    static TexturePathEditState s_TexturePathState;
+    DrawTexturePathWidget(s_TexturePathState, renderer.texturePath, renderer.texture, mode, ctx,
+                          "运行时纹理: 未绑定（按纯色 × 颜色显示）");
+    widgets::HintText(renderer.mesh != nullptr ? "运行时网格: 已绑定（PrimitiveMeshCache）"
+                                               : "运行时网格: 未绑定（不渲染；检查图形后端）");
+
+    float color[4] = {renderer.color.r, renderer.color.g, renderer.color.b, renderer.color.a};
+    if (ImGui::ColorEdit4("颜色", color) && mode == PropertyMode::Edit) {
+        renderer.color = glm::vec4{color[0], color[1], color[2], color[3]};
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("尺寸经模型矩阵缩放；图元 Mesh 进程级共享，不随场景序列化");
+}
+
+// Camera 组件（M8.3）：投影模式 / 视场角 / 裁剪面 / 正交半高 / 优先级 / 清屏色。
+// 相机位姿不在这里编辑——它就是实体的 Transform（本地 -Z 为朝向、+Y 为上），
+// 与 Inspector 顶部的位置/旋转/缩放三行是同一份数据。
+void DrawCamera(Camera& camera, PropertyMode mode, PropertyDrawContext& ctx) {
+    int projectionIndex = camera.projection == Camera::Projection::Orthographic ? 1 : 0;
+    const char* projectionItems[] = {"perspective（透视）", "orthographic（正交）"};
+    if (ImGui::Combo("投影", &projectionIndex, projectionItems, 2) && mode == PropertyMode::Edit) {
+        camera.projection = projectionIndex == 1 ? Camera::Projection::Orthographic
+                                                 : Camera::Projection::Perspective;
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    // fovY：合法区间 (0, 180)，越界由 Camera3D::SetPerspective 钳制并告警一次。
+    float fov = camera.fovY;
+    if (widgets::DragFloatRow("视场角 fovY (°)", &fov, 0.5f, 1.0f, 179.0f, "%.1f") &&
+        mode == PropertyMode::Edit) {
+        camera.fovY = fov;
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    // 裁剪面：near > 0 且 far > near；非法值由 Camera3D::ApplyClipPlanes 统一钳制。
+    float clip[2] = {camera.nearPlane, camera.farPlane};
+    if (widgets::DragFloat2Row("裁剪面 near / far", clip, 0.1f, 0.01f, 0.0f, "%.2f") &&
+        mode == PropertyMode::Edit) {
+        camera.nearPlane = clip[0];
+        camera.farPlane = clip[1];
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    float orthoSize = camera.orthoSize;
+    if (widgets::DragFloatRow("正交半高 orthoSize", &orthoSize, 1.0f, 0.1f, 0.0f, "%.1f") &&
+        mode == PropertyMode::Edit) {
+        camera.orthoSize = orthoSize;
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    int priority = camera.priority;
+    if (widgets::DragIntRow("优先级 priority", &priority, 1, -100, 100) &&
+        mode == PropertyMode::Edit) {
+        camera.priority = priority;
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    float color[4] = {camera.clearColor.r, camera.clearColor.g, camera.clearColor.b,
+                      camera.clearColor.a};
+    if (ImGui::ColorEdit4("清屏色", color) && mode == PropertyMode::Edit) {
+        camera.clearColor = glm::vec4{color[0], color[1], color[2], color[3]};
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    widgets::HintText("朝向取实体 Transform：本地 -Z 为视线方向、+Y 为上");
+    widgets::HintText("多台相机取 priority 最大者（并列取创建序靠前）；播放时 3D 视图使用");
 }
 
 void DrawBoxCollider(BoxCollider& box, PropertyMode mode, PropertyDrawContext& ctx) {
@@ -155,6 +259,17 @@ void DrawAnimator(Animator& animator, PropertyMode mode, PropertyDrawContext& ct
     ImGui::Text("状态: %s | 帧 %d", animator.IsPlaying() ? "播放中" : "已停止",
                 animator.CurrentFrame());
     widgets::HintText("动画片段内容由代码注册（AddClip），此处仅显示运行时状态");
+}
+
+void DrawRotator(Rotator& rotator, PropertyMode mode, PropertyDrawContext& ctx) {
+    float speed = rotator.degreesPerSecond;
+    if (widgets::DragFloatRow("角速度 (°/秒)", &speed, 1.0f, -3600.0f, 3600.0f, "%.1f") &&
+        mode == PropertyMode::Edit) {
+        rotator.degreesPerSecond = speed;
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("绕本地 Z 轴匀速旋转（正值 = 屏幕顺时针）；仅播放态由 Scene::Update 驱动");
+    widgets::HintText("旋转写入 Transform 本地四元数；停止播放时由播放快照还原");
 }
 
 } // namespace
@@ -211,20 +326,29 @@ void PropertyRegistry::RegisterBuiltinDrawers() {
         PropertyRegistry& registry = Get();
         // 类型名取自组件自己的 TypeName() 虚函数，避免与序列化注册表两份真相。
         const std::string spriteName{SpriteRenderer{}.TypeName()};
+        const std::string meshName{MeshRenderer{}.TypeName()};
         const std::string boxName{BoxCollider{}.TypeName()};
         const std::string cameraName{CameraTarget{}.TypeName()};
+        const std::string sceneCameraName{Camera{}.TypeName()};
         const std::string animatorName{Animator{}.TypeName()};
+        const std::string rotatorName{Rotator{}.TypeName()};
 
         registry.RegisterDrawer<SpriteRenderer>(spriteName, &DrawSpriteRenderer);
+        registry.RegisterDrawer<MeshRenderer>(meshName, &DrawMeshRenderer);
         registry.RegisterDrawer<BoxCollider>(boxName, &DrawBoxCollider);
         registry.RegisterDrawer<CameraTarget>(cameraName, &DrawCameraTarget);
+        registry.RegisterDrawer<Camera>(sceneCameraName, &DrawCamera);
         registry.RegisterDrawer<Animator>(animatorName, &DrawAnimator);
+        registry.RegisterDrawer<Rotator>(rotatorName, &DrawRotator);
 
         // 类型擦除的移除桥（编辑器自备，不改 Entity.h）。
         registry.RegisterRemove<SpriteRenderer>(spriteName);
+        registry.RegisterRemove<MeshRenderer>(meshName);
         registry.RegisterRemove<BoxCollider>(boxName);
         registry.RegisterRemove<CameraTarget>(cameraName);
+        registry.RegisterRemove<Camera>(sceneCameraName);
         registry.RegisterRemove<Animator>(animatorName);
+        registry.RegisterRemove<Rotator>(rotatorName);
 
         // 通用 UI 组件（UIRoot / UILayout / UIImage / UIText）：绘制器与移除桥在独立文件维护。
         RegisterGuiDrawers();

@@ -86,6 +86,15 @@ bool RedoAction(EditorContext& ctx);
 // ---- 实体（全部经撤销栈，返回新实体 id 的动作失败时返回空句柄）----
 EntityId CreateEmptyEntity(EditorContext& ctx);
 EntityId CreateSpriteEntity(EditorContext& ctx);
+
+// 3D 图元类型（M8.2）：经 Hierarchy「3D 对象」菜单触发，走撤销栈。
+enum class MeshEntityKind {
+    Box,   // 立方体（单位立方体 × size，默认 1×1×1）
+    Plane, // 平面（XZ 平面，默认 2×2）
+};
+EntityId CreateMeshEntity(EditorContext& ctx, MeshEntityKind kind);
+// M8.3：创建一台带 Camera 组件的相机实体（位于 (0, 2.5, 6) 看向原点，与兜底 3D 视角一致）。
+EntityId CreateCameraEntity(EditorContext& ctx);
 bool DeleteEntity(EditorContext& ctx, EntityId id);
 EntityId DuplicateEntity(EditorContext& ctx, EntityId id);
 bool RenameEntity(EditorContext& ctx, EntityId id, const std::string& newName);

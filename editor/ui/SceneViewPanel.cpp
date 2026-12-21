@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -11,13 +12,21 @@
 #include "app/EngineContext.h"
 #include "core/Log.h"
 #include "editor/core/EditorContext.h"
+#include "editor/core/ScenePicking.h"
 #include "editor/ui/EditorLayout.h"
 #include "editor/ui/ImGuiBackend.h"
 #include "foundation/Renderer2DFactory.h"
+#include "foundation/Renderer3DFactory.h"
+#include "framework/Camera.h"
+#include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
+#include "framework/SceneDrawVisitor.h"
+#include "render/Camera3D.h"
 #include "render/Device.h"
 #include "render/Framebuffer.h"
+#include "render/Mesh.h"
 #include "render/Renderer2D.h"
+#include "render/Renderer3D.h"
 #include "render/Texture.h"
 
 #include <glm/gtc/matrix_inverse.hpp>
@@ -46,74 +55,11 @@ constexpr float kSelectionOutlineThicknessPx = 2.0f; // 选中框线宽（屏幕
 constexpr float kEmptyEntityMarkerArmPx = 9.0f;      // 无精灵实体的十字标记臂长（屏幕像素）
 constexpr u8 kOverlayLayer = 255;                    // 覆盖层：高于一切常规 layer
 
-// 与 Scene::MakeSprite 同规则取基准尺寸：显式 size 优先 → 纹理原始尺寸 → 1×1。
-glm::vec2 SpriteBaseSize(const gs::SpriteRenderer& sprite) {
-    if (sprite.size.x > 0.0f && sprite.size.y > 0.0f) {
-        return sprite.size;
-    }
-    if (sprite.texture != nullptr) {
-        return glm::vec2{static_cast<float>(sprite.texture->Width()),
-                         static_cast<float>(sprite.texture->Height())};
-    }
-    return glm::vec2{1.0f, 1.0f};
-}
-
-// 世界空间 OBB：与 Scene::MakeSprite 完全同口径——
-//   中心 = WorldPosition，旋转 = WorldRotation，尺寸 = 基准尺寸 × WorldScale。
-// 选中框与拾取都按它算，才能和画面上旋转后的精灵对齐。
-struct WorldObb {
-    glm::vec2 center{0.0f, 0.0f};
-    glm::vec2 half{0.0f, 0.0f}; // 局部半宽半高（已乘世界缩放），旋转前
-    float rotation = 0.0f;      // 弧度，与 SpriteBatch 的旋转矩阵同号
-};
-
-WorldObb ComputeSpriteWorldObb(gs::Entity& entity, const gs::SpriteRenderer& sprite) {
-    WorldObb obb;
-    obb.center = entity.transform.WorldPosition();
-    obb.half = glm::abs(SpriteBaseSize(sprite) * entity.transform.WorldScale()) * 0.5f;
-    obb.rotation = entity.transform.WorldRotation();
-    return obb;
-}
-
+// 绕原点旋转（选中框边条局部偏移用；y 向下的屏幕坐标系里正角 = 顺时针）。
 glm::vec2 RotateVec(const glm::vec2& v, float radians) {
     const float c = std::cos(radians);
     const float s = std::sin(radians);
     return glm::vec2{v.x * c - v.y * s, v.x * s + v.y * c};
-}
-
-bool ObbContains(const WorldObb& obb, const glm::vec2& worldPos) {
-    const glm::vec2 delta = worldPos - obb.center;
-    const float c = std::cos(obb.rotation);
-    const float s = std::sin(obb.rotation);
-    // 把点转回 OBB 局部坐标（R(-θ)）再按半宽半高判断。
-    const float lx = delta.x * c + delta.y * s;
-    const float ly = -delta.x * s + delta.y * c;
-    return std::abs(lx) <= obb.half.x && std::abs(ly) <= obb.half.y;
-}
-
-// 拾取规则：worldPos 落在哪些带 SpriteRenderer 的实体旋转包围盒内 → 取 layer 最大的；
-// layer 相同取创建序（Entity::order）更大的（近似"后画者优先"，与层级树顺序口径一致）。
-gs::Entity* PickEntity(gs::Scene& scene, const glm::vec2& worldPos) {
-    gs::Entity* best = nullptr;
-    int bestLayer = -1;
-    u64 bestOrder = 0;
-    scene.ForEachEntity([&](gs::Entity& entity) {
-        const auto* sprite = entity.Get<gs::SpriteRenderer>();
-        if (sprite == nullptr) {
-            return;
-        }
-        const WorldObb box = ComputeSpriteWorldObb(entity, *sprite);
-        if (!ObbContains(box, worldPos)) {
-            return;
-        }
-        const int layer = std::clamp(sprite->layer, 0, 255);
-        if (best == nullptr || layer > bestLayer || (layer == bestLayer && entity.order >= bestOrder)) {
-            best = &entity;
-            bestLayer = layer;
-            bestOrder = entity.order;
-        }
-    });
-    return best;
 }
 
 void DrawQuadClipped(gs::IRenderer2D& renderer, const gs::Rect& quad, const glm::vec4& color,
@@ -166,6 +112,16 @@ void CollectOverlayEntities(gs::Entity& entity, const gs::gui::UiTree& tree, boo
     }
 }
 
+// 场景收集器：一次 CollectDrawables 把 2D/3D 绘制请求分开收好，再由宿主按
+// 「3D 段 → 2D 段」分遍提交（BeginScene/EndScene 配对与绘制顺序全在宿主侧）。
+struct SceneViewCollector final : gs::ISceneDrawVisitor {
+    std::vector<gs::Sprite> sprites;
+    std::vector<gs::MeshDrawItem> meshes;
+
+    void VisitSprite(const gs::Sprite& sprite) override { sprites.push_back(sprite); }
+    void VisitMesh(const gs::MeshDrawItem& item) override { meshes.push_back(item); }
+};
+
 } // namespace
 
 SceneViewPanel::SceneViewPanel() = default;
@@ -180,6 +136,16 @@ void SceneViewPanel::Init(EditorContext& ctx) {
     if (m_Renderer == nullptr) {
         GS_LOG_ERROR("场景视图: 2D 渲染器创建失败（着色器错误见上方日志），场景视图将只显示占位文字");
     }
+    // 3D 渲染器可选：失败只降级 3D 网格（2D 精灵/UI 照常），与 Renderer3DFactory 约定一致。
+    m_Renderer3D = gs::CreateMeshRenderer();
+    if (m_Renderer3D == nullptr) {
+        GS_LOG_ERROR("场景视图: 3D 渲染器创建失败（着色器错误见上方日志），3D 网格将不显示");
+    }
+    // 兜底透视相机：看向原点，M8.2 新建的 3D 对象默认放在原点即可见。
+    m_Camera3D.SetPosition({0.0f, 2.5f, 6.0f});
+    m_Camera3D.SetTarget({0.0f, 0.0f, 0.0f});
+    m_Camera3D.SetUp({0.0f, 1.0f, 0.0f});
+    m_Camera3D.SetPerspective(60.0f, 0.1f, 100.0f);
     m_NeedResetView = true;
 }
 
@@ -188,6 +154,7 @@ void SceneViewPanel::Shutdown() {
     m_UiText.SetFont(nullptr, nullptr);
     gs::gui::UISystem::Reset();
     m_Framebuffer.reset();
+    m_Renderer3D.reset();
     m_Renderer.reset();
     m_FramebufferWidth = 0;
     m_FramebufferHeight = 0;
@@ -201,6 +168,54 @@ void SceneViewPanel::Shutdown() {
 void SceneViewPanel::ResetView() {
     m_FollowOrigin = true;
     m_NeedResetView = true;
+    // 3D 轨道参数一并回默认（与 M8.2 兜底视角 (0, 2.5, 6) 看向原点重合）。
+    m_OrbitTarget = glm::vec3{0.0f, 0.0f, 0.0f};
+    m_OrbitDistance = 6.5f;
+    m_OrbitYaw = 0.0f;
+    m_OrbitPitch = 0.3948f;
+    m_OrbitDragging = false;
+    m_ThreeDPanning = false;
+}
+
+glm::vec3 SceneViewPanel::ComputeOrbitPosition() const {
+    // 球坐标：target + (cos(pitch)·sin(yaw), sin(pitch), cos(pitch)·cos(yaw)) · distance。
+    // yaw=0、pitch=0.3948、distance=6.5 时相机位于 (0, 2.5, 6)。
+    const float cosPitch = std::cos(m_OrbitPitch);
+    const glm::vec3 direction{cosPitch * std::sin(m_OrbitYaw), std::sin(m_OrbitPitch),
+                              cosPitch * std::cos(m_OrbitYaw)};
+    return m_OrbitTarget + direction * m_OrbitDistance;
+}
+
+// 每帧更新 3D 段相机：
+//   - 3D 视图 + 播放态：有 Camera 组件 → Camera::FindActive 选相机并注入位姿/投影
+//     （宿主取相机策略 §3.3 的运行路径）；
+//   - 3D 视图 + 编辑态：轨道相机（自由视角，不写场景数据）；
+//   - 2D 视图：固定兜底视角（M8.2 基线；2D 所见不随 3D 轨道变化）。
+void SceneViewPanel::UpdateCamera3D(EditorContext& ctx) {
+    m_UsingSceneCamera = false;
+    m_ActiveCameraName.clear();
+    if (m_ViewMode == ViewMode::ThreeD && ctx.play.IsRunning() && ctx.scene != nullptr) {
+        if (gs::Entity* cameraEntity = gs::Camera::FindActive(*ctx.scene)) {
+            if (const auto* camera = cameraEntity->Get<gs::Camera>(); camera != nullptr) {
+                camera->ApplyTo(m_Camera3D, cameraEntity->transform.WorldMatrix());
+                m_UsingSceneCamera = true;
+                m_ActiveCameraName = cameraEntity->name;
+                m_SceneCameraClearColor = camera->clearColor;
+            }
+        }
+    }
+    if (!m_UsingSceneCamera) {
+        if (m_ViewMode == ViewMode::ThreeD) {
+            m_Camera3D.SetPosition(ComputeOrbitPosition());
+            m_Camera3D.SetTarget(m_OrbitTarget);
+        } else {
+            m_Camera3D.SetPosition({0.0f, 2.5f, 6.0f});
+            m_Camera3D.SetTarget({0.0f, 0.0f, 0.0f});
+        }
+        m_Camera3D.SetUp({0.0f, 1.0f, 0.0f});
+        m_Camera3D.SetPerspective(60.0f, 0.1f, 100.0f);
+    }
+    m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
 }
 
 bool SceneViewPanel::MapWindowToViewport(const glm::vec2& windowPos,
@@ -298,7 +313,7 @@ bool SceneViewPanel::EnsureFramebuffer(EditorContext& ctx, int width, int height
         desc.width = width;
         desc.height = height;
         desc.filter = gs::TextureFilter::Linear; // 编辑器缩放后画面平滑（不做像素完美）
-        desc.depth = false;
+        desc.depth = true;                       // M8.2：3D 段需要深度测试
         m_Framebuffer = gs::CreateFramebuffer(desc);
         if (m_Framebuffer == nullptr) {
             GS_LOG_ERROR("场景视图: 创建离屏目标失败 ({}x{})", width, height);
@@ -367,6 +382,15 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
 
     m_Camera.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
 
+    const bool view3D = (m_ViewMode == ViewMode::ThreeD);
+    if (m_NeedResetView) {
+        // 重置视角 / 切场景：3D 轨道相机也回默认参数（2D 相机在下面复位）。
+        m_OrbitTarget = glm::vec3{0.0f, 0.0f, 0.0f};
+        m_OrbitDistance = 6.5f;
+        m_OrbitYaw = 0.0f;
+        m_OrbitPitch = 0.3948f;
+    }
+
     if (m_NeedResetView || m_FollowOrigin) {
         // 初始/未操作视角：相机中心 = 画面中心，zoom = 1 → 世界 (0,0) 落在画面左上角，
         // 与引擎 2D "原点左上、y 向下" 的坐标约定一致。
@@ -379,28 +403,69 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
         m_NeedResetView = false;
     }
 
+    // 3D 段相机（轨道 / 播放态场景相机 / 2D 视图固定兜底）在清屏前定好：
+    // 播放态使用场景 Camera 组件时，清屏色也取该相机的 clearColor。
+    UpdateCamera3D(ctx);
+    gs::Color clearColor = kSceneViewClearColor;
+    if (view3D && m_UsingSceneCamera) {
+        clearColor = gs::Color{m_SceneCameraClearColor.r, m_SceneCameraClearColor.g,
+                               m_SceneCameraClearColor.b, m_SceneCameraClearColor.a};
+    }
+
     gs::IDevice& device = ctx.engine.device;
 
     m_Framebuffer->Bind(); // Bind 内部已把视口设成 FBO 尺寸
     device.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
-    device.SetClearColor(kSceneViewClearColor);
+    device.SetClearColor(clearColor);
     device.Clear();
+    m_Framebuffer->ClearDepth(); // 深度清到 1.0（3D 段之前；2D 段不依赖深度测试）
 
     // 编辑态只刷新世界矩阵，绝不调 Scene::Update（否则 Animator 等组件会自己动起来）。
     ctx.scene->RefreshTransforms();
+
+    // 收集所有绘制请求（Scene 不认识渲染器；分遍与提交顺序归本面板）。
+    SceneViewCollector collector;
+    ctx.scene->CollectDrawables(collector);
 
     // 网格单独成一段先画完：网格与无纹理实体的排序键完全相同（layer 0 / order 0 /
     // 同一张 1×1 白纹理），单批内排序会落到 y 键上——视野下半部的网格线中心更靠下，
     // 于是会被排到实体后面，看起来像"新建实体在网格/背景之后"。分成两段提交后，
     // 网格永远先于场景精灵落屏，与排序键无关。
-    m_Renderer->BeginScene(m_Camera);
-    DrawGrid();
-    m_Renderer->EndScene();
+    // 2D 网格只在 2D 视图绘制：3D 透视视角下世界网格没有对应平面，不画。
+    if (!view3D) {
+        m_Renderer->BeginScene(m_Camera);
+        DrawGrid();
+        m_Renderer->EndScene();
+    }
 
+    // 3D 段：先于 2D 精灵提交（本期限制：2D 精灵与网格分遍绘制、不共享深度测试，
+    // 2D 精灵永远浮在 3D 网格之上；网格本身在 2D 网格之后提交，覆盖其下的网格线）。
+    // EndScene 已约定恢复 2D 状态（深度关、混合开），失败/无网格时整段跳过。
+    if (m_Renderer3D != nullptr && !collector.meshes.empty()) {
+        m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
+        m_Renderer3D->BeginScene(m_Camera3D);
+        for (const gs::MeshDrawItem& item : collector.meshes) {
+            if (item.mesh == nullptr) {
+                continue; // 网格尚未回填（无图形后端/缓存创建失败）
+            }
+            m_Renderer3D->DrawMesh(*item.mesh, item.model, item.texture, item.tint);
+        }
+        m_Renderer3D->EndScene();
+    }
+
+    // 2D 段：场景精灵 + 选中覆盖层（layer 255，压在 2D 画面之上）。
     m_Renderer->BeginScene(m_Camera);
-    ctx.scene->Render(*m_Renderer);
+    for (const gs::Sprite& sprite : collector.sprites) {
+        m_Renderer->DrawSprite(sprite);
+    }
     DrawSelectionOverlay(ctx);
     m_Renderer->EndScene();
+
+    // 3D 视图选中框（M8.3）：网格实体的包围盒 12 条棱，经 3D 相机投影后以屏幕空间细线
+    // 画在 2D 段之后（单独一段画布相机，不依赖 3D 渲染器是否支持线框绘制）。
+    if (view3D) {
+        DrawMeshSelectionBox3D(ctx);
+    }
 
     // 通用 UI（M1）：每个 UIRoot 使用独立屏幕空间相机段，不依赖 m_Camera 的平移/缩放。
     gs::gui::UISystem::BeginFrame(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
@@ -422,6 +487,11 @@ void SceneViewPanel::DrawSelectionOverlay(EditorContext& ctx) {
     }
     // UI 实体在屏幕空间段用解析矩形绘制选中框（见 DrawUISelectionOverlay）。
     if (entity->Has<gs::gui::UILayout>()) {
+        return;
+    }
+    // 纯 3D 实体（只有 MeshRenderer，无 2D 精灵）：不画 2D 选中框/十字；
+    // 3D 视图的包围盒 12 棱选中框由 DrawMeshSelectionBox3D 在 2D 段之后单独绘制。
+    if (entity->Get<gs::SpriteRenderer>() == nullptr && entity->Has<gs::MeshRenderer>()) {
         return;
     }
 
@@ -466,6 +536,77 @@ void SceneViewPanel::DrawSelectionOverlay(EditorContext& ctx) {
                          kOverlayLayer, baseOrder);
     m_Renderer->DrawQuad({position.x, position.y}, {thickness, arm * 2.0f}, outlineColor,
                          kOverlayLayer, static_cast<u16>(baseOrder + 1));
+}
+
+// 3D 模式选中框（M8.3 §8.3.5）：选中实体带 MeshRenderer 时，取单位立方体 × size 的
+// 8 个角经 3D 相机投影到 FBO 像素，12 条棱各画一条旋转细长四边形（屏幕空间画布相机，
+// 与 UI 覆盖层同一套 2D 渲染通路）。任一端点在相机背后（clip.w <= 0）的棱跳过。
+void SceneViewPanel::DrawMeshSelectionBox3D(EditorContext& ctx) {
+    if (m_Renderer == nullptr || ctx.scene == nullptr || ctx.selection.Primary().IsNull()) {
+        return;
+    }
+    if (m_FramebufferWidth <= 0 || m_FramebufferHeight <= 0) {
+        return;
+    }
+    gs::Entity* entity = ctx.scene->Find(ctx.selection.Primary());
+    if (entity == nullptr) {
+        return;
+    }
+    const auto* mesh = entity->Get<gs::MeshRenderer>();
+    if (mesh == nullptr) {
+        return;
+    }
+
+    const glm::mat4 model = mesh->ModelMatrix(entity->transform.WorldMatrix());
+    const glm::mat4 viewProjection = m_Camera3D.GetViewProjection();
+    const float width = static_cast<float>(m_FramebufferWidth);
+    const float height = static_cast<float>(m_FramebufferHeight);
+
+    glm::vec2 screen[8];
+    bool visible[8];
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 local{(i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f,
+                              (i & 4) ? 0.5f : -0.5f};
+        const glm::vec4 clip = viewProjection * (model * glm::vec4{local, 1.0f});
+        visible[i] = clip.w > 1.0e-4f;
+        if (visible[i]) {
+            const float ndcX = clip.x / clip.w;
+            const float ndcY = clip.y / clip.w;
+            screen[i] = glm::vec2{(ndcX * 0.5f + 0.5f) * width, (0.5f - ndcY * 0.5f) * height};
+        }
+    }
+
+    static constexpr int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3},
+                                          {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+
+    const gs::Extent2D viewport{m_FramebufferWidth, m_FramebufferHeight};
+    const gs::Camera2D canvas = gs::gui::MakeCanvasCamera(viewport, 1.0f);
+    m_Renderer->BeginScene(canvas);
+    const u16 baseOrder = m_Renderer->AllocateOrderRange(12);
+    const glm::vec4 outlineColor{1.0f, 0.82f, 0.22f, 1.0f};
+    const float thickness = kSelectionOutlineThicknessPx;
+    for (int e = 0; e < 12; ++e) {
+        const int a = kEdges[e][0];
+        const int b = kEdges[e][1];
+        if (!visible[a] || !visible[b]) {
+            continue;
+        }
+        const glm::vec2 delta = screen[b] - screen[a];
+        const float length = glm::length(delta);
+        if (!(length > 1.0e-4f)) {
+            continue;
+        }
+        gs::Sprite line;
+        line.texture = nullptr;
+        line.position = (screen[a] + screen[b]) * 0.5f;
+        line.size = glm::vec2{length, thickness};
+        line.tint = outlineColor;
+        line.rotation = std::atan2(delta.y, delta.x);
+        line.layer = kOverlayLayer;
+        line.order = static_cast<u16>(baseOrder + e);
+        m_Renderer->DrawSprite(line);
+    }
+    m_Renderer->EndScene();
 }
 
 void SceneViewPanel::DrawUIEditOverlays(EditorContext& ctx) {
@@ -569,11 +710,62 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         ImGui::TextColored(ImVec4{0.95f, 0.86f, 0.45f, 1.0f}, "II 已暂停");
     }
     ImGui::SameLine();
+    const bool is3D = (m_ViewMode == ViewMode::ThreeD);
+    // 激活态用橙色高亮（ImGui 默认按钮本身就是亮蓝，再压深蓝反而分不清哪个是激活项）。
+    const ImVec4 activeModeColor{0.86f, 0.50f, 0.14f, 1.0f};
+    if (!is3D) {
+        ImGui::PushStyleColor(ImGuiCol_Button, activeModeColor);
+    }
+    if (ImGui::SmallButton("2D")) {
+        SetViewMode(ViewMode::TwoD);
+    }
+    if (!is3D) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::SameLine();
+    if (is3D) {
+        ImGui::PushStyleColor(ImGuiCol_Button, activeModeColor);
+    }
+    if (ImGui::SmallButton("3D")) {
+        SetViewMode(ViewMode::ThreeD);
+    }
+    if (is3D) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::SameLine();
     if (ImGui::SmallButton("重置视角")) {
         ResetView();
     }
+    // 3D 编辑态 + 场景存在 Camera 组件：一键把轨道视角对齐到场景相机（只改面板参数，
+    // 不改场景数据；播放态会自动按 Camera::FindActive 使用场景相机）。
+    if (is3D && ctx.scene != nullptr && !ctx.play.IsRunning()) {
+        if (gs::Entity* cameraEntity = gs::Camera::FindActive(*ctx.scene)) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("对齐场景相机")) {
+                const glm::mat4 world = cameraEntity->transform.WorldMatrix();
+                const glm::vec3 position{world[3].x, world[3].y, world[3].z};
+                glm::vec3 forward{-world[2].x, -world[2].y, -world[2].z};
+                const float forwardLength = glm::length(forward);
+                if (forwardLength > 1.0e-6f) {
+                    forward /= forwardLength;
+                    const float distance = 5.0f;
+                    m_OrbitTarget = position + forward * distance;
+                    m_OrbitDistance = distance;
+                    const glm::vec3 towardCamera = -forward; // 从 target 指向相机
+                    m_OrbitYaw = std::atan2(towardCamera.x, towardCamera.z);
+                    m_OrbitPitch = std::asin(std::clamp(towardCamera.y, -1.0f, 1.0f));
+                    m_FollowOrigin = false;
+                    GS_LOG_INFO("场景视图: 轨道相机已对齐场景相机 '{}'", cameraEntity->name);
+                }
+            }
+        }
+    }
     ImGui::SameLine();
-    ImGui::TextDisabled("中键/Alt+左键平移 · 滚轮缩放 · F 聚焦");
+    if (is3D) {
+        ImGui::TextDisabled("Alt+左键 环绕 · 右键 平移 · 滚轮缩放 · F 聚焦");
+    } else {
+        ImGui::TextDisabled("中键/Alt+左键平移 · 滚轮缩放 · F 聚焦");
+    }
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     if (avail.x < 1.0f || avail.y < 1.0f) {
@@ -617,45 +809,105 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         return glm::vec2{(screenPos.x - imageMin.x) * scaleX, (screenPos.y - imageMin.y) * scaleY};
     };
 
-    // 平移：中键或 Alt+左键按住拖动（开始于图像内后，拖出面板也继续跟手）
-    const bool panButtonDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
-                               (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left));
-    if (hovered && panButtonDown) {
-        m_Panning = true;
-    }
-    if (!panButtonDown) {
-        m_Panning = false;
-    }
-    if (m_Panning) {
-        const glm::vec2 delta{io.MouseDelta.x * scaleX, io.MouseDelta.y * scaleY};
-        if (delta.x != 0.0f || delta.y != 0.0f) {
-            // 画面跟着手走：相机朝鼠标移动的反方向走同样的世界距离（屏幕位移 / zoom）。
-            m_Camera.SetPosition(m_Camera.Position() - delta / m_Camera.Zoom());
-            m_FollowOrigin = false;
-        }
-    }
-
     const bool uiOwnsWheel =
         ctx.play.IsPlaying() && gs::gui::UISystem::IsPointerOverUI();
-    if (hovered && io.MouseWheel != 0.0f && !uiOwnsWheel) {
-        // 以鼠标下的世界点为锚缩放：先记缩放前该点的世界坐标，改 zoom 后再把
-        // 相机平移回"该世界点仍落在鼠标下"的位置。
-        const glm::vec2 local = toFramebuffer(io.MousePos);
-        const glm::vec2 before = m_Camera.ScreenToWorld(local);
-        const float zoom =
-            std::clamp(m_Camera.Zoom() * std::pow(1.1f, io.MouseWheel), kMinZoom, kMaxZoom);
-        m_Camera.SetZoom(zoom);
-        const glm::vec2 after = m_Camera.ScreenToWorld(local);
-        m_Camera.SetPosition(m_Camera.Position() + (before - after));
-        m_FollowOrigin = false;
+    if (!is3D) {
+        // ---- 2D 相机交互（M2/M3 原样）：中键或 Alt+左键平移、滚轮以光标为锚缩放 ----
+        // 平移：中键或 Alt+左键按住拖动（开始于图像内后，拖出面板也继续跟手）
+        const bool panButtonDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
+                                   (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left));
+        if (hovered && panButtonDown) {
+            m_Panning = true;
+        }
+        if (!panButtonDown) {
+            m_Panning = false;
+        }
+        if (m_Panning) {
+            const glm::vec2 delta{io.MouseDelta.x * scaleX, io.MouseDelta.y * scaleY};
+            if (delta.x != 0.0f || delta.y != 0.0f) {
+                // 画面跟着手走：相机朝鼠标移动的反方向走同样的世界距离（屏幕位移 / zoom）。
+                m_Camera.SetPosition(m_Camera.Position() - delta / m_Camera.Zoom());
+                m_FollowOrigin = false;
+            }
+        }
+
+        if (hovered && io.MouseWheel != 0.0f && !uiOwnsWheel) {
+            // 以鼠标下的世界点为锚缩放：先记缩放前该点的世界坐标，改 zoom 后再把
+            // 相机平移回"该世界点仍落在鼠标下"的位置。
+            const glm::vec2 local = toFramebuffer(io.MousePos);
+            const glm::vec2 before = m_Camera.ScreenToWorld(local);
+            const float zoom =
+                std::clamp(m_Camera.Zoom() * std::pow(1.1f, io.MouseWheel), kMinZoom, kMaxZoom);
+            m_Camera.SetZoom(zoom);
+            const glm::vec2 after = m_Camera.ScreenToWorld(local);
+            m_Camera.SetPosition(m_Camera.Position() + (before - after));
+            m_FollowOrigin = false;
+        }
+    } else if (!m_UsingSceneCamera) {
+        // ---- 3D 轨道相机（M8.3 §8.3.4）：Alt+LMB 环绕、RMB 平移、滚轮缩放 ----
+        // 编辑态不使用场景相机位姿，轨道参数只存在面板里、不落盘。
+        // Alt+左键：环绕（拖动方向跟随"抓住物体转动"的直觉：右拖物体右转、下拖露出顶面）。
+        const bool orbitButtonDown =
+            io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        if (hovered && orbitButtonDown) {
+            m_OrbitDragging = true;
+        }
+        if (!orbitButtonDown) {
+            m_OrbitDragging = false;
+        }
+        if (m_OrbitDragging) {
+            m_OrbitYaw -= io.MouseDelta.x * 0.01f;
+            m_OrbitPitch =
+                std::clamp(m_OrbitPitch + io.MouseDelta.y * 0.01f, -1.45f, 1.45f);
+            m_FollowOrigin = false;
+        }
+
+        // 右键：平移目标点（沿相机 right/up 平面按目标深度处像素→世界比例移动）。
+        const bool pan3DButtonDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        if (hovered && pan3DButtonDown) {
+            m_ThreeDPanning = true;
+        }
+        if (!pan3DButtonDown) {
+            m_ThreeDPanning = false;
+        }
+        if (m_ThreeDPanning) {
+            const glm::vec3 position = ComputeOrbitPosition();
+            const glm::vec3 forward = glm::normalize(m_OrbitTarget - position);
+            const glm::vec3 right =
+                glm::normalize(glm::cross(forward, glm::vec3{0.0f, 1.0f, 0.0f}));
+            const glm::vec3 up = glm::cross(right, forward);
+            // 透视 fov 60°：目标深度 D 处屏幕 1 像素 ≈ 2·D·tan(30°) / 视口高 世界单位。
+            const float worldPerPixel =
+                2.0f * m_OrbitDistance * std::tan(glm::radians(30.0f)) /
+                std::max(1.0f, avail.y);
+            const float dx = io.MouseDelta.x * scaleX * worldPerPixel;
+            const float dy = io.MouseDelta.y * scaleY * worldPerPixel;
+            // 画面跟着手走：目标点反向于屏幕位移移动，场景看起来跟着鼠标走。
+            m_OrbitTarget += -right * dx + up * dy;
+            m_FollowOrigin = false;
+        }
+
+        if (hovered && io.MouseWheel != 0.0f && !uiOwnsWheel) {
+            m_OrbitDistance =
+                std::clamp(m_OrbitDistance * std::pow(0.9f, io.MouseWheel), 0.4f, 200.0f);
+            m_FollowOrigin = false;
+        }
     }
 
     // 全局快捷键 F（动作表 → requestFocusSelection）：相机聚焦到选中实体。
     if (ctx.requestFocusSelection) {
         ctx.requestFocusSelection = false;
         if (gs::Entity* selected = ctx.scene->Find(ctx.selection.Primary())) {
-            m_Camera.SetPosition(selected->transform.WorldPosition());
-            m_FollowOrigin = false;
+            if (is3D) {
+                // 3D 视图：网格实体取世界 xyz，2D 精灵取 z=0 平面，其余取世界 xy。
+                m_OrbitTarget = selected->Has<gs::MeshRenderer>()
+                                    ? selected->transform.WorldPosition3D()
+                                    : glm::vec3{selected->transform.WorldPosition().x,
+                                                selected->transform.WorldPosition().y, 0.0f};
+            } else {
+                m_Camera.SetPosition(selected->transform.WorldPosition());
+                m_FollowOrigin = false;
+            }
         }
     }
 
@@ -716,14 +968,16 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             const glm::vec2 mouseWorld = m_Camera.ScreenToWorld(toFramebuffer(io.MousePos));
             const glm::vec2 targetWorld = m_DragStartWorldPos + (mouseWorld - m_DragStartWorld);
-            glm::vec2 local = targetWorld;
+            glm::vec2 localXY = targetWorld;
             if (gs::Transform* parent = dragged->transform.GetParent(); parent != nullptr) {
                 const glm::mat4 inverseParent = glm::inverse(parent->WorldMatrix());
                 const glm::vec4 localPoint =
                     inverseParent * glm::vec4{targetWorld.x, targetWorld.y, 0.0f, 1.0f};
-                local = glm::vec2{localPoint.x, localPoint.y};
+                localXY = glm::vec2{localPoint.x, localPoint.y};
             }
-            dragged->transform.SetLocalPosition(local);
+            // 2D 视图拖动只改 xy，保留实体原有 z（避免把有高度偏移的对象拖回 z=0）。
+            dragged->transform.SetLocalPosition(
+                glm::vec3{localXY.x, localXY.y, dragged->transform.GetLocalPosition().z});
         } else {
             const TransformValues after = TransformValues::Capture(dragged->transform);
             if (after != m_DragBefore) {
@@ -733,18 +987,21 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             m_DraggingEntity = false;
             m_DragEntity = EntityId{};
         }
-    } else if (editable && hovered && !io.KeyAlt &&
-               ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    } else if (editable && hovered && !io.KeyAlt && !m_ThreeDPanning &&
+               !m_OrbitDragging && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         const glm::vec2 mouseFb = toFramebuffer(io.MousePos);
-        const EntityId uiPicked = gs::gui::PickUIEntity(*ctx.scene, mouseFb);
-        if (!uiPicked.IsNull()) {
-            ctx.selection.Select(uiPicked);
-            gs::Entity* pickedUI = ctx.scene->Find(uiPicked);
+        // 统一拾取收口：UI → 3D（仅 3D 视图）→ 2D（仅 2D 视图）。
+        const PickAtResult pick =
+            PickEntityAt(*ctx.scene, mouseFb, is3D, m_Camera, m_Camera3D,
+                         gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
+        if (!pick.uiEntity.IsNull()) {
+            ctx.selection.Select(pick.uiEntity);
+            gs::Entity* pickedUI = ctx.scene->Find(pick.uiEntity);
             if (pickedUI != nullptr) {
                 auto* layout = pickedUI->Get<gs::gui::UILayout>();
                 if (layout != nullptr && !layout->layoutControlled) {
                     m_DraggingUILayout = true;
-                    m_DragUIEntity = uiPicked;
+                    m_DragUIEntity = pick.uiEntity;
                     m_DragUIStartPointerFb = mouseFb;
                     m_DragUILayoutScale =
                         layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
@@ -754,33 +1011,54 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
                     GS_LOG_INFO("编辑器: 开始拖动 UI 布局 '{}'", pickedUI->name);
                 }
             }
-        } else {
-            const glm::vec2 world = m_Camera.ScreenToWorld(mouseFb);
-            gs::Entity* picked = PickEntity(*ctx.scene, world);
-            if (picked != nullptr) {
-                ctx.selection.Select(picked->id);
+        } else if (pick.worldEntity != nullptr) {
+            ctx.selection.Select(pick.worldEntity->id);
+            if (!is3D) {
+                // 2D 视图：沿世界 xy 平面拖动（3D 视图只选中，移动靠 Inspector 位置字段；
+                // 3D 拖拽/手柄属扩展位）。
                 m_DraggingEntity = true;
-                m_DragEntity = picked->id;
-                m_DragStartWorld = world;
-                m_DragStartWorldPos = picked->transform.WorldPosition();
-                m_DragBefore = TransformValues::Capture(picked->transform);
-            } else {
-                ctx.selection.Clear();
+                m_DragEntity = pick.worldEntity->id;
+                m_DragStartWorld = m_Camera.ScreenToWorld(mouseFb);
+                m_DragStartWorldPos = pick.worldEntity->transform.WorldPosition();
+                m_DragBefore = TransformValues::Capture(pick.worldEntity->transform);
             }
+        } else {
+            ctx.selection.Clear();
         }
     }
 
-    // 左上角叠加相机状态：缩放 / 相机中心 / 离屏尺寸（验收时用来核对缩放锚点）。
-    const std::string overlay =
-        std::format("缩放 {:.0f}%  相机 ({:.1f}, {:.1f})  离屏 {}x{}", m_Camera.Zoom() * 100.0f,
-                    m_Camera.Position().x, m_Camera.Position().y, m_FramebufferWidth,
-                    m_FramebufferHeight);
+    // 左上角叠加相机状态：2D 显示缩放/相机中心；3D 显示轨道目标/距离或场景相机名；
+    // 3D 视图第二行常驻已知限制提示（2D 精灵与 3D 网格分遍绘制、不共享深度）。
+    std::string overlay;
+    std::string overlayHint;
+    if (is3D) {
+        if (m_UsingSceneCamera) {
+            overlay = std::format("3D 场景相机 '{}'  离屏 {}x{}", m_ActiveCameraName,
+                                  m_FramebufferWidth, m_FramebufferHeight);
+        } else {
+            overlay = std::format("3D 轨道  目标 ({:.1f}, {:.1f}, {:.1f})  距离 {:.1f}  离屏 {}x{}",
+                                  m_OrbitTarget.x, m_OrbitTarget.y, m_OrbitTarget.z,
+                                  m_OrbitDistance, m_FramebufferWidth, m_FramebufferHeight);
+        }
+        overlayHint = "2D 精灵恒在 3D 之上（分遍绘制、不共享深度，已知限制）";
+    } else {
+        overlay = std::format("缩放 {:.0f}%  相机 ({:.1f}, {:.1f})  离屏 {}x{}",
+                              m_Camera.Zoom() * 100.0f, m_Camera.Position().x,
+                              m_Camera.Position().y, m_FramebufferWidth, m_FramebufferHeight);
+    }
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const ImVec2 textSize = ImGui::CalcTextSize(overlay.c_str());
-    const ImVec2 boxMax{imageMin.x + textSize.x + 12.0f, imageMin.y + textSize.y + 8.0f};
+    const ImVec2 hintSize =
+        overlayHint.empty() ? ImVec2{0.0f, 0.0f} : ImGui::CalcTextSize(overlayHint.c_str());
+    const ImVec2 boxMax{imageMin.x + std::max(textSize.x, hintSize.x) + 12.0f,
+                        imageMin.y + textSize.y + hintSize.y + 12.0f};
     drawList->AddRectFilled(imageMin, boxMax, IM_COL32(0, 0, 0, 150), 3.0f);
     drawList->AddText(ImVec2(imageMin.x + 6.0f, imageMin.y + 4.0f), IM_COL32(235, 240, 255, 220),
                       overlay.c_str());
+    if (!overlayHint.empty()) {
+        drawList->AddText(ImVec2(imageMin.x + 6.0f, imageMin.y + 6.0f + textSize.y),
+                          IM_COL32(255, 205, 110, 210), overlayHint.c_str());
+    }
 
     ImGui::End();
 }

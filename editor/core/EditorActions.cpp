@@ -5,12 +5,15 @@
 #include <utility>
 
 #include <glm/gtc/matrix_inverse.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "core/Log.h"
 #include "editor/core/EditorContext.h"
 #include "editor/core/SceneCommands.h"
 #include "editor/core/SceneTextureBinder.h"
+#include "framework/Camera.h"
 #include "framework/Components.h"
+#include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
 #include "framework/gui/GuiRect.h"
@@ -233,6 +236,57 @@ EntityId CreateSpriteEntity(EditorContext& ctx) {
     return entity.id;
 }
 
+EntityId CreateMeshEntity(EditorContext& ctx, MeshEntityKind kind) {
+    if (!ctx.IsEditable()) {
+        return EntityId{};
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    const bool isBox = kind == MeshEntityKind::Box;
+    gs::Entity& entity = ctx.scene->CreateEntity(isBox ? "Cube" : "Plane");
+    // 兜底 3D 相机看向原点（见 SceneViewPanel）：新建对象放在原点即可见。
+    entity.transform.SetLocalPosition(glm::vec3{0.0f, 0.0f, 0.0f});
+    auto& renderer = entity.Add<gs::MeshRenderer>();
+    renderer.primitive = isBox ? gs::MeshRenderer::Primitive::Box : gs::MeshRenderer::Primitive::Plane;
+    renderer.size = isBox ? glm::vec3{1.0f, 1.0f, 1.0f} : glm::vec3{2.0f, 1.0f, 2.0f};
+    renderer.color = isBox ? glm::vec4{0.92f, 0.92f, 0.96f, 1.0f}
+                           : glm::vec4{0.75f, 0.80f, 0.75f, 1.0f};
+    // 运行时资源（网格/纹理）不随序列化保存：创建后立刻回填，否则首帧不渲染。
+    SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "创建 3D 对象", before, after);
+    ctx.selection.Select(entity.id);
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 创建 3D 对象 '{}'（{}）", entity.name,
+                gs::MeshRenderer::PrimitiveName(renderer.primitive));
+    return entity.id;
+}
+
+EntityId CreateCameraEntity(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return EntityId{};
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Entity& entity = ctx.scene->CreateEntity("Camera");
+    // 与兜底 3D 视角同位置：看向原点。Camera 组件约定本地 -Z 为视线方向、+Y 为上。
+    const glm::vec3 eye{0.0f, 2.5f, 6.0f};
+    const glm::vec3 forward = glm::normalize(-eye);
+    const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3{0.0f, 1.0f, 0.0f}));
+    const glm::vec3 up = glm::cross(right, forward);
+    glm::mat3 basis{1.0f};
+    basis[0] = right;    // 本地 +X
+    basis[1] = up;       // 本地 +Y
+    basis[2] = -forward; // 本地 +Z（相机朝 -Z）
+    entity.transform.SetLocalPosition(eye);
+    entity.transform.SetLocalRotation(glm::quat_cast(basis));
+    entity.Add<gs::Camera>();
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "创建相机", before, after);
+    ctx.selection.Select(entity.id);
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 创建相机 '{}'（Camera 组件，播放时 3D 视图生效）", entity.name);
+    return entity.id;
+}
+
 EntityId CreateUIElement(EditorContext& ctx, UIElementKind kind, EntityId parentHint) {
     if (!ctx.IsEditable() || ctx.scene == nullptr) {
         return EntityId{};
@@ -439,7 +493,7 @@ EntityId DuplicateEntity(EditorContext& ctx, EntityId id) {
     gs::Entity& copy = ctx.scene->CreateEntity(copyName, source->tag);
     copy.active = source->active;
     copy.transform.SetLocalPosition(source->transform.GetLocalPosition());
-    copy.transform.SetLocalRotation(source->transform.GetLocalRotation());
+    copy.transform.SetLocalRotation(source->transform.GetLocalQuat());
     copy.transform.SetLocalScale(source->transform.GetLocalScale());
     // 深拷贝组件：统一走 组件 ToJson → 工厂 CreateComponent → FromJson，
     // 不依赖任何 Clone() 接口；新组件类型只要可序列化就自动获得复制能力。
@@ -707,13 +761,14 @@ bool ReparentEntity(EditorContext& ctx, EntityId child, EntityId newParent) {
         }
     }
 
-    // 改父前记录世界位置，改父后反算局部位置 → 画面位置不动。
-    const glm::vec2 worldBefore = childEntity->transform.WorldPosition();
+    // 改父前记录世界位置（xyz），改父后反算局部位置 → 画面位置不动。
+    const glm::vec3 worldBefore = childEntity->transform.WorldPosition3D();
     childEntity->transform.SetParent(newParentTransform);
     if (newParentTransform != nullptr) {
         const glm::mat4 inverseParent = glm::inverse(newParentTransform->WorldMatrix());
-        const glm::vec4 local = inverseParent * glm::vec4{worldBefore.x, worldBefore.y, 0.0f, 1.0f};
-        childEntity->transform.SetLocalPosition(glm::vec2{local.x, local.y});
+        const glm::vec4 local =
+            inverseParent * glm::vec4{worldBefore.x, worldBefore.y, worldBefore.z, 1.0f};
+        childEntity->transform.SetLocalPosition(glm::vec3{local.x, local.y, local.z});
     } else {
         childEntity->transform.SetLocalPosition(worldBefore);
     }

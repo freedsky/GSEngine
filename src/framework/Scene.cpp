@@ -3,12 +3,22 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/Log.h"
 #include "framework/Components.h"
-#include "render/Renderer2D.h"
+#include "framework/MeshRenderer.h"
+#include "framework/SceneDrawVisitor.h"
+#include "framework/gui/UILayout.h"
 #include "render/Sprite.h"
 #include "render/Texture.h"
 
 namespace gs {
+namespace {
+
+// UI 语义 vs 世界语义互斥（M8.4 §8.4.1）：带 UILayout 的实体同时挂世界渲染组件属于误配置
+// （会同时被 UI 段与世界段各画一份），只告警一次——CollectDrawables 每帧都会调用，不设标志会刷屏。
+bool g_WarnedUILayoutWorldRenderer = false;
+
+} // namespace
 
 // ---- 实体 ----
 
@@ -83,12 +93,36 @@ void Scene::FlushPendingDestroy() {
     FlushDestroyQueue();
 }
 
-void Scene::Render(IRenderer2D& renderer) {
-    // 排序交给渲染器（layer|order|texture|y 的排序键在 SpriteBatch 里）。
+void Scene::CollectDrawables(ISceneDrawVisitor& visitor) {
+    // 排序/分遍交给宿主（精灵批处理的 layer|order|texture|y 排序键在渲染层，
+    // 3D/2D 分遍与绘制顺序属于宿主策略）。这里只按组件类型组装数据。
     // 这里不做 active 过滤：编辑器要能看见被禁用的对象，可见性属于上层策略。
-    m_Entities.ForEach([&renderer](std::unique_ptr<Entity>& entity) {
+    m_Entities.ForEach([&visitor](std::unique_ptr<Entity>& entity) {
+        // UI 域实体（带 UILayout）只走屏幕空间 UI 段（gui::RenderUI），不进入世界收集：
+        // UI 语义只认 UILayout 矩形，Transform/世界坐标对它无意义。误挂世界渲染组件时
+        // 跳过并告警一次（M8.4 §8.4.1），避免同一实体被 UI 段与世界段各画一份。
+        if (entity->Has<gui::UILayout>()) {
+            if (entity->Get<SpriteRenderer>() != nullptr || entity->Get<MeshRenderer>() != nullptr) {
+                if (!g_WarnedUILayoutWorldRenderer) {
+                    g_WarnedUILayoutWorldRenderer = true;
+                    GS_LOG_WARN("场景: 实体 '{}' 带 UILayout 又挂世界渲染组件，已按 UI 域跳过世界绘制"
+                                "（UI 语义与世界语义互斥，只告警一次）",
+                                entity->name);
+                }
+            }
+            return;
+        }
         if (entity->Get<SpriteRenderer>() != nullptr) {
-            renderer.DrawSprite(MakeSprite(*entity));
+            visitor.VisitSprite(MakeSprite(*entity));
+        }
+        if (const MeshRenderer* mesh = entity->Get<MeshRenderer>(); mesh != nullptr) {
+            MeshDrawItem item;
+            item.mesh = mesh->mesh;
+            item.model = mesh->ModelMatrix(entity->transform.WorldMatrix());
+            item.texture = mesh->texture;
+            item.tint = mesh->color;
+            item.order = static_cast<u32>(std::min<u64>(entity->order, 0xFFFFFFFFull));
+            visitor.VisitMesh(item);
         }
     });
 }
@@ -116,18 +150,9 @@ Sprite Scene::MakeSprite(Entity& entity) {
     sprite.tint = renderer.color;
     sprite.layer = static_cast<u8>(std::clamp(renderer.layer, 0, 255));
 
-    // 尺寸：显式 size 优先；否则用纹理原始尺寸。最后乘世界缩放——
-    // 父节点放大 2× 时子精灵必须是 2× 的，这是层级意义的落点。
-    glm::vec2 baseSize = renderer.size;
-    if (baseSize.x <= 0.0f || baseSize.y <= 0.0f) {
-        if (renderer.texture != nullptr) {
-            baseSize = glm::vec2{static_cast<float>(renderer.texture->Width()),
-                                 static_cast<float>(renderer.texture->Height())};
-        } else {
-            baseSize = glm::vec2{1.0f, 1.0f}; // 无纹理纯色块：给个可见的默认尺寸
-        }
-    }
-    sprite.size = baseSize * entity.transform.WorldScale();
+    // 尺寸：显式 size 优先；否则用纹理原始尺寸（规则收口在 SpriteRenderer::BaseSize）。
+    // 最后乘世界缩放——父节点放大 2× 时子精灵必须是 2× 的，这是层级意义的落点。
+    sprite.size = renderer.BaseSize() * entity.transform.WorldScale();
 
     return sprite;
 }

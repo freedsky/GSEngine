@@ -161,28 +161,35 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
         ImGui::BeginDisabled();
     }
 
-    float position[2] = {transform.GetLocalPosition().x, transform.GetLocalPosition().y};
-    if (widgets::DragFloat2Row("位置", position, 1.0f, 0.0f, 0.0f, "%.1f") && editable) {
-        transform.SetLocalPosition(glm::vec2{position[0], position[1]});
+    float position[3] = {transform.GetLocalPosition().x, transform.GetLocalPosition().y,
+                         transform.GetLocalPosition().z};
+    if (widgets::DragFloat3Row("位置", position, 1.0f, 0.0f, 0.0f, "%.1f") && editable) {
+        transform.SetLocalPosition(glm::vec3{position[0], position[1], position[2]});
     }
     if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
         m_TransformDeactivated = true;
     }
 
-    // 旋转：内部存弧度，界面按角度显示与输入。
-    float rotationDegrees = glm::degrees(transform.GetLocalRotation());
-    if (widgets::DragFloatRow("旋转 (°)", &rotationDegrees, 0.5f, 0.0f, 0.0f, "%.1f") &&
+    // 旋转：内部存四元数（快照/撤销走欧拉角弧度），界面三轴按角度显示与输入
+    // （全编辑器统一 rad 存储、deg 显示，转换只在这里做一次；M8.3）。
+    const glm::vec3 localEuler = transform.GetLocalEuler();
+    float rotationDegrees[3] = {glm::degrees(localEuler.x), glm::degrees(localEuler.y),
+                                glm::degrees(localEuler.z)};
+    if (widgets::DragFloat3Row("旋转 (°)", rotationDegrees, 0.5f, 0.0f, 0.0f, "%.1f") &&
         editable) {
-        transform.SetLocalRotation(glm::radians(rotationDegrees));
+        transform.SetLocalEuler(glm::vec3{glm::radians(rotationDegrees[0]),
+                                          glm::radians(rotationDegrees[1]),
+                                          glm::radians(rotationDegrees[2])});
     }
     if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
         m_TransformDeactivated = true;
     }
 
     // 缩放钳到 >= 0.01：0/负缩放会让父矩阵不可逆（子实体世界换算失真）。
-    float scale[2] = {transform.GetLocalScale().x, transform.GetLocalScale().y};
-    if (widgets::DragFloat2Row("缩放", scale, 0.01f, 0.01f, 0.0f, "%.3f") && editable) {
-        transform.SetLocalScale(glm::vec2{scale[0], scale[1]});
+    float scale[3] = {transform.GetLocalScale().x, transform.GetLocalScale().y,
+                      transform.GetLocalScale().z};
+    if (widgets::DragFloat3Row("缩放", scale, 0.01f, 0.01f, 0.0f, "%.3f") && editable) {
+        transform.SetLocalScale(glm::vec3{scale[0], scale[1], scale[2]});
     }
     if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
         m_TransformDeactivated = true;
@@ -193,8 +200,8 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
     }
 
     const TransformValues post = TransformValues::Capture(transform);
-    const glm::vec2 world = transform.WorldPosition();
-    ImGui::TextDisabled("世界坐标: (%.1f, %.1f)", world.x, world.y);
+    const glm::vec3 world = transform.WorldPosition3D();
+    ImGui::TextDisabled("世界坐标: (%.1f, %.1f, %.1f)", world.x, world.y, world.z);
 
     if (!editable) {
         m_TrackTransform = false; // 进入播放：放弃未提交的手势（值已写入，但不该再改场景）
@@ -381,6 +388,10 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
                 gs::SceneSerializer::CreateComponent(typeName);
             if (component != nullptr) {
                 entity.Add(std::move(component)); // OnAttach 由 Add 负责
+                if (SceneTextureBinder::NeedsRebind(typeName)) {
+                    // 新挂的 MeshRenderer/带资源组件立刻回填网格/纹理指针，避免首帧不显示。
+                    SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
+                }
                 const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
                 ctx.undo.Push(std::make_unique<SceneStructureCommand>(
                     *ctx.scene, &ctx.engine.resources, "添加组件 " + typeName, before, after));

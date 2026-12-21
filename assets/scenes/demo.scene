@@ -309,6 +309,47 @@
           1.0
         ]
       }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "layer": 0,
+          "size": [
+            83.0,
+            55.0
+          ],
+          "texture": "",
+          "type": "SpriteRenderer",
+          "uv": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "id": 8,
+      "name": "Entity",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          -9.0,
+          258.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0
+        ]
+      }
     }
   ],
   "version": 1
