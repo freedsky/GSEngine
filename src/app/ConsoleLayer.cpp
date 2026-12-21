@@ -46,7 +46,7 @@ void ConsoleLayer::OnAttach(EngineContext& ctx) {
     }
     m_Font = *font;
 
-    const ITexture* atlas = m_Ctx->resources.LoadTexture(m_Font.PagePath());
+    const ITexture* atlas = m_Ctx->resources.LoadFontAtlas(m_Font);
     if (!m_Renderer.Init(m_Font, atlas)) {
         GS_LOG_ERROR("ConsoleLayer: 字体绑定失败 {}", m_Font.PagePath());
         return;

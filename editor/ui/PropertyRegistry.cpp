@@ -7,6 +7,7 @@
 #include "imgui.h"
 
 #include "editor/ui/ImGuiBackend.h"
+#include "editor/ui/GuiDrawers.h"
 #include "editor/ui/Widgets.h"
 #include "framework/Animator.h"
 #include "framework/Component.h"
@@ -224,6 +225,9 @@ void PropertyRegistry::RegisterBuiltinDrawers() {
         registry.RegisterRemove<BoxCollider>(boxName);
         registry.RegisterRemove<CameraTarget>(cameraName);
         registry.RegisterRemove<Animator>(animatorName);
+
+        // 通用 UI 组件（UIRoot / UILayout / UIImage / UIText）：绘制器与移除桥在独立文件维护。
+        RegisterGuiDrawers();
         return true;
     }();
     (void)s_Done;

@@ -28,6 +28,9 @@
     <Filter Include="framework">
       <UniqueIdentifier>{71854925-B5E0-5AC7-B9DE-408231FEABBE}</UniqueIdentifier>
     </Filter>
+    <Filter Include="framework\gui">
+      <UniqueIdentifier>{2F43C0B9-6C7D-4C2B-9F84-3E0D6D7A4F10}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\app\AppCommands.cpp">
@@ -131,6 +134,51 @@
     </ClCompile>
     <ClCompile Include="src\framework\tilemap\TilemapRenderer.cpp">
       <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\GuiComponents.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\GuiRender.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\GuiTree.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UGraphic.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIButton.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIInteractive.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIImage.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UILayout.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIRoot.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIScrollRect.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UISlider.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIStackLayout.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UISystem.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIText.cpp">
+      <Filter>framework\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\gui\UIToggle.cpp">
+      <Filter>framework\gui</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\ui\UIBar.cpp">
       <Filter>framework</Filter>
@@ -400,6 +448,54 @@
     </ClInclude>
     <ClInclude Include="src\framework\Transform.h">
       <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\GuiComponents.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\GuiRect.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\GuiRender.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\GuiTree.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UGraphic.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIButton.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIInteractive.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIImage.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UILayout.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIRoot.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIScrollRect.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UISlider.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIStackLayout.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UISystem.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIText.h">
+      <Filter>framework\gui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\gui\UIToggle.h">
+      <Filter>framework\gui</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\data\DataTable.h">
       <Filter>framework</Filter>

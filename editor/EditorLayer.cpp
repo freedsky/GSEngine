@@ -18,6 +18,7 @@
 #include "editor/ui/Toolbar.h"
 #include "foundation/ProfilerCommands.h"
 #include "framework/Scene.h"
+#include "framework/gui/UISystem.h"
 #include "platform/Input.h"
 #include "platform/Window.h"
 #include "render/Device.h"
@@ -211,6 +212,8 @@ void EditorLayer::OnRender() {
     m_WantCaptureMouse = io.WantCaptureMouse;
     m_WantCaptureKeyboard = io.WantCaptureKeyboard;
     m_WantTextInput = io.WantTextInput;
+    m_ImGuiPopupOpen =
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
     m_ImGui.EndFrame();
 }
@@ -244,9 +247,21 @@ bool EditorLayer::OnEvent(Event& event) {
         case EventType::WindowFocus:
             m_CtrlHeld = false;
             m_ShiftHeld = false;
+            if (m_Editor->play.IsRunning()) {
+                gs::gui::UISystem::Reset(); // 失焦可能收不到抬起事件，清掉悬挂 press/capture
+            }
             return false;
         default:
             break;
+    }
+
+    // 记录最新窗口鼠标坐标；按钮/滚轮事件不带坐标，沿用最后一次移动位置。
+    if (type == EventType::MouseMoved) {
+        const auto& moveEvent = static_cast<const MouseMovedEvent&>(event);
+        m_LastMouseWindowPos = glm::vec2{moveEvent.X(), moveEvent.Y()};
+        m_HasMouseWindowPos = true;
+    } else if (!m_HasMouseWindowPos && m_Ctx != nullptr) {
+        m_LastMouseWindowPos = m_Ctx->input.MousePosition();
     }
 
     // ---- 全局快捷键（M4.2，动作表）：必须未被 ImGui 捕获、且没有模态框 ----
@@ -266,15 +281,37 @@ bool EditorLayer::OnEvent(Event& event) {
     switch (type) {
         case EventType::KeyPressed:
         case EventType::KeyReleased:
+            return capturedByUi;
+        case EventType::TextInput:
+            return capturedByUi;
         case EventType::MouseMoved:
         case EventType::MouseButtonPressed:
         case EventType::MouseButtonReleased:
         case EventType::MouseScrolled:
-        case EventType::TextInput:
-            return capturedByUi;
+            break;
         default:
             return false;
     }
+
+    // ---- M2 播放态 UI 输入路由：ImGui 模态/弹窗优先 → UISystem 捕获/悬停 → 世界层 ----
+    if (m_Editor->play.IsPlaying() && !m_Editor->anyModalOpen && !m_ImGuiPopupOpen) {
+        glm::vec2 viewportPx{0.0f, 0.0f};
+        const bool mapped =
+            m_SceneViewPanel.MapWindowToViewport(m_LastMouseWindowPos, viewportPx);
+        const bool captured = gs::gui::UISystem::HasPointerCapture();
+        const bool insideImage =
+            m_SceneViewPanel.WindowPointInsideImage(m_LastMouseWindowPos);
+        const bool imageHovered = m_SceneViewPanel.LastImageHovered();
+        if (mapped && m_Editor->scene != nullptr && (captured || imageHovered)) {
+            if (gs::gui::UISystem::HandleEvent(*m_Editor->scene, event, &viewportPx)) {
+                return true; // UI 消费（悬停/点击/拖动/滚动归 UI，世界层不可见）
+            }
+            if (insideImage && imageHovered) {
+                return false; // 指针在场景视图内且未被 UI 消费 → 放行给下方玩法层
+            }
+        }
+    }
+    return capturedByUi;
 }
 
 } // namespace gs::editor

@@ -103,6 +103,32 @@ bool ReparentEntity(EditorContext& ctx, EntityId child, EntityId newParent);
 // 立刻回填纹理并登记一条 ComponentFieldCommand（可撤销）。
 bool AssignAssetToSelected(EditorContext& ctx, const std::string& assetPath);
 
+// 编辑器创建 UI 文本时引用的默认通用字体（相对 assets/）。
+// 字体资源与 OFL 许可见 assets/fonts/gui/；引擎 gui 模块自身不硬编码任何资源路径。
+inline constexpr const char* kDefaultUIFontPath = "fonts/gui/noto16.fnt";
+// 编辑器创建滚动区时引用的默认中性九宫格面板（相对 assets/，来源见 assets/textures/gui/README.md）。
+inline constexpr const char* kDefaultUIThemePanelPath = "textures/gui/panel9.png";
+
+// 通用 UI 实体的创建类型（经 Hierarchy「UI」菜单触发，走撤销栈）。
+enum class UIElementKind {
+    Canvas,      // 画布根：UIRoot + 铺满的 UILayout
+    Image,       // 图片 / 纯色块
+    Text,        // 文本（默认字体 kDefaultUIFontPath）
+    Empty,       // 空 UI 节点（只带 UILayout，作为分组容器）
+    Button,      // 按钮（UIButton）
+    Toggle,      // 开关（UIToggle）
+    ToggleGroup, // 开关互斥组容器（UIToggleGroup，子节点挂其下）
+    Slider,      // 水平滑条（UISlider）
+    StackLayout, // 横/纵向排布组（UIStackLayout）
+    ScrollRect,  // 滚动裁剪区（UIScrollRect + 九宫格背景）
+};
+
+// 创建 UI 元素（返回新实体 id；播放态 / 失败返回空句柄）。
+//   - 非 Canvas 元素会挂到 parentHint（若它是 UI 实体）下；否则找场景里最早的 UIRoot，
+//     没有则先在同一个撤销事务里自动补建 Canvas；
+//   - 整次操作（含自动补建的 Canvas）合并成一条 SceneStructureCommand，撤销一步还原。
+EntityId CreateUIElement(EditorContext& ctx, UIElementKind kind, EntityId parentHint = EntityId{});
+
 // ---- 播放 ----
 bool PlayStart(EditorContext& ctx);
 void PlayPause(EditorContext& ctx);

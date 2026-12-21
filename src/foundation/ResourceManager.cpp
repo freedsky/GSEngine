@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "assets/AssetPaths.h"
+#include "assets/FontData.h"
 #include "assets/Image.h"
+#include "assets/loaders/BmFontLoader.h"
 #include "assets/loaders/StbImageLoader.h"
 #include "core/Log.h"
 #include "render/Shader.h"
@@ -40,12 +42,33 @@ bool LogOnceForFailure(std::string_view path) {
 } // namespace
 
 const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
+    return LoadTextureInternal(relativePath, relativePath, false);
+}
+
+const ITexture* ResourceManager::LoadFontAtlas(const FontData& font) {
+    const std::string_view pagePath = font.PagePath();
+    if (pagePath.empty()) {
+        GS_LOG_WARN("ResourceManager::LoadFontAtlas: 字体图集路径为空");
+        return nullptr;
+    }
+    if (!font.Smooth()) {
+        return LoadTextureInternal(pagePath, pagePath, false);
+    }
+    // 抗锯齿字形在缩小时必须线性采样，否则细笔画会被最近邻直接跳过；
+    // 放大时仍用最近邻，保持位图字体的清晰度。
+    const std::string smoothKey = std::string(pagePath) + "#smooth";
+    return LoadTextureInternal(pagePath, smoothKey, true);
+}
+
+const ITexture* ResourceManager::LoadTextureInternal(std::string_view relativePath,
+                                                     std::string_view cacheKey,
+                                                     bool linearMinify) {
     if (relativePath.empty()) {
         GS_LOG_WARN("ResourceManager::LoadTexture: 路径为空");
         return nullptr;
     }
 
-    const std::string key(relativePath);
+    const std::string key(cacheKey);
 
     // 命中缓存：不做任何 IO，直接返回同一指针。
     if (const auto it = m_Textures.find(key); it != m_Textures.end()) {
@@ -53,11 +76,11 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
     }
 
     const std::string path =
-        IsAbsolutePath(relativePath) ? key : AssetPaths::PathOf(relativePath);
+        IsAbsolutePath(relativePath) ? std::string(relativePath) : AssetPaths::PathOf(relativePath);
     if (path.empty()) {
         // PathOf 返回空串表示资源根不可用（没有 assets/ 且没有 GS_ASSETS）。
         if (LogOnceForFailure(key)) {
-            GS_LOG_ERROR("ResourceManager: 资源根不可用，无法加载 {}", key);
+            GS_LOG_ERROR("ResourceManager: 资源根不可用，无法加载 {}", relativePath);
         }
         return nullptr;
     }
@@ -68,7 +91,9 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
         return nullptr;
     }
 
-    auto texture = CreateTexture(*image);
+    TextureDesc desc;
+    desc.filter = linearMinify ? TextureFilter::LinearMinify : TextureFilter::Nearest;
+    auto texture = CreateTexture(*image, desc);
     if (!texture) {
         if (LogOnceForFailure(key)) {
             GS_LOG_ERROR("ResourceManager: 纹理上传失败: {}", path);
@@ -87,7 +112,39 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
         return it->second.get();
     }
 
-    GS_LOG_INFO("纹理已加载: {} ({}x{})", key, width, height);
+    GS_LOG_INFO("纹理已加载: {} ({}x{}{})", relativePath, width, height,
+                linearMinify ? ", LinearMinify" : "");
+    return it->second.get();
+}
+
+const FontData* ResourceManager::LoadFont(std::string_view relativePath) {
+    if (relativePath.empty()) {
+        GS_LOG_WARN("ResourceManager::LoadFont: 路径为空");
+        return nullptr;
+    }
+
+    const std::string key(relativePath);
+    if (const auto it = m_Fonts.find(key); it != m_Fonts.end()) {
+        return it->second.get();
+    }
+
+    auto font = BmFontLoader::LoadFromFile(relativePath);
+    if (!font) {
+        if (LogOnceForFailure("font:" + key)) {
+            GS_LOG_ERROR("ResourceManager: 字体加载失败: {}", key);
+        }
+        return nullptr; // 失败不缓存：修正文件后下一次调用可重试
+    }
+
+    const int glyphs = static_cast<int>(font->GlyphCount());
+    const int pixelSize = font->PixelSize();
+    auto shared = std::make_shared<FontData>(std::move(*font));
+    const auto [it, inserted] = m_Fonts.emplace(key, std::move(shared));
+    if (!inserted) {
+        return it->second.get();
+    }
+
+    GS_LOG_INFO("字体已加载: {} ({} 字形, {}px)", key, glyphs, pixelSize);
     return it->second.get();
 }
 
@@ -138,8 +195,14 @@ bool ResourceManager::ReloadTexture(std::string_view relativePath) {
         return false;
     }
 
-    const std::string path =
-        IsAbsolutePath(relativePath) ? key : AssetPaths::PathOf(relativePath);
+    // 字体图集的平滑缓存键带 "#smooth" 后缀，去掉后再拼资源路径。
+    constexpr std::string_view kSmoothSuffix = "#smooth";
+    std::string_view filePath = relativePath;
+    if (filePath.size() > kSmoothSuffix.size() &&
+        filePath.substr(filePath.size() - kSmoothSuffix.size()) == kSmoothSuffix) {
+        filePath.remove_suffix(kSmoothSuffix.size());
+    }
+    const std::string path = IsAbsolutePath(filePath) ? std::string(filePath) : AssetPaths::PathOf(filePath);
     if (path.empty()) {
         GS_LOG_ERROR("ResourceManager: 资源根不可用，无法重载 {}", key);
         return false;
@@ -191,23 +254,29 @@ std::size_t ResourceManager::ReloadAllTextures() {
 void ResourceManager::Clear() {
     const std::size_t textures = m_Textures.size();
     const std::size_t shaders = m_Shaders.size();
+    const std::size_t fonts = m_Fonts.size();
 
-    // 先纹理后着色器：两者互不依赖，顺序只是为了让日志好读。
+    // 先字体再纹理/着色器：字体只持有 CPU 侧度量与图集 UV，不涉及 GL 资源。
+    m_Fonts.clear();
     // 真正的删除发生在各自的析构里（glDeleteTextures / glDeleteProgram），
     // 所以**必须在 GL 上下文仍有效时调用**。
     m_Textures.clear();
     m_Shaders.clear();
 
-    if (textures != 0 || shaders != 0) {
-        GS_LOG_INFO("ResourceManager 已释放 {} 张纹理、{} 个着色器", textures,
-                     shaders);
+    if (textures != 0 || shaders != 0 || fonts != 0) {
+        GS_LOG_INFO("ResourceManager 已释放 {} 张纹理、{} 个着色器、{} 个字体", textures,
+                     shaders, fonts);
     }
 }
 
 bool ResourceManager::HasTexture(std::string_view relativePath) const {
     // unordered_map 在 C++20 还不支持异构查找（只有有序容器支持），
     // 所以这里要构造一个临时 string。路径都很短，走 SSO，不分配堆内存。
-    return m_Textures.find(std::string(relativePath)) != m_Textures.end();
+    if (m_Textures.find(std::string(relativePath)) != m_Textures.end()) {
+        return true;
+    }
+    const std::string smoothKey = std::string(relativePath) + "#smooth";
+    return m_Textures.find(smoothKey) != m_Textures.end();
 }
 
 } // namespace gs

@@ -3,6 +3,8 @@
 #include <memory>
 #include <string>
 
+#include <glm/glm.hpp>
+
 #include "app/Layer.h"
 #include "editor/core/EditorSettings.h"
 #include "editor/ui/ConsolePanel.h"
@@ -50,6 +52,10 @@ private:
     bool m_WantCaptureMouse = false;
     bool m_WantCaptureKeyboard = false;
     bool m_WantTextInput = false;
+    bool m_ImGuiPopupOpen = false;
+    // 上一帧鼠标窗口坐标（MouseMoved 更新；按钮/滚轮事件沿用），用于场景视图坐标映射。
+    glm::vec2 m_LastMouseWindowPos{0.0f, 0.0f};
+    bool m_HasMouseWindowPos = false;
     // 轮询路径的屏蔽状态不变量：true 表示已调用 input.SetEnabled(false)。
     bool m_InputDisabled = false;
     // 修饰键状态自跟踪（input 被 SetEnabled(false) 后查不到 Ctrl/Shift）。

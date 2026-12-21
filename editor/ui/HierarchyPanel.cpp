@@ -68,6 +68,46 @@ std::string EntityLabel(const gs::Entity& entity) {
     return label;
 }
 
+struct CreateUIMenuItem {
+    UIElementKind kind;
+    const char* label;
+    bool separatorBefore = false;
+};
+
+constexpr CreateUIMenuItem kCreateUIMenuItems[] = {
+    {UIElementKind::Canvas, "Canvas（画布）"},
+    {UIElementKind::Image, "Image（图片）"},
+    {UIElementKind::Text, "Text（文本）"},
+    {UIElementKind::Empty, "空 UI 节点"},
+    {UIElementKind::Button, "Button（按钮）", true},
+    {UIElementKind::Toggle, "Toggle（开关）"},
+    {UIElementKind::ToggleGroup, "ToggleGroup（开关组）"},
+    {UIElementKind::Slider, "Slider（滑条）"},
+    {UIElementKind::StackLayout, "StackLayout（布局组）"},
+    {UIElementKind::ScrollRect, "ScrollRect（滚动区）"},
+};
+
+// 工具箱按钮与右键「UI」子菜单共用的创建项列表；保持顺序与分隔线一致。
+bool DrawCreateUIMenuItems(UIElementKind& picked) {
+    bool selected = false;
+    for (const CreateUIMenuItem& item : kCreateUIMenuItems) {
+        if (item.separatorBefore) {
+            ImGui::Separator();
+        }
+        if (ImGui::MenuItem(item.label)) {
+            picked = item.kind;
+            selected = true;
+        }
+    }
+    return selected;
+}
+
+void QueueCreateUI(std::optional<UIElementKind>& pending, EntityId& pendingParent,
+                   UIElementKind kind, EntityId parent) {
+    pending = kind;
+    pendingParent = parent;
+}
+
 // ---- M4.3 搜索过滤 / 拖拽改父辅助 -------------------------------------------
 
 constexpr const char* kEntityDragPayload = "GS_EDITOR_ENTITY";
@@ -277,6 +317,14 @@ void HierarchyPanel::DrawEntityNode(EditorContext& ctx, const TreeSnapshot& snap
                             editable && entity.transform.GetParent() != nullptr)) {
             m_PendingDetach = entity.id;
         }
+        if (ImGui::BeginMenu("UI", editable)) {
+            UIElementKind kind = UIElementKind::Empty;
+            if (DrawCreateUIMenuItems(kind)) {
+                QueueCreateUI(m_PendingCreateUI, m_PendingCreateUIParent, kind,
+                              kind == UIElementKind::Canvas ? EntityId{} : entity.id);
+            }
+            ImGui::EndMenu();
+        }
         ImGui::EndPopup();
     }
 
@@ -303,6 +351,15 @@ void HierarchyPanel::ProcessPendingActions(EditorContext& ctx) {
             } else {
                 CreateEmptyEntity(ctx);
             }
+        }
+    }
+    if (m_PendingCreateUI.has_value()) {
+        const UIElementKind kind = *m_PendingCreateUI;
+        const EntityId parent = m_PendingCreateUIParent;
+        m_PendingCreateUI.reset();
+        m_PendingCreateUIParent = EntityId{};
+        if (ctx.IsEditable()) {
+            CreateUIElement(ctx, kind, parent);
         }
     }
     if (!m_PendingDuplicate.IsNull()) {
@@ -374,6 +431,17 @@ void HierarchyPanel::Draw(EditorContext& ctx) {
     ImGui::SameLine();
     if (ImGui::SmallButton("＋ 2D 对象")) {
         m_PendingCreate = 2;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("＋ UI")) {
+        ImGui::OpenPopup("##hierarchy_create_ui");
+    }
+    if (ImGui::BeginPopup("##hierarchy_create_ui")) {
+        UIElementKind kind = UIElementKind::Empty;
+        if (DrawCreateUIMenuItems(kind)) {
+            QueueCreateUI(m_PendingCreateUI, m_PendingCreateUIParent, kind, EntityId{});
+        }
+        ImGui::EndPopup();
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!ctx.selection.HasSelection());

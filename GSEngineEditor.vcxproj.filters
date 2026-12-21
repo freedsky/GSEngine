@@ -63,6 +63,9 @@
     <ClCompile Include="editor\ui\PropertyRegistry.cpp">
       <Filter>editor\ui</Filter>
     </ClCompile>
+    <ClCompile Include="editor\ui\GuiDrawers.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
     <ClCompile Include="editor\ui\ConsolePanel.cpp">
       <Filter>editor\ui</Filter>
     </ClCompile>
@@ -135,6 +138,9 @@
       <Filter>editor\ui</Filter>
     </ClInclude>
     <ClInclude Include="editor\ui\PropertyRegistry.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\GuiDrawers.h">
       <Filter>editor\ui</Filter>
     </ClInclude>
     <ClInclude Include="editor\ui\ConsolePanel.h">

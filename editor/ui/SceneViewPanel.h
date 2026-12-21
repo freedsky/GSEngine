@@ -7,6 +7,7 @@
 #include "core/SlotMap.h"
 #include "framework/Entity.h"
 #include "editor/core/SceneCommands.h"
+#include "foundation/TextRenderer.h"
 #include "render/Camera2D.h"
 
 namespace gs {
@@ -53,6 +54,14 @@ public:
     // 重置视角：相机回到「世界原点对齐左上角、缩放 100%」（下一帧 RenderScene 生效）。
     void ResetView();
 
+    // ---- 场景视图图像坐标映射（M2 UI 事件路由 / 测试）----
+    // 把窗口逻辑像素坐标映射到场景视图离屏 FBO 像素空间；上一帧没有成功画图时返回 false。
+    [[nodiscard]] bool MapWindowToViewport(const glm::vec2& windowPos,
+                                           glm::vec2& outViewportPx) const noexcept;
+    [[nodiscard]] bool WindowPointInsideImage(const glm::vec2& windowPos) const noexcept;
+    // 上一帧 ImGui 是否把图像项判为悬停（压住其他 ImGui 浮窗遮挡的情况）。
+    [[nodiscard]] bool LastImageHovered() const noexcept { return m_LastImageHovered; }
+
     // ---- 相机状态（M4.4 持久化 / 测试）----
     [[nodiscard]] glm::vec2 CameraPosition() const noexcept { return m_Camera.Position(); }
     [[nodiscard]] float CameraZoom() const noexcept { return m_Camera.Zoom(); }
@@ -63,10 +72,13 @@ private:
     bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
     void DrawGrid();
     void DrawSelectionOverlay(EditorContext& ctx);
+    void DrawUIEditOverlays(EditorContext& ctx);
 
     std::unique_ptr<gs::IFramebuffer> m_Framebuffer;
     std::unique_ptr<gs::IRenderer2D> m_Renderer;
     gs::Camera2D m_Camera;
+    // 文本渲染器：只借字体/图集指针（由 ResourceManager 持有），随场景视图生命周期创建。
+    gs::TextRenderer m_UiText;
 
     // Draw 记录面板可用区（像素取整）→ 下一帧 RenderScene 使用；≤0 表示面板不可见。
     int m_PendingWidth = 0;
@@ -74,6 +86,12 @@ private:
 
     int m_FramebufferWidth = 0;
     int m_FramebufferHeight = 0;
+
+    // 上一帧图像在窗口中的屏幕矩形（ImGui 逻辑像素）：事件路由把鼠标换算到 FBO 像素。
+    glm::vec2 m_ImageScreenMin{0.0f, 0.0f};
+    glm::vec2 m_ImageScreenSize{0.0f, 0.0f};
+    bool m_ImageRectValid = false;
+    bool m_LastImageHovered = false;
 
     // 尺寸稳定检测：面板尺寸变化后连续两帧一致才重建 FBO（拖分隔条时不每帧重建）。
     int m_SettleWidth = 0;
@@ -92,6 +110,14 @@ private:
     glm::vec2 m_DragStartWorld{0.0f, 0.0f};    // 按下时的世界坐标（光标锚点）
     glm::vec2 m_DragStartWorldPos{0.0f, 0.0f}; // 按下时实体世界位置
     TransformValues m_DragBefore;
+
+    // ---- M3 场景视图 UI 布局拖动（一次拖拽 = 一条 ComponentFieldCommand）----
+    bool m_DraggingUILayout = false;
+    EntityId m_DragUIEntity{};
+    glm::vec2 m_DragUIStartPointerFb{0.0f, 0.0f};
+    float m_DragUILayoutScale = 1.0f;
+    glm::vec4 m_DragUILayoutStartOffset{0.0f, 0.0f, 0.0f, 0.0f};
+    nlohmann::json m_DragUILayoutBefore;
 };
 
 } // namespace gs::editor

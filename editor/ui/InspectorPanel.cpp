@@ -65,7 +65,7 @@ void InspectorPanel::FlushComponentTracking(EditorContext& ctx) {
     ctx.undo.Push(std::make_unique<ComponentFieldCommand>(*ctx.scene, &ctx.engine.resources,
                                                           entityId, typeName, before, after,
                                                           "修改 " + typeName));
-    if (typeName == "SpriteRenderer") {
+    if (SceneTextureBinder::NeedsRebind(typeName)) {
         SceneTextureBinder::BindEntity(*entity, ctx.engine.resources);
     }
 }
@@ -304,8 +304,8 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
                                 *ctx.scene, &ctx.engine.resources, m_TrackEntity,
                                 m_TrackTypeName, m_TrackBefore, m_TrackLastAfter,
                                 "修改 " + m_TrackTypeName));
-                            if (m_TrackTypeName == "SpriteRenderer") {
-                                // texturePath 可能刚改：立刻回填纹理指针，画面即时反映。
+                            if (SceneTextureBinder::NeedsRebind(m_TrackTypeName)) {
+                                // texturePath / fontPath / defaultTexture 可能刚改：立刻回填资源指针。
                                 SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
                             }
                         }

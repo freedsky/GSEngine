@@ -13,6 +13,17 @@
 #include "framework/Components.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/gui/GuiRect.h"
+#include "framework/gui/UIButton.h"
+#include "framework/gui/UIImage.h"
+#include "framework/gui/UILayout.h"
+#include "framework/gui/UIRoot.h"
+#include "framework/gui/UIScrollRect.h"
+#include "framework/gui/UISlider.h"
+#include "framework/gui/UIStackLayout.h"
+#include "framework/gui/UISystem.h"
+#include "framework/gui/UIText.h"
+#include "framework/gui/UIToggle.h"
 
 namespace gs::editor {
 namespace {
@@ -32,10 +43,63 @@ void PushStructureCommand(EditorContext& ctx, const char* displayName, std::stri
 
 // 打开 / 新建 / 重载后的统一收尾：选中与撤销历史都对应旧场景，必须清。
 void ResetEditingState(EditorContext& ctx) {
+    // 场景结构整体更换：UI 运行时状态（M2 起含 hover/press/focus）不能沿用旧实体。
+    gs::gui::UISystem::Reset();
     ctx.selection.Clear();
     ctx.undo.Clear();
     ctx.undo.MarkSaved();
     ctx.statusError.clear();
+}
+
+// 找场景里最早的 UIRoot（创建序最小）；没有返回 nullptr。
+gs::Entity* FindFirstCanvas(gs::Scene& scene) {
+    gs::Entity* best = nullptr;
+    scene.ForEachEntity([&best](gs::Entity& entity) {
+        if (!entity.Has<gs::gui::UIRoot>()) {
+            return;
+        }
+        if (best == nullptr || entity.order < best->order) {
+            best = &entity;
+        }
+    });
+    return best;
+}
+
+void AddDefaultLayout(gs::Entity& entity, const glm::vec2& anchorMin,
+                      const glm::vec2& anchorMax, const glm::vec4& offset,
+                      const glm::vec2& pivot) {
+    auto& layout = entity.Add<gs::gui::UILayout>();
+    layout.anchorMin = anchorMin;
+    layout.anchorMax = anchorMax;
+    layout.offset = offset;
+    layout.pivot = pivot;
+}
+
+gs::Entity& AddUIEntity(gs::Scene& scene, const char* name, const glm::vec2& anchorMin,
+                        const glm::vec2& anchorMax, const glm::vec4& offset,
+                        const glm::vec2& pivot) {
+    gs::Entity& entity = scene.CreateEntity(name);
+    AddDefaultLayout(entity, anchorMin, anchorMax, offset, pivot);
+    return entity;
+}
+
+gs::Entity& CreateCanvasEntity(gs::Scene& scene) {
+    gs::Entity& canvas = scene.CreateEntity("Canvas");
+    canvas.Add<gs::gui::UIRoot>();
+    AddDefaultLayout(canvas, glm::vec2{0.0f, 0.0f}, glm::vec2{1.0f, 1.0f},
+                     gs::gui::StretchOffset(0.0f, 0.0f, 0.0f, 0.0f),
+                     glm::vec2{0.5f, 0.5f});
+    return canvas;
+}
+
+// 确保场景里有一个 Canvas：没有则新建 UIRoot + 铺满父级的 UILayout。
+gs::Entity& EnsureCanvas(gs::Scene& scene) {
+    if (gs::Entity* existing = FindFirstCanvas(scene)) {
+        return *existing;
+    }
+    gs::Entity& canvas = CreateCanvasEntity(scene);
+    GS_LOG_INFO("编辑器: 场景没有 UIRoot，自动创建 Canvas");
+    return canvas;
 }
 
 } // namespace
@@ -167,6 +231,171 @@ EntityId CreateSpriteEntity(EditorContext& ctx) {
     ctx.selection.Select(entity.id);
     GS_LOG_INFO("编辑器: 创建 2D 对象 '{}'", entity.name);
     return entity.id;
+}
+
+EntityId CreateUIElement(EditorContext& ctx, UIElementKind kind, EntityId parentHint) {
+    if (!ctx.IsEditable() || ctx.scene == nullptr) {
+        return EntityId{};
+    }
+
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Scene& scene = *ctx.scene;
+    gs::Entity* created = nullptr;
+    const char* displayName = "创建 UI 元素";
+    const char* kindLabel = "UI 元素";
+
+    if (kind == UIElementKind::Canvas) {
+        created = &CreateCanvasEntity(scene);
+        displayName = "创建 UI 画布";
+        kindLabel = "画布";
+    } else {
+        // 优先挂到右键命中的 UI 实体下；否则找现有 Canvas，没有则自动补建。
+        gs::Entity* parent = nullptr;
+        if (!parentHint.IsNull()) {
+            gs::Entity* hint = scene.Find(parentHint);
+            if (hint != nullptr && (hint->Has<gs::gui::UILayout>() || hint->Has<gs::gui::UIRoot>())) {
+                parent = hint;
+            }
+        }
+        if (parent == nullptr) {
+            parent = &EnsureCanvas(scene);
+        }
+
+        switch (kind) {
+        case UIElementKind::Image: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "Image", glm::vec2{0.5f, 0.5f}, glm::vec2{0.5f, 0.5f},
+                            gs::gui::FixedOffset(-80.0f, -32.0f, 160.0f, 64.0f),
+                            glm::vec2{0.5f, 0.5f});
+            entity.Add<gs::gui::UIImage>();
+            created = &entity;
+            displayName = "创建 UI 图片";
+            kindLabel = "图片";
+            break;
+        }
+        case UIElementKind::Text: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "Text", glm::vec2{0.0f, 0.0f}, glm::vec2{0.0f, 0.0f},
+                            gs::gui::FixedOffset(24.0f, 24.0f, 240.0f, 32.0f),
+                            glm::vec2{0.0f, 0.0f});
+            auto& text = entity.Add<gs::gui::UIText>();
+            text.text = "New Text";
+            text.fontPath = kDefaultUIFontPath;
+            text.size = 16.0f;
+            text.align = gs::TextAlign::Left;
+            text.color = glm::vec4{1.0f, 1.0f, 1.0f, 1.0f};
+            created = &entity;
+            displayName = "创建 UI 文本";
+            kindLabel = "文本";
+            break;
+        }
+        case UIElementKind::ToggleGroup: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "ToggleGroup", glm::vec2{0.0f, 0.0f}, glm::vec2{1.0f, 1.0f},
+                            gs::gui::StretchOffset(0.0f, 0.0f, 0.0f, 0.0f),
+                            glm::vec2{0.5f, 0.5f});
+            entity.Add<gs::gui::UIToggleGroup>();
+            created = &entity;
+            displayName = "创建 UI 开关组";
+            kindLabel = "开关组";
+            break;
+        }
+        case UIElementKind::Button: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "Button", glm::vec2{0.5f, 0.5f}, glm::vec2{0.5f, 0.5f},
+                            gs::gui::FixedOffset(-70.0f, -22.0f, 140.0f, 44.0f),
+                            glm::vec2{0.5f, 0.5f});
+            entity.Add<gs::gui::UIButton>();
+            created = &entity;
+            displayName = "创建 UI 按钮";
+            kindLabel = "按钮";
+            break;
+        }
+        case UIElementKind::Toggle: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "Toggle", glm::vec2{0.5f, 0.5f}, glm::vec2{0.5f, 0.5f},
+                            gs::gui::FixedOffset(-16.0f, 44.0f, 32.0f, 32.0f),
+                            glm::vec2{0.5f, 0.5f});
+            entity.Add<gs::gui::UIToggle>();
+            created = &entity;
+            displayName = "创建 UI 开关";
+            kindLabel = "开关";
+            break;
+        }
+        case UIElementKind::Slider: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "Slider", glm::vec2{0.5f, 0.5f}, glm::vec2{0.5f, 0.5f},
+                            gs::gui::FixedOffset(-100.0f, 96.0f, 200.0f, 20.0f),
+                            glm::vec2{0.5f, 0.5f});
+            entity.Add<gs::gui::UISlider>();
+            created = &entity;
+            displayName = "创建 UI 滑条";
+            kindLabel = "滑条";
+            break;
+        }
+        case UIElementKind::StackLayout: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "StackLayout", glm::vec2{0.5f, 0.5f}, glm::vec2{0.5f, 0.5f},
+                            gs::gui::FixedOffset(-160.0f, -170.0f, 320.0f, 340.0f),
+                            glm::vec2{0.5f, 0.5f});
+            auto& stack = entity.Add<gs::gui::UIStackLayout>();
+            stack.direction = gs::gui::UIStackDirection::Vertical;
+            stack.spacing = 8.0f;
+            stack.padding = glm::vec4{12.0f, 12.0f, 12.0f, 12.0f};
+            stack.childAlignment = gs::gui::UIStackAlignment::UpperLeft;
+            created = &entity;
+            displayName = "创建 UI 布局组";
+            kindLabel = "布局组";
+            break;
+        }
+        case UIElementKind::ScrollRect: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "ScrollRect", glm::vec2{0.5f, 0.5f}, glm::vec2{0.5f, 0.5f},
+                            gs::gui::FixedOffset(-180.0f, -140.0f, 360.0f, 280.0f),
+                            glm::vec2{0.5f, 0.5f});
+            auto& scroll = entity.Add<gs::gui::UIScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.wheelStep = 48.0f;
+            auto& image = entity.Add<gs::gui::UIImage>();
+            image.texturePath = kDefaultUIThemePanelPath;
+            image.sliced = true;
+            image.border = glm::vec4{16.0f, 16.0f, 16.0f, 16.0f};
+            image.color = glm::vec4{0.16f, 0.18f, 0.22f, 0.94f};
+            created = &entity;
+            displayName = "创建 UI 滚动区";
+            kindLabel = "滚动区";
+            break;
+        }
+        case UIElementKind::Empty:
+        default: {
+            gs::Entity& entity =
+                AddUIEntity(scene, "UI Node", glm::vec2{0.0f, 0.0f}, glm::vec2{1.0f, 1.0f},
+                            gs::gui::StretchOffset(0.0f, 0.0f, 0.0f, 0.0f),
+                            glm::vec2{0.5f, 0.5f});
+            created = &entity;
+            displayName = "创建 UI 节点";
+            kindLabel = "空 UI 节点";
+            break;
+        }
+        }
+
+        created->transform.SetParent(&parent->transform);
+    }
+
+    const std::string after = gs::SceneSerializer::SaveToString(scene);
+    PushStructureCommand(ctx, displayName, before, after);
+    ctx.selection.Select(created->id);
+    ctx.statusError.clear();
+
+    // 运行时资源不随序列化保存：新文本立刻绑定默认字体图集，创建后即可见。
+    if (created->Has<gs::gui::UIText>() || created->Has<gs::gui::UIImage>() ||
+        created->Has<gs::gui::UIRoot>()) {
+        SceneTextureBinder::BindEntity(*created, ctx.engine.resources);
+    }
+
+    GS_LOG_INFO("编辑器: 创建 UI {} '{}'", kindLabel, created->name);
+    return created->id;
 }
 
 bool DeleteEntity(EditorContext& ctx, EntityId id) {

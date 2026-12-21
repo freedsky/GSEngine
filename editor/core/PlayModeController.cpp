@@ -8,6 +8,7 @@
 #include "editor/core/UndoStack.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/gui/UISystem.h"
 
 namespace gs::editor {
 
@@ -28,6 +29,7 @@ bool PlayModeController::Play(gs::Scene& scene, Selection& selection, UndoStack&
     }
 
     m_Snapshot = std::move(snapshot);
+    gs::gui::UISystem::Reset();
     selection.Clear();
     m_State = PlayState::Playing;
     GS_LOG_INFO("播放模式: 开始播放（快照 {} 字节）", m_Snapshot.size());
@@ -75,6 +77,8 @@ bool PlayModeController::Stop(gs::Scene& scene, gs::ResourceManager* resources,
     scene.RefreshTransforms();
 
     // 快照还原后实体 id 全部重排：选中与撤销命令里存的旧 EntityId 都已失效，必须清。
+    // UI 运行时交互状态同样不能跨场景代次存活（M1 至少清掉视口，下一帧由场景视图重注入）。
+    gs::gui::UISystem::Reset();
     selection.Clear();
     undo.Clear();
     m_Snapshot.clear();

@@ -10,6 +10,7 @@ namespace gs {
 
 class ITexture;
 class IShader;
+class FontData;
 struct ShaderSource;
 
 // 资源缓存：路径 → GPU 资源，同一路径只加载一次，返回**稳定指针**。
@@ -51,6 +52,18 @@ public:
     // （磁盘上后放的文件、或先设置 GS_ASSETS 再重试，都能生效）。
     [[nodiscard]] const ITexture* LoadTexture(std::string_view relativePath);
 
+    // 加载 BMFont（.fnt 文本 + 图集描述）。relativePath 规则与 LoadTexture 相同
+    // （通常形如 "fonts/gui/noto16.fnt"）。返回的 FontData 由本管理器持有，
+    // 生命周期同纹理；图集纹理本身仍通过 LoadFontAtlas(font) 单独加载
+    // （这样同一张图集可以被多个字体/精灵复用，也享受纹理热重载）。
+    [[nodiscard]] const FontData* LoadFont(std::string_view relativePath);
+
+    // 按字体的 smooth 标志加载图集纹理：smooth=1（抗锯齿字形）用 LinearMinify
+    // （缩小线性、放大最近邻），避免 UI 随视口缩小渲染时最近邻采样丢笔画，
+    // 同时放大时保持清晰；smooth=0 的硬边字体仍用最近邻。
+    // 缓存键与普通纹理区分，同一路径可同时保留两种采样方式。
+    [[nodiscard]] const ITexture* LoadFontAtlas(const FontData& font);
+
     // 加载着色器。key 是缓存键（通常就是 name，例如 "sprite"）。
     // 源码由调用方提供——render 层不读文件这条约定在这里同样成立，
     // 读 .vert/.frag 是调用方（或未来 ShaderLibrary）的事。
@@ -79,17 +92,25 @@ public:
     [[nodiscard]] std::size_t ShaderCount() const noexcept {
         return m_Shaders.size();
     }
+    [[nodiscard]] std::size_t FontCount() const noexcept {
+        return m_Fonts.size();
+    }
 
     // 是否已加载（用于调试面板；不影响缓存行为）。
     [[nodiscard]] bool HasTexture(std::string_view relativePath) const;
 
 private:
+    [[nodiscard]] const ITexture* LoadTextureInternal(std::string_view relativePath,
+                                                      std::string_view cacheKey,
+                                                      bool linearMinify);
+
     // 两种都用 shared_ptr 而不是 unique_ptr<ITexture>：
     //   shared_ptr 的删除器在构造时已经类型擦除，头文件里只需要前向声明。
     //   若用 unique_ptr，本类的析构函数就必须定义在能看到完整类型的 .cpp 里
     //   （否则包含本头文件的 TU 会实例化一个删不掉不完整类型的析构）。
     std::unordered_map<std::string, std::shared_ptr<ITexture>> m_Textures;
     std::unordered_map<std::string, std::shared_ptr<IShader>> m_Shaders;
+    std::unordered_map<std::string, std::shared_ptr<FontData>> m_Fonts;
 };
 
 } // namespace gs

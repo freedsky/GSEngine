@@ -1,0 +1,14 @@
+Noto Sans SC（Regular）—— 编辑器（ImGui）界面中文字体
+=========================================================
+
+文件：NotoSansSC-Regular.otf
+名称：Noto Sans SC（简体中文）
+来源：Noto 字体系列（Google / Adobe）。本文件取自 Windows 字体目录中的
+      "Noto Sans SC (TrueType).otf"，仅重命名以便编辑器按固定路径加载。
+
+许可：SIL Open Font License, Version 1.1（OFL-1.1）
+      - 允许自由使用、研究、修改与再分发（包括随软件打包）；
+      - 不得单独出售字体文件本身；
+      - 再分发字体或其衍生字体时，必须一并附带本许可声明与完整许可文本。
+      完整许可文本：https://openfontlicense.org/open-license-official-text/
+      项目主页：https://notofonts.github.io/  /  https://fonts.google.com/noto

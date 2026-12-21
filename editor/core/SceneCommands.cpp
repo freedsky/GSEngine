@@ -10,6 +10,7 @@
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
 #include "framework/Transform.h"
+#include "framework/gui/UISystem.h"
 
 namespace gs::editor {
 
@@ -65,9 +66,9 @@ void ComponentFieldCommand::Apply(const nlohmann::json& data) {
             GS_LOG_WARN("撤销/重做: 组件 '{}' 的数据无法应用（已忽略）", m_TypeName);
             return;
         }
-        // SpriteRenderer 的 texture 指针是运行时字段、不进 JSON：改完路径要立即回填，
-        // 否则场景视图还显示旧纹理（或明明改回有效路径仍是纯色块）。
-        if (m_TypeName == "SpriteRenderer" && m_Resources != nullptr) {
+        // SpriteRenderer/UIImage/UIText 的纹理/字体指针以及 UIRoot 的默认主题纹理是
+        // 运行时字段、不进 JSON：改完路径要立即回填，否则画面还显示旧资源。
+        if (SceneTextureBinder::NeedsRebind(m_TypeName) && m_Resources != nullptr) {
             SceneTextureBinder::BindEntity(*entity, *m_Resources);
         }
         return;
@@ -109,6 +110,8 @@ void SceneStructureCommand::Apply(const std::string& text) {
     if (m_Resources != nullptr) {
         SceneTextureBinder::Bind(*m_Scene, *m_Resources);
     }
+    // 整场景重载后实体 id 全部重排：UI 交互/布局运行时状态必须作废（下一帧由渲染端重注入视口）。
+    gs::gui::UISystem::Reset();
     m_Scene->RefreshTransforms();
     m_LastApplyOk = true;
 }

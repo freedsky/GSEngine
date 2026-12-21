@@ -1,8 +1,10 @@
 #pragma once
 
+#include <optional>
 #include <unordered_set>
 
 #include "core/SlotMap.h"
+#include "editor/core/EditorActions.h"
 #include "framework/Entity.h"
 
 namespace gs {
@@ -48,6 +50,8 @@ private:
 
     // 延后执行的操作意图（树遍历结束后统一处理）
     int m_PendingCreate = 0; // 0=无 1=空实体 2=2D 对象
+    std::optional<UIElementKind> m_PendingCreateUI; // 待创建 UI 类型；空 = 无
+    EntityId m_PendingCreateUIParent{}; // 右键命中的 UI 父级；空 = 自动挂到 Canvas
     EntityId m_PendingDelete{};
     EntityId m_PendingDuplicate{};
     EntityId m_PendingDetach{};

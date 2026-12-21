@@ -40,6 +40,29 @@ inline bool ReadFloats(const nlohmann::json& in, const char* key, float* dst, st
     return true;
 }
 
+inline bool ReadFloat(const nlohmann::json& in, const char* key, float& dst) {
+    const auto it = in.find(key);
+    if (it == in.end() || !it->is_number()) {
+        return false;
+    }
+    dst = it->get<float>();
+    return true;
+}
+
+inline void WriteColor(nlohmann::json& out, const char* key, const glm::vec4& color) {
+    const float values[4] = {color.r, color.g, color.b, color.a};
+    WriteFloats(out, key, values, 4);
+}
+
+inline bool ReadColor(const nlohmann::json& in, const char* key, glm::vec4& color) {
+    float values[4] = {color.r, color.g, color.b, color.a};
+    if (!ReadFloats(in, key, values, 4)) {
+        return false;
+    }
+    color = glm::vec4{values[0], values[1], values[2], values[3]};
+    return true;
+}
+
 inline void ReadString(const nlohmann::json& in, const char* key, std::string& dst) {
     if (const auto it = in.find(key); it != in.end() && it->is_string()) {
         dst = it->get<std::string>();

@@ -12,7 +12,11 @@
 namespace gs {
 namespace {
 
-GLint ToGLFilter(TextureFilter filter) noexcept {
+GLint ToGLMinFilter(TextureFilter filter) noexcept {
+    return filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR;
+}
+
+GLint ToGLMagFilter(TextureFilter filter) noexcept {
     return filter == TextureFilter::Linear ? GL_LINEAR : GL_NEAREST;
 }
 
@@ -85,18 +89,19 @@ GLTexture::GLTexture(const Image& image, const TextureDesc& desc) {
 
     glBindTexture(GL_TEXTURE_2D, id);
 
-    const GLint filter = ToGLFilter(desc.filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    const GLint minFilter = ToGLMinFilter(desc.filter);
+    const GLint magFilter = ToGLMagFilter(desc.filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter);
     if (desc.mipmap) {
         // 有 mipmap 时，MIN_FILTER 必须选带 MIPMAP 的枚举，缩小才会真正采样
         // 低分辨率层级；否则永远只用第 0 级，mipmap 白生成、远处还会闪烁。
         // 反过来也要注意：没有生成 mipmap 却设成 MIPMAP 过滤，纹理会不完整（采样为黑）。
-        const GLint minFilter = (desc.filter == TextureFilter::Linear)
-                                    ? GL_LINEAR_MIPMAP_LINEAR
-                                    : GL_NEAREST_MIPMAP_NEAREST;
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+        const GLint mipFilter = (desc.filter == TextureFilter::Nearest)
+                                    ? GL_NEAREST_MIPMAP_NEAREST
+                                    : GL_LINEAR_MIPMAP_LINEAR;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipFilter);
     } else {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
     }
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, ToGLWrap(desc.wrap));

@@ -21,8 +21,12 @@ int CalculateMipLevels(int width, int height) noexcept {
     return levels;
 }
 
-VkFilter ToVkFilter(TextureFilter filter) noexcept {
+VkFilter ToVkMagFilter(TextureFilter filter) noexcept {
     return filter == TextureFilter::Linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+}
+
+VkFilter ToVkMinFilter(TextureFilter filter) noexcept {
+    return filter == TextureFilter::Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
 }
 
 VkSamplerAddressMode ToVkAddressMode(TextureWrap wrap) noexcept {
@@ -81,16 +85,17 @@ VKTexture::VKTexture(VKContext& context, const Image& image, const TextureDesc& 
     const VmaAllocator allocator = context.Allocator();
 
     // ---- 采样器 ----
-    // 与 GLTexture 等价：无 mipmap 时 min/mag 同过滤；有 mipmap 时 min/mag 同过滤 +
-    // mipmapMode 跟随过滤方式（Linear → LINEAR，Nearest → NEAREST）。
+    // 与 GLTexture 等价：min/mag 可分离（LinearMinify 缩小线性、放大最近邻）；
+    // 有 mipmap 时 mipmapMode 跟随缩小过滤（Linear / LinearMinify → LINEAR,
+    // Nearest → NEAREST）。
     const VkSamplerCreateInfo samplerInfo = [&]() {
         VkSamplerCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-        info.magFilter = ToVkFilter(desc.filter);
-        info.minFilter = ToVkFilter(desc.filter);
-        info.mipmapMode = desc.filter == TextureFilter::Linear
-                              ? VK_SAMPLER_MIPMAP_MODE_LINEAR
-                              : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        info.magFilter = ToVkMagFilter(desc.filter);
+        info.minFilter = ToVkMinFilter(desc.filter);
+        info.mipmapMode = desc.filter == TextureFilter::Nearest
+                              ? VK_SAMPLER_MIPMAP_MODE_NEAREST
+                              : VK_SAMPLER_MIPMAP_MODE_LINEAR;
         info.addressModeU = ToVkAddressMode(desc.wrap);
         info.addressModeV = ToVkAddressMode(desc.wrap);
         info.addressModeW = ToVkAddressMode(desc.wrap);
@@ -345,7 +350,7 @@ bool VKTexture::RecordUpload(const Image& image, VkImage target, int mipLevels,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
-        const VkFilter filter = ToVkFilter(m_Filter);
+        const VkFilter filter = ToVkMinFilter(m_Filter);
         int prevWidth = width;
         int prevHeight = height;
         for (int level = 1; level < mipLevels; ++level) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 namespace gs {
 class Entity;
 class ResourceManager;
@@ -8,21 +10,25 @@ class Scene;
 
 namespace gs::editor {
 
-// 「路径 → 纹理指针」的唯一入口。
+// 「路径 → 运行时资源指针」的唯一入口。
 //
-// 从文件加载的场景里 SpriteRenderer::texture 恒为 nullptr（SceneSerializer 只保留
-// texturePath，不碰 GPU 资源），Scene::Render 会把它们画成纯色块。打开/重载场景后
-// 必须调用这里统一回填；播放停止回滚快照、Inspector 改 texturePath 后也走同一函数，
-// 避免"路径→指针"的解析散落三处、互相不一致。
+// SceneSerializer 只保存路径字段（SpriteRenderer/UIImage/UIRoot 的 texturePath、
+// UIText 的 fontPath），不碰 GPU 资源；从文件加载的场景或撤销/重做后，这些指针
+// 必须经这里统一回填。打开/重载场景调用 Bind 全量遍历，播放停止回滚快照、
+// Inspector 改路径、创建/撤销后调用 BindEntity，避免"路径→指针"解析散落多处。
 class SceneTextureBinder {
 public:
-    // 遍历全部实体：texturePath 非空 → resources.LoadTexture 回填 texture；
-    // 路径为空 → texture 置 nullptr（纯色块）；加载失败 → nullptr + WARN。
+    // 遍历全部实体：texturePath/fontPath 非空 → 加载并回填对应指针；
+    // 路径为空 → 指针置 nullptr；加载失败 → nullptr + WARN。
     // 本函数只在打开/变更时调用，不在每帧热路径上，失败日志不会刷屏。
     static void Bind(gs::Scene& scene, gs::ResourceManager& resources);
 
-    // 只回填单个实体（Inspector 改 texturePath / 撤销重做 SpriteRenderer 字段时用）。
+    // 只回填单个实体（Inspector 改路径 / 撤销重做 / 创建 UI 实体时用）。
     static void BindEntity(gs::Entity& entity, gs::ResourceManager& resources);
+
+    // 修改该类型组件的字段后是否需要重新回填运行时资源指针
+    // （SpriteRenderer / UIImage / UIText / UIRoot 的路径或主题字段）。
+    [[nodiscard]] static bool NeedsRebind(std::string_view typeName) noexcept;
 };
 
 } // namespace gs::editor

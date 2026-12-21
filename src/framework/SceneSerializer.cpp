@@ -13,6 +13,7 @@
 #include "framework/Animator.h"
 #include "framework/Components.h"
 #include "framework/Scene.h"
+#include "framework/gui/GuiComponents.h"
 #include "platform/FileSystem.h"
 
 namespace gs {
@@ -87,6 +88,7 @@ void SceneSerializer::RegisterBuiltinComponents() {
         Register<BoxCollider>();
         Register<CameraTarget>();
         Register<Animator>();
+        gui::RegisterGuiComponents();
         return true;
     }();
     (void)s_Registered;

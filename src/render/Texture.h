@@ -12,6 +12,8 @@ struct Image;
 enum class TextureFilter : u8 {
     Nearest,
     Linear,
+    // 缩小线性、放大最近邻：位图字体图集随 UI 缩放时，缩小不丢笔画，放大保持清晰。
+    LinearMinify,
 };
 
 // 环绕方式：2D 精灵通常用 ClampToEdge，避免边缘采样到另一侧的颜色。

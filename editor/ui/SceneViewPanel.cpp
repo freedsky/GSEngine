@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <vector>
 
 #include "imgui.h"
 
@@ -24,6 +25,11 @@
 #include "editor/core/EditorActions.h"
 #include "framework/Components.h"
 #include "framework/Entity.h"
+#include "framework/gui/GuiRect.h"
+#include "framework/gui/GuiRender.h"
+#include "framework/gui/UILayout.h"
+#include "framework/gui/UIRoot.h"
+#include "framework/gui/UISystem.h"
 
 namespace gs::editor {
 namespace {
@@ -110,6 +116,56 @@ gs::Entity* PickEntity(gs::Scene& scene, const glm::vec2& worldPos) {
     return best;
 }
 
+void DrawQuadClipped(gs::IRenderer2D& renderer, const gs::Rect& quad, const glm::vec4& color,
+                     u8 layer, u16 order, bool clipped, const gs::Rect& clip) {
+    const gs::Rect draw = clipped ? gs::gui::IntersectRects(quad, clip) : quad;
+    if (draw.IsEmpty()) {
+        return;
+    }
+    renderer.DrawQuad({draw.x + draw.width * 0.5f, draw.y + draw.height * 0.5f},
+                      {draw.width, draw.height}, color, layer, order);
+}
+
+void DrawOutlineClipped(gs::IRenderer2D& renderer, const gs::Rect& rect, float thickness,
+                        const glm::vec4& color, bool clipped, const gs::Rect& clip,
+                        u16 baseOrder) {
+    const float width = std::max(rect.width, thickness);
+    const float height = std::max(rect.height, thickness);
+    const float x = rect.x;
+    const float y = rect.y;
+    DrawQuadClipped(renderer, gs::Rect{x - thickness * 0.5f, y - thickness * 0.5f,
+                                       width + thickness, thickness},
+                    color, kOverlayLayer, baseOrder, clipped, clip);
+    DrawQuadClipped(renderer, gs::Rect{x - thickness * 0.5f, y + height - thickness * 0.5f,
+                                       width + thickness, thickness},
+                    color, kOverlayLayer, static_cast<u16>(baseOrder + 1), clipped, clip);
+    DrawQuadClipped(renderer, gs::Rect{x - thickness * 0.5f, y - thickness * 0.5f,
+                                       thickness, height + thickness},
+                    color, kOverlayLayer, static_cast<u16>(baseOrder + 2), clipped, clip);
+    DrawQuadClipped(renderer, gs::Rect{x + width - thickness * 0.5f, y - thickness * 0.5f,
+                                       thickness, height + thickness},
+                    color, kOverlayLayer, static_cast<u16>(baseOrder + 3), clipped, clip);
+}
+
+void CollectOverlayEntities(gs::Entity& entity, const gs::gui::UiTree& tree, bool canvasRoot,
+                            std::vector<gs::Entity*>& out) {
+    if (!entity.active) {
+        return;
+    }
+    if (!canvasRoot && entity.Has<gs::gui::UIRoot>()) {
+        return;
+    }
+    if (const auto* layout = entity.Get<gs::gui::UILayout>();
+        layout != nullptr && layout->layoutValid && !layout->worldRect.IsEmpty()) {
+        out.push_back(&entity);
+    }
+    if (const auto* children = tree.ChildrenOf(entity)) {
+        for (gs::Entity* child : *children) {
+            CollectOverlayEntities(*child, tree, false, out);
+        }
+    }
+}
+
 } // namespace
 
 SceneViewPanel::SceneViewPanel() = default;
@@ -129,6 +185,8 @@ void SceneViewPanel::Init(EditorContext& ctx) {
 
 void SceneViewPanel::Shutdown() {
     // 先放 FBO（纹理/帧缓冲）再放渲染器；都必须在 GL 上下文仍存活时执行。
+    m_UiText.SetFont(nullptr, nullptr);
+    gs::gui::UISystem::Reset();
     m_Framebuffer.reset();
     m_Renderer.reset();
     m_FramebufferWidth = 0;
@@ -143,6 +201,28 @@ void SceneViewPanel::Shutdown() {
 void SceneViewPanel::ResetView() {
     m_FollowOrigin = true;
     m_NeedResetView = true;
+}
+
+bool SceneViewPanel::MapWindowToViewport(const glm::vec2& windowPos,
+                                         glm::vec2& outViewportPx) const noexcept {
+    if (!m_ImageRectValid || m_FramebufferWidth <= 0 || m_FramebufferHeight <= 0 ||
+        m_ImageScreenSize.x <= 0.0f || m_ImageScreenSize.y <= 0.0f) {
+        return false;
+    }
+    const float scaleX = static_cast<float>(m_FramebufferWidth) / m_ImageScreenSize.x;
+    const float scaleY = static_cast<float>(m_FramebufferHeight) / m_ImageScreenSize.y;
+    outViewportPx = glm::vec2{(windowPos.x - m_ImageScreenMin.x) * scaleX,
+                              (windowPos.y - m_ImageScreenMin.y) * scaleY};
+    return true;
+}
+
+bool SceneViewPanel::WindowPointInsideImage(const glm::vec2& windowPos) const noexcept {
+    if (!m_ImageRectValid || m_ImageScreenSize.x <= 0.0f || m_ImageScreenSize.y <= 0.0f) {
+        return false;
+    }
+    const glm::vec2 local = windowPos - m_ImageScreenMin;
+    return local.x >= 0.0f && local.y >= 0.0f && local.x < m_ImageScreenSize.x &&
+           local.y < m_ImageScreenSize.y;
 }
 
 void SceneViewPanel::ApplyCameraState(glm::vec2 position, float zoom,
@@ -322,6 +402,11 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     DrawSelectionOverlay(ctx);
     m_Renderer->EndScene();
 
+    // 通用 UI（M1）：每个 UIRoot 使用独立屏幕空间相机段，不依赖 m_Camera 的平移/缩放。
+    gs::gui::UISystem::BeginFrame(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
+    gs::gui::RenderUI(*ctx.scene, *m_Renderer, &m_UiText, gs::gui::kDefaultUILayer);
+    DrawUIEditOverlays(ctx);
+
     m_Framebuffer->Unbind();
     // 把视口还给窗口默认帧缓冲（ImGui 随后要用）；清屏色由 EditorLayer 重新设置。
     device.SetViewport(ctx.engine.windowSize);
@@ -333,6 +418,10 @@ void SceneViewPanel::DrawSelectionOverlay(EditorContext& ctx) {
     }
     gs::Entity* entity = ctx.scene->Find(ctx.selection.Primary());
     if (entity == nullptr) {
+        return;
+    }
+    // UI 实体在屏幕空间段用解析矩形绘制选中框（见 DrawUISelectionOverlay）。
+    if (entity->Has<gs::gui::UILayout>()) {
         return;
     }
 
@@ -379,7 +468,53 @@ void SceneViewPanel::DrawSelectionOverlay(EditorContext& ctx) {
                          kOverlayLayer, static_cast<u16>(baseOrder + 1));
 }
 
+void SceneViewPanel::DrawUIEditOverlays(EditorContext& ctx) {
+    if (m_Renderer == nullptr || ctx.scene == nullptr || !ctx.IsEditable()) {
+        return;
+    }
+    const gs::Extent2D viewport{m_FramebufferWidth, m_FramebufferHeight};
+    if (viewport.width == 0 || viewport.height == 0) {
+        return;
+    }
+
+    gs::gui::UiTree tree;
+    tree.Rebuild(*ctx.scene);
+
+    const glm::vec4 selectedColor{1.0f, 0.82f, 0.22f, 1.0f};
+    const glm::vec4 normalColor{0.38f, 0.72f, 1.0f, 0.62f};
+    const EntityId selectedId = ctx.selection.Primary();
+    for (gs::Entity* rootEntity : tree.roots) {
+        const auto* root = rootEntity->Get<gs::gui::UIRoot>();
+        if (root == nullptr || !rootEntity->active) {
+            continue;
+        }
+        std::vector<gs::Entity*> overlayEntities;
+        CollectOverlayEntities(*rootEntity, tree, true, overlayEntities);
+        if (overlayEntities.empty()) {
+            continue;
+        }
+        const float scale = root->runtimeScale > 0.0001f ? root->runtimeScale : 1.0f;
+        const gs::Camera2D camera = gs::gui::MakeCanvasCamera(viewport, scale);
+        m_Renderer->BeginScene(camera);
+        for (gs::Entity* entity : overlayEntities) {
+            const auto* layout = entity->Get<gs::gui::UILayout>();
+            if (layout == nullptr) {
+                continue;
+            }
+            const bool selected = !selectedId.IsNull() && entity->id == selectedId;
+            const float thickness = (selected ? kSelectionOutlineThicknessPx : 1.0f) / scale;
+            const u16 baseOrder = m_Renderer->AllocateOrderRange(4);
+            DrawOutlineClipped(*m_Renderer, layout->worldRect, thickness,
+                               selected ? selectedColor : normalColor, layout->hasClip,
+                               layout->clipRect, baseOrder);
+        }
+        m_Renderer->EndScene();
+    }
+}
+
 void SceneViewPanel::Draw(EditorContext& ctx) {
+    m_LastImageHovered = false;
+    m_ImageRectValid = false;
     if (!ctx.showSceneView) {
         return; // 面板隐藏（视图菜单/右上角关闭）：不提交窗口，停靠页随之隐藏
     }
@@ -465,6 +600,11 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
     ImGui::Image(ImGuiBackend::ToTexture(m_Framebuffer->ColorAttachment()), avail,
                  ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
     const bool hovered = ImGui::IsItemHovered();
+    // 记录本帧图像矩形，供下一帧 OnEvent 把鼠标换算到 UI 视口像素并路由给 UISystem。
+    m_ImageScreenMin = glm::vec2{imageMin.x, imageMin.y};
+    m_ImageScreenSize = glm::vec2{avail.x, avail.y};
+    m_ImageRectValid = true;
+    m_LastImageHovered = hovered;
 
     // ---- 相机交互（仅鼠标悬停在图像上时生效）----
     ImGuiIO& io = ImGui::GetIO();
@@ -495,7 +635,9 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         }
     }
 
-    if (hovered && io.MouseWheel != 0.0f) {
+    const bool uiOwnsWheel =
+        ctx.play.IsPlaying() && gs::gui::UISystem::IsPointerOverUI();
+    if (hovered && io.MouseWheel != 0.0f && !uiOwnsWheel) {
         // 以鼠标下的世界点为锚缩放：先记缩放前该点的世界坐标，改 zoom 后再把
         // 相机平移回"该世界点仍落在鼠标下"的位置。
         const glm::vec2 local = toFramebuffer(io.MousePos);
@@ -520,12 +662,52 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
     // 发布当前缩放到上下文：状态栏显示「缩放 200%」用（M4.3）。
     ctx.sceneViewZoom = m_Camera.Zoom();
 
-    // ---- 拾取与拖动（M3.6，仅编辑态）----
-    // 按下：命中实体 → 选中并进入拖动会话；空白 → 清空选中。
-    // 拖动中：local = inverse(parentWorld) * (起点世界坐标 + 光标世界位移)。
+    // ---- 拾取与拖动（M3.6 世界实体 / M3 UI 布局，仅编辑态）----
+    // 编辑态先做精确 UI 拾取：命中 UI 实体后只选中/拖动 UILayout.offset，不再穿透到世界。
+    // UI 拖动中：offset 按光标位移换算为 UI 单位实时写入；松开时一条 ComponentFieldCommand。
+    // 世界拖动中：local = inverse(parentWorld) * (起点世界坐标 + 光标世界位移)；
     // 松开：位置真的变了才入栈一条 TransformCommand（整次拖拽 = 一条撤销）。
     const bool editable = ctx.IsEditable();
-    if (m_DraggingEntity) {
+    if (m_DraggingUILayout) {
+        gs::Entity* dragged = ctx.scene->Find(m_DragUIEntity);
+        if (dragged == nullptr || !editable || dragged->Get<gs::gui::UILayout>() == nullptr) {
+            m_DraggingUILayout = false;
+            m_DragUIEntity = EntityId{};
+            m_DragUILayoutBefore = nlohmann::json::object();
+        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            auto* layout = dragged->Get<gs::gui::UILayout>();
+            const glm::vec2 mouseFb = toFramebuffer(io.MousePos);
+            const float scale = m_DragUILayoutScale > 0.0001f ? m_DragUILayoutScale : 1.0f;
+            const glm::vec2 deltaUi = (mouseFb - m_DragUIStartPointerFb) / scale;
+            const glm::vec2 amin = gs::gui::NormalizedAnchorMin(layout->anchorMin, layout->anchorMax);
+            const glm::vec2 amax = gs::gui::NormalizedAnchorMax(layout->anchorMin, layout->anchorMax);
+            glm::vec4 nextOffset = m_DragUILayoutStartOffset;
+            nextOffset.x = m_DragUILayoutStartOffset.x + deltaUi.x;
+            nextOffset.y = m_DragUILayoutStartOffset.y + deltaUi.y;
+            if (amin.x != amax.x) {
+                nextOffset.z = m_DragUILayoutStartOffset.z - deltaUi.x; // 拉伸轴：改左缩进同时反向改右缩进
+            }
+            if (amin.y != amax.y) {
+                nextOffset.w = m_DragUILayoutStartOffset.w - deltaUi.y;
+            }
+            layout->offset = nextOffset;
+        } else {
+            auto* layout = dragged->Get<gs::gui::UILayout>();
+            nlohmann::json after = nlohmann::json::object();
+            layout->ToJson(after);
+            if (after != m_DragUILayoutBefore) {
+                ctx.undo.Push(std::make_unique<ComponentFieldCommand>(
+                    *ctx.scene, &ctx.engine.resources, m_DragUIEntity, "UILayout",
+                    m_DragUILayoutBefore, after, "拖动 UI 布局"));
+                GS_LOG_INFO("编辑器: 拖动 UI '{}' 偏移=({:.1f}, {:.1f}, {:.1f}, {:.1f})",
+                            dragged->name, layout->offset.x, layout->offset.y, layout->offset.z,
+                            layout->offset.w);
+            }
+            m_DraggingUILayout = false;
+            m_DragUIEntity = EntityId{};
+            m_DragUILayoutBefore = nlohmann::json::object();
+        }
+    } else if (m_DraggingEntity) {
         gs::Entity* dragged = ctx.scene->Find(m_DragEntity);
         if (dragged == nullptr || !editable) {
             // 播放/删除/重载让拖动目标失效：放弃本次拖动（不再提交）
@@ -553,17 +735,38 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         }
     } else if (editable && hovered && !io.KeyAlt &&
                ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        const glm::vec2 world = m_Camera.ScreenToWorld(toFramebuffer(io.MousePos));
-        gs::Entity* picked = PickEntity(*ctx.scene, world);
-        if (picked != nullptr) {
-            ctx.selection.Select(picked->id);
-            m_DraggingEntity = true;
-            m_DragEntity = picked->id;
-            m_DragStartWorld = world;
-            m_DragStartWorldPos = picked->transform.WorldPosition();
-            m_DragBefore = TransformValues::Capture(picked->transform);
+        const glm::vec2 mouseFb = toFramebuffer(io.MousePos);
+        const EntityId uiPicked = gs::gui::PickUIEntity(*ctx.scene, mouseFb);
+        if (!uiPicked.IsNull()) {
+            ctx.selection.Select(uiPicked);
+            gs::Entity* pickedUI = ctx.scene->Find(uiPicked);
+            if (pickedUI != nullptr) {
+                auto* layout = pickedUI->Get<gs::gui::UILayout>();
+                if (layout != nullptr && !layout->layoutControlled) {
+                    m_DraggingUILayout = true;
+                    m_DragUIEntity = uiPicked;
+                    m_DragUIStartPointerFb = mouseFb;
+                    m_DragUILayoutScale =
+                        layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
+                    m_DragUILayoutStartOffset = layout->offset;
+                    m_DragUILayoutBefore = nlohmann::json::object();
+                    layout->ToJson(m_DragUILayoutBefore);
+                    GS_LOG_INFO("编辑器: 开始拖动 UI 布局 '{}'", pickedUI->name);
+                }
+            }
         } else {
-            ctx.selection.Clear();
+            const glm::vec2 world = m_Camera.ScreenToWorld(mouseFb);
+            gs::Entity* picked = PickEntity(*ctx.scene, world);
+            if (picked != nullptr) {
+                ctx.selection.Select(picked->id);
+                m_DraggingEntity = true;
+                m_DragEntity = picked->id;
+                m_DragStartWorld = world;
+                m_DragStartWorldPos = picked->transform.WorldPosition();
+                m_DragBefore = TransformValues::Capture(picked->transform);
+            } else {
+                ctx.selection.Clear();
+            }
         }
     }
 
