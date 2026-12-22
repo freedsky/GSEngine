@@ -39,6 +39,12 @@
 #include "framework/gui/UILayout.h"
 #include "framework/gui/UIRoot.h"
 #include "framework/gui/UISystem.h"
+#include "framework/physics/CharacterController2D.h"
+#include "framework/physics/CharacterController3D.h"
+#include "framework/physics/Collider2D.h"
+#include "framework/physics/Collider3D.h"
+#include "framework/physics/Rigidbody2D.h"
+#include "framework/physics/Rigidbody3D.h"
 
 namespace gs::editor {
 namespace {
@@ -60,6 +66,23 @@ glm::vec2 RotateVec(const glm::vec2& v, float radians) {
     const float c = std::cos(radians);
     const float s = std::sin(radians);
     return glm::vec2{v.x * c - v.y * s, v.x * s + v.y * c};
+}
+
+glm::quat WorldRotationQuat(const gs::Transform& transform) {
+    const gs::Transform* chain[64];
+    gs::usize count = 0;
+    const gs::Transform* current = &transform;
+    while (current != nullptr && count < 64) {
+        chain[count++] = current;
+        current = current->GetParent();
+    }
+    glm::quat result{1.0f, 0.0f, 0.0f, 0.0f};
+    for (gs::usize i = count; i > 0; --i) {
+        result = result * chain[i - 1]->GetLocalQuat();
+    }
+    const float lengthSquared = glm::dot(result, result);
+    return lengthSquared > 1.0e-12f ? result / std::sqrt(lengthSquared)
+                                    : glm::quat{1.0f, 0.0f, 0.0f, 0.0f};
 }
 
 void DrawQuadClipped(gs::IRenderer2D& renderer, const gs::Rect& quad, const glm::vec4& color,
@@ -337,6 +360,9 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     if (ctx.scene == nullptr || m_Renderer == nullptr) {
         return;
     }
+    // M9.7：控制台 physics.toggle 只改共享标志，面板每帧把开关同步到两套调试绘制器。
+    m_DebugDraw.SetEnabled(ctx.physicsWireframeVisible);
+    m_DebugDraw3D.SetEnabled(ctx.physicsWireframeVisible);
     // 面板被隐藏（视图菜单取消勾选 / 右上角关闭）：跳过离屏渲染，别为空面板白付一帧。
     // 重新显示时 Draw 会把最新可用区写进 m_PendingWidth/Height，尺寸/场景代次照常对齐。
     if (!ctx.showSceneView) {
@@ -441,7 +467,19 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     // 3D 段：先于 2D 精灵提交（本期限制：2D 精灵与网格分遍绘制、不共享深度测试，
     // 2D 精灵永远浮在 3D 网格之上；网格本身在 2D 网格之后提交，覆盖其下的网格线）。
     // EndScene 已约定恢复 2D 状态（深度关、混合开），失败/无网格时整段跳过。
-    if (m_Renderer3D != nullptr && !collector.meshes.empty()) {
+    bool has3DDebugDrawables = false;
+    if (m_DebugDraw3D.IsEnabled()) {
+        ctx.scene->ForEachEntity([&](gs::Entity& entity) {
+            if (has3DDebugDrawables || !entity.active || entity.Has<gs::gui::UILayout>()) {
+                return;
+            }
+            if (entity.Get<gs::Collider3D>() != nullptr ||
+                entity.Get<gs::CharacterController3D>() != nullptr) {
+                has3DDebugDrawables = true;
+            }
+        });
+    }
+    if (m_Renderer3D != nullptr && (!collector.meshes.empty() || has3DDebugDrawables)) {
         m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
         m_Renderer3D->BeginScene(m_Camera3D);
         for (const gs::MeshDrawItem& item : collector.meshes) {
@@ -450,13 +488,21 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
             }
             m_Renderer3D->DrawMesh(*item.mesh, item.model, item.texture, item.tint);
         }
+        m_DebugDraw3D.Begin(*m_Renderer3D);
+        DrawPhysicsDebug3D(ctx);
+        m_DebugDraw3D.End();
         m_Renderer3D->EndScene();
     }
 
-    // 2D 段：场景精灵 + 选中覆盖层（layer 255，压在 2D 画面之上）。
+    // 2D 段：场景精灵 + 物理线框 + 选中覆盖层（layer 255，压在 2D 画面之上）。
     m_Renderer->BeginScene(m_Camera);
     for (const gs::Sprite& sprite : collector.sprites) {
         m_Renderer->DrawSprite(sprite);
+    }
+    if (!view3D) {
+        m_DebugDraw.Begin(*m_Renderer, &m_UiText);
+        DrawPhysicsDebug(ctx);
+        m_DebugDraw.End();
     }
     DrawSelectionOverlay(ctx);
     m_Renderer->EndScene();
@@ -475,6 +521,399 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     m_Framebuffer->Unbind();
     // 把视口还给窗口默认帧缓冲（ImGui 随后要用）；清屏色由 EditorLayer 重新设置。
     device.SetViewport(ctx.engine.windowSize);
+}
+
+void SceneViewPanel::DrawPhysicsDebug(EditorContext& ctx) {
+    if (ctx.scene == nullptr || !m_DebugDraw.IsEnabled()) {
+        return;
+    }
+    const float zoom = std::max(m_Camera.Zoom(), 0.0001f);
+    const float thickness = std::max(1.0f / zoom, 0.75f);
+    ctx.scene->ForEachEntity([&](gs::Entity& entity) {
+        if (!entity.active) {
+            return;
+        }
+        const gs::Collider2D* collider = entity.Get<gs::Collider2D>();
+        if (collider == nullptr || entity.Has<gs::gui::UILayout>()) {
+            return;
+        }
+        const gs::Rigidbody2D* body = entity.Get<gs::Rigidbody2D>();
+        glm::vec4 baseColor{0.55f, 0.80f, 1.0f, 0.92f}; // 无刚体 = 静态
+        if (body != nullptr) {
+            switch (body->type) {
+                case gs::Rigidbody2D::Type::Static:
+                    baseColor = glm::vec4{0.55f, 0.80f, 1.0f, 0.92f};
+                    break;
+                case gs::Rigidbody2D::Type::Dynamic:
+                    baseColor = glm::vec4{0.35f, 1.0f, 0.55f, 0.95f};
+                    break;
+                case gs::Rigidbody2D::Type::Kinematic:
+                    baseColor = glm::vec4{0.78f, 0.62f, 1.0f, 0.95f};
+                    break;
+            }
+        }
+        const glm::vec4 triggerColor{1.0f, 0.80f, 0.25f, 0.95f};
+
+        glm::vec2 bodyPos = entity.transform.WorldPosition();
+        float bodyRot = entity.transform.WorldRotation();
+        if (ctx.physicsSystem2D != nullptr &&
+            ctx.physicsSystem2D->TryGetBodyPose(entity.id, bodyPos, bodyRot)) {
+            // M9.8：播放期线框取物理体真实位姿（与 Transform 不一致本身就是调试信号）。
+        }
+        const std::vector<gs::ShapeDesc2D> shapes = collider->ToShapeDescs2D();
+        for (const gs::ShapeDesc2D& shapeDesc : shapes) {
+            if (!gs::Collider2D::ValidateShape(shapeDesc)) {
+                continue;
+            }
+            const glm::vec4 color = shapeDesc.isTrigger ? triggerColor : baseColor;
+            const glm::vec2 offset = RotateVec(shapeDesc.offset, bodyRot);
+            const glm::vec2 center = bodyPos + offset;
+            const float shapeRot = bodyRot + shapeDesc.radians;
+            const auto toWorld = [&](const glm::vec2& local) {
+                return center + RotateVec(local, shapeRot);
+            };
+            switch (shapeDesc.type) {
+                case gs::ShapeType2D::Box: {
+                    const glm::vec2 half = shapeDesc.halfExtents;
+                    const glm::vec2 local[4] = {
+                        {-half.x, -half.y},
+                        {half.x, -half.y},
+                        {half.x, half.y},
+                        {-half.x, half.y},
+                    };
+                    glm::vec2 points[4];
+                    for (int i = 0; i < 4; ++i) {
+                        points[i] = toWorld(local[i]);
+                    }
+                    m_DebugDraw.Polygon(points, 4, color, true, thickness);
+                    break;
+                }
+                case gs::ShapeType2D::Circle:
+                    m_DebugDraw.Circle(center, shapeDesc.radius, color, 24, thickness);
+                    break;
+                case gs::ShapeType2D::Capsule: {
+                    const float halfSegment =
+                        std::max(shapeDesc.height - 2.0f * shapeDesc.radius, 0.0f) * 0.5f;
+                    constexpr int kHalfSegments = 8;
+                    std::vector<glm::vec2> points;
+                    points.reserve(2 * (kHalfSegments + 1));
+                    for (int i = 0; i <= kHalfSegments; ++i) {
+                        const float angle = 3.14159265358979323846f +
+                                            3.14159265358979323846f * static_cast<float>(i) /
+                                                static_cast<float>(kHalfSegments);
+                        points.push_back(toWorld(
+                            glm::vec2{std::cos(angle) * shapeDesc.radius,
+                                      -halfSegment + std::sin(angle) * shapeDesc.radius}));
+                    }
+                    for (int i = 0; i <= kHalfSegments; ++i) {
+                        const float angle = 3.14159265358979323846f * static_cast<float>(i) /
+                                            static_cast<float>(kHalfSegments);
+                        points.push_back(toWorld(
+                            glm::vec2{std::cos(angle) * shapeDesc.radius,
+                                      halfSegment + std::sin(angle) * shapeDesc.radius}));
+                    }
+                    m_DebugDraw.Polygon(points.data(), points.size(), color, true, thickness);
+                    break;
+                }
+                case gs::ShapeType2D::Polygon: {
+                    glm::vec2 points[gs::ShapeDesc2D::kMaxPolygonVertices];
+                    for (gs::u8 i = 0; i < shapeDesc.vertexCount; ++i) {
+                        points[i] = toWorld(shapeDesc.vertices[i]);
+                    }
+                    m_DebugDraw.Polygon(points, shapeDesc.vertexCount, color, true, thickness);
+                    break;
+                }
+            }
+        }
+        m_DebugDraw.Cross(bodyPos, 3.0f / zoom, baseColor, thickness);
+    });
+
+    // M9.5：角色控制器胶囊轮廓 + 地面/台阶探测射线（所见即所得调参）。
+    ctx.scene->ForEachEntity([&](gs::Entity& entity) {
+        if (!entity.active) {
+            return;
+        }
+        const gs::CharacterController2D* controller =
+            entity.Get<gs::CharacterController2D>();
+        if (controller == nullptr || entity.Has<gs::gui::UILayout>()) {
+            return;
+        }
+        glm::vec2 center = entity.transform.WorldPosition();
+        if (ctx.physicsSystem2D != nullptr) {
+            glm::vec2 physicsCenter{0.0f, 0.0f};
+            if (ctx.physicsSystem2D->TryGetCharacterPose(entity.id, physicsCenter)) {
+                center = physicsCenter;
+            }
+        }
+        const float radius = controller->radius;
+        const float halfHeight = controller->height * 0.5f;
+        const float halfSegment = std::max(halfHeight - radius, 0.0f);
+        constexpr int kHalfSegments = 8;
+        constexpr float kPi = 3.14159265358979323846f;
+        std::vector<glm::vec2> points;
+        points.reserve(2 * (kHalfSegments + 1));
+        for (int i = 0; i <= kHalfSegments; ++i) {
+            const float angle =
+                kPi + kPi * static_cast<float>(i) / static_cast<float>(kHalfSegments);
+            points.push_back(center + glm::vec2{std::cos(angle) * radius,
+                                                -halfSegment + std::sin(angle) * radius});
+        }
+        for (int i = 0; i <= kHalfSegments; ++i) {
+            const float angle = kPi * static_cast<float>(i) /
+                                static_cast<float>(kHalfSegments);
+            points.push_back(center + glm::vec2{std::cos(angle) * radius,
+                                                halfSegment + std::sin(angle) * radius});
+        }
+        glm::vec4 bodyColor{0.45f, 0.85f, 1.0f, 0.95f}; // 空中
+        if (controller->IsGrounded()) {
+            bodyColor = glm::vec4{0.35f, 1.0f, 0.55f, 0.95f};
+        } else if (controller->IsOnSteepSlope()) {
+            bodyColor = glm::vec4{1.0f, 0.55f, 0.25f, 0.95f};
+        }
+        m_DebugDraw.Polygon(points.data(), points.size(), bodyColor, true, thickness);
+        m_DebugDraw.Cross(center, 3.0f / zoom, bodyColor, thickness);
+
+        const auto drawProbe = [&](const gs::CharacterController2D::ProbeDebug& probe,
+                                   const glm::vec4& rayColor) {
+            if (!probe.active) {
+                return;
+            }
+            m_DebugDraw.Line(probe.from, probe.to, rayColor, thickness);
+            if (probe.hit) {
+                const float n = glm::length(probe.normal);
+                m_DebugDraw.Cross(probe.point, 3.0f / zoom, rayColor, thickness);
+                if (n > 1.0e-5f) {
+                    const glm::vec2 normal = probe.normal / n;
+                    const float arrow = std::max(controller->skinWidth * 3.0f, 8.0f / zoom);
+                    m_DebugDraw.Line(probe.point, probe.point + normal * arrow, rayColor,
+                                     thickness);
+                }
+            }
+        };
+        const glm::vec4 groundColor{1.0f, 0.95f, 0.4f, 0.85f};
+        const glm::vec4 stepColor{1.0f, 0.45f, 0.75f, 0.85f};
+        const glm::vec4 slopeColor{1.0f, 0.55f, 0.25f, 0.85f};
+        drawProbe(controller->GroundProbe(), groundColor);
+        drawProbe(controller->StepProbe(), stepColor);
+
+        // M9.8 编辑态调参参考线：选中角色时按当前组件参数实时绘制地面探测/台阶/坡度容差
+        // （所见即所得；播放态由上面的真实探测线接管）。
+        if (ctx.IsEditable() && ctx.selection.IsSelected(entity.id)) {
+            const float bottomY = center.y + halfHeight;
+            if (!controller->GroundProbe().active) {
+                constexpr float kGroundProbeSlopeDeg = 85.0f;
+                const float groundRange =
+                    halfSegment +
+                    (radius + controller->skinWidth) /
+                        std::cos(kGroundProbeSlopeDeg * kPi / 180.0f) +
+                    1.0e-3f;
+                const glm::vec2 end{center.x, center.y + groundRange};
+                m_DebugDraw.Line(center, end, groundColor, thickness);
+                m_DebugDraw.Cross(end, 3.0f / zoom, groundColor, thickness);
+            }
+            if (!controller->StepProbe().active && controller->stepHeight > 0.0f) {
+                const float fixedDt = std::isfinite(ctx.engine.fixedDt) && ctx.engine.fixedDt > 0.0f
+                                          ? ctx.engine.fixedDt
+                                          : (1.0f / 60.0f);
+                const float reach = radius + controller->moveSpeed * fixedDt + controller->skinWidth;
+                const float lowY = bottomY - controller->skinWidth;
+                const float highY = bottomY - controller->stepHeight - controller->skinWidth;
+                m_DebugDraw.Line(glm::vec2{center.x - reach, lowY},
+                                 glm::vec2{center.x + reach, lowY}, stepColor, thickness);
+                m_DebugDraw.Line(glm::vec2{center.x - reach, highY},
+                                 glm::vec2{center.x + reach, highY}, stepColor, thickness);
+                const float bx = center.x + radius;
+                const float tick = 4.0f / zoom;
+                m_DebugDraw.Line(glm::vec2{bx, bottomY},
+                                 glm::vec2{bx, bottomY - controller->stepHeight}, stepColor,
+                                 thickness);
+                m_DebugDraw.Line(glm::vec2{bx - tick, bottomY}, glm::vec2{bx + tick, bottomY},
+                                 stepColor, thickness);
+                m_DebugDraw.Line(glm::vec2{bx - tick, bottomY - controller->stepHeight},
+                                 glm::vec2{bx + tick, bottomY - controller->stepHeight}, stepColor,
+                                 thickness);
+            }
+            if (controller->maxSlopeAngle > 0.0f) {
+                const float angle =
+                    glm::radians(std::clamp(controller->maxSlopeAngle, 0.0f, 89.0f));
+                const float length = std::max(halfHeight * 1.5f, radius * 3.0f);
+                const glm::vec2 foot{center.x, bottomY};
+                const glm::vec2 dir{std::cos(angle), -std::sin(angle)};
+                m_DebugDraw.Line(foot, foot + glm::vec2{dir.x * length, dir.y * length},
+                                 slopeColor, thickness);
+                m_DebugDraw.Line(foot, foot + glm::vec2{-dir.x * length, dir.y * length},
+                                 slopeColor, thickness);
+            }
+        }
+    });
+}
+
+void SceneViewPanel::DrawPhysicsDebug3D(EditorContext& ctx) {
+    if (ctx.scene == nullptr || !m_DebugDraw3D.IsEnabled()) {
+        return;
+    }
+    ctx.scene->ForEachEntity([&](gs::Entity& entity) {
+        if (!entity.active) {
+            return;
+        }
+        const gs::Collider3D* collider = entity.Get<gs::Collider3D>();
+        if (collider == nullptr || entity.Has<gs::gui::UILayout>()) {
+            return;
+        }
+        const gs::Rigidbody3D* body = entity.Get<gs::Rigidbody3D>();
+        glm::vec4 baseColor{0.55f, 0.80f, 1.0f, 1.0f}; // 无刚体 = 静态
+        if (body != nullptr) {
+            switch (body->type) {
+                case gs::Rigidbody3D::Type::Static:
+                    baseColor = glm::vec4{0.55f, 0.80f, 1.0f, 1.0f};
+                    break;
+                case gs::Rigidbody3D::Type::Dynamic:
+                    baseColor = glm::vec4{0.35f, 1.0f, 0.55f, 1.0f};
+                    break;
+                case gs::Rigidbody3D::Type::Kinematic:
+                    baseColor = glm::vec4{0.78f, 0.62f, 1.0f, 1.0f};
+                    break;
+            }
+        }
+        const glm::vec4 triggerColor{1.0f, 0.80f, 0.25f, 1.0f};
+
+        const gs::ShapeDesc3D shapeDesc = collider->ToShapeDesc3D();
+        if (!gs::Collider3D::ValidateShape(shapeDesc)) {
+            return;
+        }
+        const glm::vec4 color = shapeDesc.isTrigger ? triggerColor : baseColor;
+        glm::vec3 bodyPos = entity.transform.WorldPosition3D();
+        glm::quat bodyRot = WorldRotationQuat(entity.transform);
+        if (ctx.physicsSystem3D != nullptr &&
+            ctx.physicsSystem3D->TryGetBodyPose(entity.id, bodyPos, bodyRot)) {
+            // M9.8：播放期线框取物理体真实位姿（与 Transform 不一致本身就是调试信号）。
+        }
+        const glm::vec3 center = bodyPos + bodyRot * shapeDesc.offset;
+        const glm::quat shapeRot = glm::normalize(bodyRot * shapeDesc.rotation);
+        switch (shapeDesc.type) {
+            case gs::ShapeType3D::Box:
+                m_DebugDraw3D.Box(center, shapeDesc.halfExtents * 2.0f, shapeRot, color);
+                break;
+            case gs::ShapeType3D::Sphere:
+                m_DebugDraw3D.Sphere(center, shapeDesc.radius, color);
+                break;
+            case gs::ShapeType3D::Capsule:
+                m_DebugDraw3D.Capsule(center, shapeDesc.radius, shapeDesc.height, shapeRot, color);
+                break;
+            case gs::ShapeType3D::Cylinder:
+                m_DebugDraw3D.Cylinder(center, shapeDesc.radius, shapeDesc.height, shapeRot, color);
+                break;
+            case gs::ShapeType3D::Plane: {
+                const float normalLength = glm::length(shapeDesc.planeNormal);
+                if (!(normalLength > 1.0e-6f)) {
+                    break;
+                }
+                const glm::vec3 localNormal = shapeDesc.planeNormal / normalLength;
+                const glm::vec3 planePoint =
+                    center + shapeRot * (localNormal * shapeDesc.planeDistance);
+                const glm::vec3 planeNormal = shapeRot * localNormal;
+                m_DebugDraw3D.Plane(planePoint, planeNormal, 5.0f, color);
+                break;
+            }
+            case gs::ShapeType3D::Mesh:
+                m_DebugDraw3D.MeshWireframe(center, shapeRot, shapeDesc.meshVertices,
+                                            shapeDesc.meshVertexCount, shapeDesc.meshIndices,
+                                            shapeDesc.meshTriangleCount * 3, color);
+                break;
+        }
+    });
+
+    // M9.6：角色控制器胶囊轮廓 + 地面/台阶探测（所见即所得调参）。
+    ctx.scene->ForEachEntity([&](gs::Entity& entity) {
+        if (!entity.active || entity.Has<gs::gui::UILayout>()) {
+            return;
+        }
+        const gs::CharacterController3D* controller =
+            entity.Get<gs::CharacterController3D>();
+        if (controller == nullptr) {
+            return;
+        }
+        glm::vec3 center = entity.transform.WorldPosition3D();
+        glm::quat rotation = WorldRotationQuat(entity.transform);
+        if (ctx.physicsSystem3D != nullptr) {
+            glm::vec3 physicsCenter{0.0f, 0.0f, 0.0f};
+            glm::quat physicsRotation{1.0f, 0.0f, 0.0f, 0.0f};
+            if (ctx.physicsSystem3D->TryGetCharacterPose(entity.id, physicsCenter,
+                                                         physicsRotation)) {
+                center = physicsCenter;
+                rotation = physicsRotation;
+            }
+        }
+        glm::vec4 bodyColor{0.45f, 0.85f, 1.0f, 0.95f}; // 空中
+        if (controller->IsGrounded()) {
+            bodyColor = glm::vec4{0.35f, 1.0f, 0.55f, 0.95f};
+        } else if (controller->IsOnSteepSlope()) {
+            bodyColor = glm::vec4{1.0f, 0.55f, 0.25f, 0.95f};
+        }
+        m_DebugDraw3D.Capsule(center, controller->radius, controller->height, rotation,
+                              bodyColor, 16, 0.02f);
+        const auto drawProbe = [&](const gs::CharacterController3D::ProbeDebug& probe,
+                                   const glm::vec4& rayColor) {
+            if (!probe.active) {
+                return;
+            }
+            m_DebugDraw3D.Line(probe.from, probe.to, rayColor, 0.02f);
+            if (probe.hit) {
+                const float n = glm::length(probe.normal);
+                if (n > 1.0e-5f) {
+                    const glm::vec3 normal = probe.normal / n;
+                    const float arrow = std::max(controller->skinWidth * 3.0f, 0.15f);
+                    m_DebugDraw3D.Line(probe.point, probe.point + normal * arrow, rayColor,
+                                       0.02f);
+                }
+            }
+        };
+        const glm::vec4 groundColor{1.0f, 0.95f, 0.4f, 0.85f};
+        const glm::vec4 stepColor{1.0f, 0.45f, 0.75f, 0.85f};
+        const glm::vec4 slopeColor{1.0f, 0.55f, 0.25f, 0.85f};
+        drawProbe(controller->GroundProbe(), groundColor);
+        drawProbe(controller->StepProbe(), stepColor);
+
+        // M9.8 编辑态调参参考线（选中角色时显示；播放态由真实探测线接管）。
+        if (ctx.IsEditable() && ctx.selection.IsSelected(entity.id)) {
+            const float halfHeight = controller->height * 0.5f;
+            const float bottomY = center.y - halfHeight;
+            if (!controller->GroundProbe().active) {
+                const float range = halfHeight + controller->skinWidth + 1.0e-3f;
+                m_DebugDraw3D.Line(center, glm::vec3{center.x, center.y - range, center.z},
+                                   groundColor, 0.02f);
+            }
+            if (!controller->StepProbe().active && controller->stepHeight > 0.0f) {
+                m_DebugDraw3D.Box(
+                    glm::vec3{center.x, bottomY + controller->stepHeight * 0.5f, center.z},
+                    glm::vec3{controller->radius * 2.0f, controller->stepHeight,
+                              controller->radius * 2.0f},
+                    rotation, stepColor, 0.02f);
+                const float bx =
+                    center.x + controller->radius + std::max(controller->radius * 0.5f, 0.08f);
+                m_DebugDraw3D.Line(glm::vec3{bx, bottomY, center.z},
+                                   glm::vec3{bx, bottomY + controller->stepHeight, center.z},
+                                   stepColor, 0.02f);
+            }
+            if (controller->slopeLimit > 0.0f) {
+                const float angle =
+                    glm::radians(std::clamp(controller->slopeLimit, 0.0f, 89.0f));
+                const float length =
+                    std::max(controller->radius * 3.0f, 0.4f) + controller->stepHeight;
+                const float horizontal = std::cos(angle) * length;
+                const float rise = std::sin(angle) * length;
+                const glm::vec3 foot{center.x, bottomY, center.z};
+                m_DebugDraw3D.Line(foot, foot + glm::vec3{horizontal, rise, 0.0f}, slopeColor,
+                                   0.02f);
+                m_DebugDraw3D.Line(foot, foot + glm::vec3{-horizontal, rise, 0.0f}, slopeColor,
+                                   0.02f);
+                m_DebugDraw3D.Line(foot, foot + glm::vec3{0.0f, rise, horizontal}, slopeColor,
+                                   0.02f);
+                m_DebugDraw3D.Line(foot, foot + glm::vec3{0.0f, rise, -horizontal}, slopeColor,
+                                   0.02f);
+            }
+        }
+    });
 }
 
 void SceneViewPanel::DrawSelectionOverlay(EditorContext& ctx) {
@@ -731,6 +1170,23 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
     }
     if (is3D) {
         ImGui::PopStyleColor();
+    }
+    ImGui::SameLine();
+    {
+        // M9.8：与 ctx.physicsWireframeVisible 及控制台 physics.toggle 共用同一开关。
+        const bool wireframe = ctx.physicsWireframeVisible;
+        if (wireframe) {
+            ImGui::PushStyleColor(ImGuiCol_Button, activeModeColor);
+        }
+        if (ImGui::SmallButton("物理线框")) {
+            TogglePhysicsWireframe(ctx);
+        }
+        if (wireframe) {
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("切换物理碰撞体/角色探测线框（与控制台 physics.toggle 同步）");
+        }
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("重置视角")) {

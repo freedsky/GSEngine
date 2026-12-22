@@ -58,6 +58,12 @@ struct AppConfig {
     //   OpenGL       = 只用 OpenGL。
     // 宿主可用命令行 --api=auto|vulkan|opengl 覆盖（见 shell/main.cpp）。
     GraphicsApi api = GraphicsApi::Auto;
+
+    // 固定步长（M9.7）：Application 的 OnFixedUpdate 与编辑器播放期物理共用同一组参数，
+    // 宿主可用命令行 --fixeddt=<秒> / --maxfixedsteps=<整数> 覆盖。
+    // 非法值（非有限/<=0、maxFixedSteps<1）启动时 WARN 并回退默认值。
+    double fixedDt = 1.0 / 60.0;
+    int maxFixedSteps = 5;
 };
 
 // 组合根：创建并持有平台/渲染服务，驱动 LayerStack。
@@ -89,6 +95,10 @@ public:
     // 两者同时开着时，实际帧率取较慢的那个。
     void SetTargetFps(int fps) noexcept;
     [[nodiscard]] int TargetFps() const noexcept;
+
+    // 校验后的固定步参数（写入 EngineContext.fixedDt / maxFixedSteps）。
+    [[nodiscard]] double FixedDt() const noexcept { return m_FixedDt; }
+    [[nodiscard]] int MaxFixedSteps() const noexcept { return m_MaxFixedSteps; }
 
 private:
     struct PendingLayer {
@@ -154,6 +164,9 @@ private:
     // 每帧都会随事件耗时抖动；拿它当基准，抖动会被一帧一帧地累加到节拍上，
     // 几十帧后必然跨过一个 vblank（实测 165Hz 下掉到 144fps）。0 表示待重新起拍。
     double m_PaceDeadline = 0.0;
+
+    double m_FixedDt = 1.0 / 60.0;
+    int m_MaxFixedSteps = 5;
 
     double m_Accumulator = 0.0;
     double m_StatsTimer = 0.0;

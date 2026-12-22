@@ -69,6 +69,10 @@ public:
     void Circle(const glm::vec2& center, float radius, const glm::vec4& color,
                 int segments = 0, float thickness = 1.0f);
 
+    // 折线（多边形边框）。points 为顶点表，closed=true 时首尾相连。
+    void Polygon(const glm::vec2* points, usize count, const glm::vec4& color,
+                 bool closed = true, float thickness = 1.0f);
+
     // 十字（实体原点标记）。size 是**半长**：Cross(p, 3) 覆盖 6×6。
     void Cross(const glm::vec2& center, float size, const glm::vec4& color,
                float thickness = 1.0f);

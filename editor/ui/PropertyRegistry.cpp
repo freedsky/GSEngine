@@ -8,6 +8,7 @@
 
 #include "editor/ui/ImGuiBackend.h"
 #include "editor/ui/GuiDrawers.h"
+#include "editor/ui/PhysicsDrawers.h"
 #include "editor/ui/Widgets.h"
 #include "framework/Animator.h"
 #include "framework/Camera.h"
@@ -352,6 +353,8 @@ void PropertyRegistry::RegisterBuiltinDrawers() {
 
         // 通用 UI 组件（UIRoot / UILayout / UIImage / UIText）：绘制器与移除桥在独立文件维护。
         RegisterGuiDrawers();
+        // 物理组件（2D/3D 刚体/碰撞体/角色控制器/平台移动器）：M9.8 绘制器与移除桥。
+        RegisterPhysicsDrawers();
         return true;
     }();
     (void)s_Done;

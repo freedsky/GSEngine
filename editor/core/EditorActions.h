@@ -95,6 +95,17 @@ enum class MeshEntityKind {
 EntityId CreateMeshEntity(EditorContext& ctx, MeshEntityKind kind);
 // M8.3：创建一台带 Camera 组件的相机实体（位于 (0, 2.5, 6) 看向原点，与兜底 3D 视角一致）。
 EntityId CreateCameraEntity(EditorContext& ctx);
+// 物理创建菜单（M9.8）：2D「静态物理矩形 / 掉落方块」与 3D「掉落立方体」。
+// 每个对象自带可见渲染 + Rigidbody/Collider，整次创建一条撤销命令。
+enum class Physics2DEntityKind {
+    StaticRectangle, // 静态物理矩形（地面/平台）
+    FallingBox,      // 掉落方块（动态刚体）
+};
+enum class Physics3DEntityKind {
+    FallingCube, // 掉落立方体（动态刚体）
+};
+EntityId CreatePhysics2DEntity(EditorContext& ctx, Physics2DEntityKind kind);
+EntityId CreatePhysics3DEntity(EditorContext& ctx, Physics3DEntityKind kind);
 bool DeleteEntity(EditorContext& ctx, EntityId id);
 EntityId DuplicateEntity(EditorContext& ctx, EntityId id);
 bool RenameEntity(EditorContext& ctx, EntityId id, const std::string& newName);
@@ -144,5 +155,10 @@ void PlayPause(EditorContext& ctx);
 void PlayResume(EditorContext& ctx);
 void PlayStep(EditorContext& ctx);
 bool PlayStop(EditorContext& ctx);
+// 释放播放期物理世界与系统（停止播放成功、编辑器关闭时调用；幂等）。
+void TeardownPlayPhysics(EditorContext& ctx);
+// 切换物理线框显示（M9.8：场景视图工具栏按钮与控制台 physics.toggle 共用）。
+// 返回切换后的可见状态，并写日志「编辑器物理: 线框显示切换为 显示/隐藏」。
+bool TogglePhysicsWireframe(EditorContext& ctx);
 
 } // namespace gs::editor

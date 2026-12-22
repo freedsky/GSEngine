@@ -105,6 +105,7 @@
     <ClCompile Include="editor\ui\Widgets.cpp" />
     <ClCompile Include="editor\ui\PropertyRegistry.cpp" />
     <ClCompile Include="editor\ui\GuiDrawers.cpp" />
+    <ClCompile Include="editor\ui\PhysicsDrawers.cpp" />
     <ClCompile Include="editor\ui\ConsolePanel.cpp" />
     <ClCompile Include="editor\ui\HierarchyPanel.cpp" />
     <ClCompile Include="editor\ui\InspectorPanel.cpp" />
@@ -133,6 +134,7 @@
     <ClInclude Include="editor\ui\Widgets.h" />
     <ClInclude Include="editor\ui\PropertyRegistry.h" />
     <ClInclude Include="editor\ui\GuiDrawers.h" />
+    <ClInclude Include="editor\ui\PhysicsDrawers.h" />
     <ClInclude Include="editor\ui\ConsolePanel.h" />
     <ClInclude Include="editor\ui\HierarchyPanel.h" />
     <ClInclude Include="editor\ui\InspectorPanel.h" />

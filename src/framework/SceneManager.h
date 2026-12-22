@@ -33,6 +33,12 @@ enum class SceneTransition {
 // 对齐验收标准）。过渡期间 IsTransitioning() 为 true，游戏层应据此忽略输入。
 class SceneManager {
 public:
+    SceneManager();
+    ~SceneManager();
+
+    SceneManager(const SceneManager&) = delete;
+    SceneManager& operator=(const SceneManager&) = delete;
+
     // ---- 栈操作 ----
 
     // 压入新场景（成为新的栈顶）。nullptr 被忽略。
@@ -89,11 +95,24 @@ public:
     // 单侧淡入/淡出时长（秒）。总时长 = 2×。
     float FadeSeconds = 0.125f;
 
+    // M9.7：场景挂接物理开关（默认 true；Push 入栈时生效，已入栈场景不受影响）。
+    void SetPhysicsEnabled(bool enabled) noexcept { m_PhysicsEnabled = enabled; }
+    [[nodiscard]] bool IsPhysicsEnabled() const noexcept { return m_PhysicsEnabled; }
+
+    // 场景挂接物理的固定步长配置（Push 入栈时生效；非法值忽略并保持原配置）。
+    void SetPhysicsFixedStep(float fixedDt, int maxSubSteps) noexcept;
+    [[nodiscard]] float PhysicsFixedDt() const noexcept { return m_PhysicsFixedDt; }
+    [[nodiscard]] int PhysicsMaxSubSteps() const noexcept { return m_PhysicsMaxSubSteps; }
+
 private:
+    struct Entry;
+    std::unique_ptr<Entry> MakeEntry(std::unique_ptr<Scene> scene);
     void AdvanceTransition(float deltaSeconds);
     void ApplyPendingReplace();
 
-    std::vector<std::unique_ptr<Scene>> m_Stack;
+    // Entry 拥有 Scene 与随场景挂接的 2D/3D 物理世界、系统与角色桥接。
+    // 声明为 unique_ptr<Entry>：Entry 定义在 .cpp，头文件不暴露物理后端依赖。
+    std::vector<std::unique_ptr<Entry>> m_Stack;
 
     // Replace 期间暂存"接下来要上的场景"——淡出结束前它不参与任何更新/渲染。
     std::unique_ptr<Scene> m_PendingScene;
@@ -101,6 +120,10 @@ private:
     SceneTransition m_Transition = SceneTransition::None;
     float m_TransitionTime = 0.0f;
     float m_FadeAlpha = 0.0f;
+    bool m_PhysicsEnabled = true;
+    float m_PhysicsFixedDt = 1.0f / 60.0f;
+    int m_PhysicsMaxSubSteps = 5;
+    bool m_BackendRetained = false;
 };
 
 } // namespace gs

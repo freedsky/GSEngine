@@ -1,0 +1,800 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Ground",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [0.0, -0.25, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [32.0, 0.5, 14.0],
+          "color": [0.25, 0.28, 0.34, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [32.0, 0.5, 14.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Stair1",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-11.65, 0.15, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.7, 0.3, 3.0],
+          "color": [0.72, 0.66, 0.36, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.7, 0.3, 3.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Stair2",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-10.95, 0.3, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.7, 0.6, 3.0],
+          "color": [0.76, 0.7, 0.4, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.7, 0.6, 3.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Stair3",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-10.25, 0.45, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.7, 0.9, 3.0],
+          "color": [0.8, 0.74, 0.44, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.7, 0.9, 3.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Stair4",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-9.55, 0.6, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.7, 1.2, 3.0],
+          "color": [0.84, 0.78, 0.48, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.7, 1.2, 3.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Stair5",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-8.85, 0.75, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.7, 1.5, 3.0],
+          "color": [0.88, 0.82, 0.52, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.7, 1.5, 3.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "StairDeck",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-7.65, 0.75, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [1.7, 1.5, 3.0],
+          "color": [0.52, 0.62, 0.42, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [1.7, 1.5, 3.0],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Ramp45",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-2.894, 1.334, -3.0],
+        "rot": 0.785398,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [4.0, 0.3, 2.4],
+          "color": [0.48, 0.66, 0.78, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [4.0, 0.3, 2.4],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.2,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "RampTopPlateau",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-0.493, 1.425, -3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [2.186, 2.85, 2.4],
+          "color": [0.38, 0.48, 0.52, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [2.186, 2.85, 2.4],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.2,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "RampSideWall",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-2.5, 2.0, -4.3],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [6.2, 4.0, 0.2],
+          "color": [0.82, 0.36, 0.34, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [6.2, 4.0, 0.2],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "CeilingRoof",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [2.2, 2.55, 3.3],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [3.0, 0.3, 3.0],
+          "color": [0.78, 0.48, 0.26, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [3.0, 0.3, 3.0],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "CeilingPost1",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [0.95, 1.2, 2.05],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.25, 2.4, 0.25],
+          "color": [0.55, 0.55, 0.58, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.25, 2.4, 0.25],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "CeilingPost2",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [3.45, 1.2, 2.05],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.25, 2.4, 0.25],
+          "color": [0.55, 0.55, 0.58, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.25, 2.4, 0.25],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "CeilingPost3",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [0.95, 1.2, 4.55],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.25, 2.4, 0.25],
+          "color": [0.55, 0.55, 0.58, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.25, 2.4, 0.25],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "CeilingPost4",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [3.45, 1.2, 4.55],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.25, 2.4, 0.25],
+          "color": [0.55, 0.55, 0.58, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [0.25, 2.4, 0.25],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "MovingPlatform",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [7.8, 0.3, -1.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [3.2, 0.6, 2.4],
+          "color": [0.64, 0.46, 0.88, 1.0]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "kinematic",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": false
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [3.2, 0.6, 2.4],
+          "radius": 0.3,
+          "height": 1.0,
+          "offset": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        },
+        {
+          "type": "PlatformMover3D",
+          "axis": [1.0, 0.0, 0.0],
+          "distance": 1.8,
+          "speed": 1.2,
+          "rotationAxis": [0.0, 1.0, 0.0],
+          "rotationSpeed": 18.0
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "PlatformMarker",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [1.0, 0.45, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 16
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.4, 0.3, 0.4],
+          "color": [0.95, 0.85, 0.3, 1.0]
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Player",
+      "tag": "char3d",
+      "active": true,
+      "transform": {
+        "pos": [-13.2, 0.9, 3.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [0.5, 1.8, 0.5],
+          "color": [0.36, 0.92, 0.55, 1.0]
+        },
+        {
+          "type": "CharacterController3D",
+          "radius": 0.3,
+          "height": 1.8,
+          "moveSpeed": 4.0,
+          "jumpHeight": 1.0,
+          "slopeLimit": 45.0,
+          "stepHeight": 0.3,
+          "skinWidth": 0.02,
+          "coyoteTime": 0.1,
+          "airControl": 0.75,
+          "mass": 80.0,
+          "friction": 0.2,
+          "enhancedSticking": false,
+          "layer": 1073741824,
+          "mask": 4294967295
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Camera",
+      "tag": "",
+      "active": true,
+      "transform": {
+        "euler": [-0.7, 0.0, 0.0],
+        "pos": [0.0, 11.0, 17.0],
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "Camera",
+          "projection": "perspective",
+          "fovY": 60.0,
+          "near": 0.1,
+          "far": 100.0,
+          "orthoSize": 120.0,
+          "priority": 0,
+          "clearColor": [0.1, 0.11, 0.13, 1.0]
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@
 #include "framework/MeshRenderer.h"
 #include "framework/SceneDrawVisitor.h"
 #include "framework/gui/UILayout.h"
+#include "framework/physics/IPhysicsSystem.h"
 #include "render/Sprite.h"
 #include "render/Texture.h"
 
@@ -72,6 +73,23 @@ void Scene::Update(float deltaSeconds) {
     //    这里不判 active：矩阵刷新很便宜（脏才重算），禁用实体的子节点仍要正确显示。
     RefreshTransforms();
 
+    // 1.5) 物理三拍：实体 Transform → 物理 → 物理写回（在组件 Update 之前，§3.4）。
+    for (IPhysicsSystem* system : m_PhysicsSystems) {
+        if (system != nullptr) {
+            system->PreStep(*this);
+        }
+    }
+    for (IPhysicsSystem* system : m_PhysicsSystems) {
+        if (system != nullptr) {
+            system->Step(deltaSeconds);
+        }
+    }
+    for (IPhysicsSystem* system : m_PhysicsSystems) {
+        if (system != nullptr) {
+            system->PostStep(*this);
+        }
+    }
+
     // 2) 组件更新（Entity::Update 内部会跳过 active=false 的实体）。
     m_Entities.ForEach([deltaSeconds](std::unique_ptr<Entity>& entity) {
         entity->Update(deltaSeconds);
@@ -91,6 +109,38 @@ void Scene::RefreshTransforms() {
 
 void Scene::FlushPendingDestroy() {
     FlushDestroyQueue();
+}
+
+void Scene::AddPhysicsSystem(IPhysicsSystem* system) {
+    if (system == nullptr) {
+        return;
+    }
+    if (std::find(m_PhysicsSystems.begin(), m_PhysicsSystems.end(), system) ==
+        m_PhysicsSystems.end()) {
+        m_PhysicsSystems.push_back(system);
+    }
+}
+
+void Scene::RemovePhysicsSystem(IPhysicsSystem* system) {
+    if (system == nullptr) {
+        return;
+    }
+    m_PhysicsSystems.erase(
+        std::remove(m_PhysicsSystems.begin(), m_PhysicsSystems.end(), system),
+        m_PhysicsSystems.end());
+}
+
+void Scene::QueuePhysicsEvent(std::unique_ptr<Event> event) {
+    if (event == nullptr) {
+        return;
+    }
+    m_PendingPhysicsEvents.push_back(std::move(event));
+}
+
+std::vector<std::unique_ptr<Event>> Scene::DrainPhysicsEvents() {
+    std::vector<std::unique_ptr<Event>> drained;
+    drained.swap(m_PendingPhysicsEvents);
+    return drained;
 }
 
 void Scene::CollectDrawables(ISceneDrawVisitor& visitor) {
@@ -133,7 +183,10 @@ void Scene::Clear() {
         entity->ClearComponents();
     });
     m_Entities.Clear();
+    // 物理系统是外部持有的非拥有指针：组件已全部清空，继续挂着会留下针对旧实体的悬空状态。
+    m_PhysicsSystems.clear();
     m_PendingDestroy.clear();
+    m_PendingPhysicsEvents.clear();
     m_NextOrder = 1;
 }
 

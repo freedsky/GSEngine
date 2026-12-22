@@ -1,6 +1,8 @@
 #include "editor/core/EditorCommands.h"
 
+#include <cmath>
 #include <format>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -10,6 +12,7 @@
 #include "editor/core/EditorContext.h"
 #include "foundation/Console.h"
 #include "framework/Scene.h"
+#include "physics/PhysicsSettings.h"
 #include "platform/Window.h"
 
 namespace gs::editor {
@@ -43,6 +46,10 @@ void RegisterEditorCommands(EditorContext& ctx) {
     ctx.console.Register(
         "edit.open", "edit.open <path>   打开场景（相对 assets/ 的路径或绝对路径）",
         [&ctx](Console& out, const std::vector<std::string>& args) {
+            if (!ctx.IsEditable()) {
+                out.Print("播放中不能打开场景，请先停止播放");
+                return;
+            }
             if (args.empty()) {
                 out.Print("用法: edit.open <path>（例如 edit.open scenes/demo.scene）");
                 return;
@@ -57,12 +64,20 @@ void RegisterEditorCommands(EditorContext& ctx) {
 
     ctx.console.Register("edit.new", "edit.new   新建空场景（清空选中与撤销栈）",
                          [&ctx](Console& out, const std::vector<std::string>&) {
+                             if (!ctx.IsEditable()) {
+                                 out.Print("播放中不能新建场景，请先停止播放");
+                                 return;
+                             }
                              NewScene(ctx);
                              out.Print("已新建空场景");
                          });
 
     ctx.console.Register("edit.reload", "edit.reload   重新加载当前场景文件",
                          [&ctx](Console& out, const std::vector<std::string>&) {
+                             if (!ctx.IsEditable()) {
+                                 out.Print("播放中不能重载场景，请先停止播放");
+                                 return;
+                             }
                              if (ReloadScene(ctx)) {
                                  out.Print(std::format("已重新加载: {}（{} 个实体）",
                                                        ctx.files.Path(),
@@ -76,6 +91,10 @@ void RegisterEditorCommands(EditorContext& ctx) {
 
     ctx.console.Register("edit.save", "edit.save   保存到当前场景路径（Ctrl+S）",
                          [&ctx](Console& out, const std::vector<std::string>&) {
+                             if (!ctx.IsEditable()) {
+                                 out.Print("播放中不能保存场景，请先停止播放");
+                                 return;
+                             }
                              if (!ctx.files.HasPath()) {
                                  out.Print("当前场景没有文件路径，请使用 edit.saveas <path>");
                                  return;
@@ -93,6 +112,10 @@ void RegisterEditorCommands(EditorContext& ctx) {
     ctx.console.Register(
         "edit.saveas", "edit.saveas <path>   另存为（纯文件名存到 scenes/，自动补 .scene）",
         [&ctx](Console& out, const std::vector<std::string>& args) {
+            if (!ctx.IsEditable()) {
+                out.Print("播放中不能另存为，请先停止播放");
+                return;
+            }
             if (args.empty()) {
                 out.Print("用法: edit.saveas <文件名或路径>（例如 edit.saveas test_m3）");
                 return;
@@ -241,14 +264,14 @@ void RegisterEditorCommands(EditorContext& ctx) {
                              out.Print(ctx.play.IsPlaying() ? "继续播放" : "当前没有暂停");
                          });
 
-    ctx.console.Register("step", "step   单步推进一帧（仅暂停时有效，1/60 秒）",
+    ctx.console.Register("step", "step   单步推进一帧（仅暂停时有效，步长取固定步长配置）",
                          [&ctx](Console& out, const std::vector<std::string>&) {
                              if (!ctx.play.CanStep()) {
                                  out.Print("先暂停才能单步");
                                  return;
                              }
                              PlayStep(ctx);
-                             out.Print("单步推进 1/60 秒");
+                             out.Print(std::format("单步推进 {:.5f} 秒", ctx.engine.fixedDt));
                          });
 
     ctx.console.Register("stop", "stop   停止播放并还原到进入播放前的快照",
@@ -263,6 +286,102 @@ void RegisterEditorCommands(EditorContext& ctx) {
                                  out.Print("停止失败：快照无法还原，场景与播放状态保持不变");
                              }
                          });
+
+    // ---- 物理（M9.7）----
+    ctx.console.Register(
+        "physics.dump", "physics.dump   打印实体 → 物理体对账表（绑定/角色/未绑定）",
+        [&ctx](Console& out, const std::vector<std::string>&) {
+            if (ctx.scene == nullptr ||
+                (ctx.physicsSystem2D == nullptr && ctx.physicsSystem3D == nullptr)) {
+                out.Print("physics.dump: 当前没有运行中的物理系统（请先 play 进入播放）");
+                return;
+            }
+            std::string table;
+            if (ctx.physicsSystem2D != nullptr) {
+                table += ctx.physicsSystem2D->DumpBindings(*ctx.scene);
+            }
+            if (ctx.physicsSystem3D != nullptr) {
+                table += ctx.physicsSystem3D->DumpBindings(*ctx.scene);
+            }
+            std::istringstream lines(table);
+            std::string line;
+            while (std::getline(lines, line)) {
+                if (line.empty()) {
+                    continue;
+                }
+                out.Print(line);
+                GS_LOG_INFO("physics.dump: {}", line);
+            }
+        });
+
+    ctx.console.Register(
+        "physics.toggle", "physics.toggle   切换物理碰撞体线框显示",
+        [&ctx](Console& out, const std::vector<std::string>&) {
+            const bool visible = TogglePhysicsWireframe(ctx);
+            out.Print(std::format("物理线框: {}", visible ? "显示" : "隐藏"));
+        });
+
+    ctx.console.Register(
+        "physics.gravity",
+        "physics.gravity [x,y,z]   查看或设置重力（3D 按 m/s²；2D 自动换算为 px/s² 且 Y 取反）",
+        [&ctx](Console& out, const std::vector<std::string>& args) {
+            if (args.empty()) {
+                if (ctx.physicsSystem3D != nullptr) {
+                    const glm::vec3 g = ctx.physicsSystem3D->Gravity();
+                    out.Print(std::format("当前 3D gravity = ({:.2f}, {:.2f}, {:.2f}) m/s^2",
+                                          g.x, g.y, g.z));
+                }
+                if (ctx.physicsSystem2D != nullptr) {
+                    const glm::vec2 g = ctx.physicsSystem2D->Gravity();
+                    out.Print(std::format("当前 2D gravity = ({:.2f}, {:.2f}) px/s^2", g.x,
+                                          g.y));
+                }
+                if (ctx.physicsSystem2D == nullptr && ctx.physicsSystem3D == nullptr) {
+                    out.Print("physics.gravity: 当前没有运行中的物理系统（请先 play 进入播放）");
+                }
+                return;
+            }
+            if (ctx.physicsSystem2D == nullptr && ctx.physicsSystem3D == nullptr) {
+                out.Print("physics.gravity: 当前没有运行中的物理系统（请先 play 进入播放）");
+                return;
+            }
+            std::string joined = JoinArgsFrom(args, 0);
+            for (char& c : joined) {
+                if (c == ',') {
+                    c = ' ';
+                }
+            }
+            std::istringstream input(joined);
+            double x = 0.0;
+            double y = 0.0;
+            double z = 0.0;
+            std::string extra;
+            if (!(input >> x >> y >> z) || (input >> extra) || !std::isfinite(x) ||
+                !std::isfinite(y) || !std::isfinite(z)) {
+                out.Print("用法: physics.gravity x,y,z（三个有限数值，例如 physics.gravity 0,-9.8,0）");
+                return;
+            }
+            const glm::vec3 g3{static_cast<float>(x), static_cast<float>(y),
+                               static_cast<float>(z)};
+            const glm::vec2 g2 = PhysicsGravity2DFrom3D(g3);
+            bool applied = false;
+            if (ctx.physicsSystem3D != nullptr) {
+                applied = ctx.physicsSystem3D->SetGravity(g3) || applied;
+            }
+            if (ctx.physicsSystem2D != nullptr) {
+                applied = ctx.physicsSystem2D->SetGravity(g2) || applied;
+            }
+            if (!applied) {
+                out.Print("physics.gravity: 重力设置失败（含非有限值或世界不可用）");
+                return;
+            }
+            const std::string message = std::format(
+                "physics.gravity: 3D=({:.2f}, {:.2f}, {:.2f}) m/s^2；2D=({:.2f}, {:.2f}) px/s^2"
+                "（2D Y 向下，自动按 -y×{} 换算）",
+                g3.x, g3.y, g3.z, g2.x, g2.y, kPixelsPerMeter);
+            out.Print(message);
+            GS_LOG_INFO("{}", message);
+        });
 
     ctx.console.Register("quit", "quit   退出编辑器",
                          [&ctx](Console& out, const std::vector<std::string>&) {

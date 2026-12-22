@@ -8,6 +8,7 @@ struct EditorContext;
 //   edit.open / edit.new / edit.reload / edit.save / edit.saveas  （场景文件）
 //   edit.undo / edit.redo / edit.create / edit.delete / edit.dup / edit.rename / edit.select（编辑）
 //   play / pause / resume / step / stop（播放模式）
+//   physics.dump / physics.toggle / physics.gravity（物理诊断与调参，M9.7）
 //   scene / quit（诊断与退出）
 // 引擎内置的 help / clear 随 gs::Console 构造即存在；prof 由
 // RegisterProfilerCommands 单独注册（EditorLayer::OnAttach 里调用）。

@@ -24,10 +24,11 @@
 namespace gs {
 namespace {
 
-// 与 docs/CONVENTIONS.md 第 6 节保持一致。
-constexpr double kFixedDt = 1.0 / 60.0;
+// 默认值与 docs/CONVENTIONS.md 第 6 节保持一致（AppConfig 可覆盖，见 FixedDt/MaxFixedSteps）。
+constexpr double kDefaultFixedDt = 1.0 / 60.0;
+constexpr int kDefaultMaxFixedSteps = 5;
+constexpr int kMaxAllowedFixedSteps = 1000;
 constexpr double kMaxFrameSeconds = 0.25;   // 单帧上限，防死亡螺旋
-constexpr int kMaxFixedSteps = 5;           // 单帧最多追 5 步
 constexpr double kStatsInterval = 2.0;
 
 // 限速时留给"精调"的余量。
@@ -66,6 +67,20 @@ constexpr int kMaxTargetFps = 1000;
 Application::Application(const AppConfig& config) : m_Config(config) {
     // -1 表示"待定"：刷新率要等窗口建好才知道，解析在 Initialize() 里做完。
     m_TargetFps = m_Config.targetFps;
+
+    m_FixedDt = m_Config.fixedDt;
+    if (!std::isfinite(m_FixedDt) || !(m_FixedDt > 0.0) || m_FixedDt > 1.0) {
+        GS_LOG_WARN("固定步长配置非法（fixedDt={}），回退默认 {:.5f}s", m_Config.fixedDt,
+                    kDefaultFixedDt);
+        m_FixedDt = kDefaultFixedDt;
+    }
+    m_MaxFixedSteps = m_Config.maxFixedSteps;
+    if (m_MaxFixedSteps < 1 || m_MaxFixedSteps > kMaxAllowedFixedSteps) {
+        GS_LOG_WARN("固定步长配置非法（maxFixedSteps={}，合法范围 1..{}），回退默认 {}",
+                    m_Config.maxFixedSteps, kMaxAllowedFixedSteps, kDefaultMaxFixedSteps);
+        m_MaxFixedSteps = kDefaultMaxFixedSteps;
+    }
+    GS_LOG_INFO("固定步长配置: fixedDt={:.5f}s maxFixedSteps={}", m_FixedDt, m_MaxFixedSteps);
 
     if (!Initialize()) {
         GS_LOG_ERROR("Application 初始化失败");
@@ -183,6 +198,8 @@ bool Application::Initialize() {
     // 构造服务集合。引用绑定到这里创建的服务，生命周期由成员声明顺序保证。
     m_Context = std::make_unique<EngineContext>(EngineContext{
         *m_Window, *m_Input, *m_Device, *m_Audio, *m_Resources, m_Backend->Api()});
+    m_Context->fixedDt = static_cast<float>(m_FixedDt);
+    m_Context->maxFixedSteps = m_MaxFixedSteps;
 
     // 默认"渲染目标 = 窗口"；开启虚拟分辨率后再覆盖 renderSize。
     m_Context->renderSize = m_Window->Size();
@@ -345,17 +362,17 @@ void Application::Update(float frameSeconds) {
         // 子区段：固定步长循环跑了几轮是帧时间抖动的常见来源
         // （上一帧欠了两步，这一帧就要补），单独计时才看得出来。
         GS_PROFILE_SCOPE("Update/Fixed");
-        while (m_Accumulator >= kFixedDt && steps < kMaxFixedSteps) {
+        while (m_Accumulator >= m_FixedDt && steps < m_MaxFixedSteps) {
             for (auto& layer : m_Layers) {
-                layer->OnFixedUpdate(static_cast<float>(kFixedDt));
+                layer->OnFixedUpdate(static_cast<float>(m_FixedDt));
             }
-            m_Accumulator -= kFixedDt;
+            m_Accumulator -= m_FixedDt;
             ++steps;
         }
     }
 
     // 追不上就丢弃剩余时间，宁可变慢也不卡死。
-    if (steps == kMaxFixedSteps) {
+    if (steps == m_MaxFixedSteps) {
         m_Accumulator = 0.0;
     }
     m_FixedStepsLastFrame = steps;

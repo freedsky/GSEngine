@@ -3,12 +3,15 @@
 // 参数：
 //   --api=opengl   仅接受 opengl（编辑器一期强制 OpenGL：imgui_impl_vulkan 尚未编入）
 //   --open=<path>  启动后打开的场景路径（相对 assets/ 或绝对路径）
+//   --fixeddt=<秒> 覆盖固定步长（默认 1/60）
+//   --maxfixedsteps=<n> 覆盖单帧最大固定步数（默认 5）
 //
 // 注意：
 //   - 不挂 ConsoleLayer（F1 会与 ImGui 抢键，且控制台走引擎自己的文本管线）；
 //     命令输入在编辑器的控制台面板（ConsolePanel）。
 //   - 不使用 virtualWidth/virtualHeight：编辑器要按窗口实际像素画界面。
 
+#include <charconv>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -29,10 +32,16 @@ int main(int argc, char** argv) {
     gs::editor::ConsolePanel::InstallLogCapture();
 
     std::string sceneToOpen;
+    bool hasFixedDt = false;
+    double fixedDt = 1.0 / 60.0;
+    bool hasMaxFixedSteps = false;
+    int maxFixedSteps = 5;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         constexpr std::string_view kApiPrefix = "--api=";
         constexpr std::string_view kOpenPrefix = "--open=";
+        constexpr std::string_view kFixedDtPrefix = "--fixeddt=";
+        constexpr std::string_view kMaxStepsPrefix = "--maxfixedsteps=";
 
         if (arg.starts_with(kApiPrefix)) {
             const std::string_view value = arg.substr(kApiPrefix.size());
@@ -44,6 +53,26 @@ int main(int argc, char** argv) {
             }
         } else if (arg.starts_with(kOpenPrefix)) {
             sceneToOpen = std::string{arg.substr(kOpenPrefix.size())};
+        } else if (arg.starts_with(kFixedDtPrefix)) {
+            const std::string_view value = arg.substr(kFixedDtPrefix.size());
+            double parsed = 0.0;
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (result.ec == std::errc{} && result.ptr == value.data() + value.size()) {
+                fixedDt = parsed;
+                hasFixedDt = true;
+            } else {
+                GS_LOG_WARN("无法解析 --fixeddt 参数: {}（应为秒数，如 0.0166667）", arg);
+            }
+        } else if (arg.starts_with(kMaxStepsPrefix)) {
+            const std::string_view value = arg.substr(kMaxStepsPrefix.size());
+            int parsed = 0;
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (result.ec == std::errc{} && result.ptr == value.data() + value.size()) {
+                maxFixedSteps = parsed;
+                hasMaxFixedSteps = true;
+            } else {
+                GS_LOG_WARN("无法解析 --maxfixedsteps 参数: {}（应为整数）", arg);
+            }
         }
     }
 
@@ -58,6 +87,12 @@ int main(int argc, char** argv) {
             .depthBuffer = false,
             .api = gs::GraphicsApi::OpenGL,
         };
+        if (hasFixedDt) {
+            config.fixedDt = fixedDt;
+        }
+        if (hasMaxFixedSteps) {
+            config.maxFixedSteps = maxFixedSteps;
+        }
 
         gs::Application app(config);
         if (!app.IsValid()) {

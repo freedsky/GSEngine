@@ -40,7 +40,8 @@ GSEngine/
 ├── GSEngineEditor.vcxproj   ② 编辑器 exe（ImGui 基础版，M4 体验已落地；当前唯一可直接运行的工程）
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
-│   └── framework/           场景、瓦片、UI 组件、数据表、存档设施
+│   ├── physics/             物理抽象层：IPhysicsWorld2D/3D、设置、查询、碰撞事件；backend/{box2d,jolt} 是唯一接触第三方物理库的地方
+│   └── framework/           场景、瓦片、UI 组件、数据表、存档设施、物理组件（physics/：刚体/碰撞体/角色控制器/平台移动器）
 ├── shell/                   历史宿主层（保留在磁盘，未纳入解决方案、不参与构建）：main.cpp + EngineShellLayer（2D 自检）+ Scene3DLayer（原 --scene=3d 的 3D 示例 + 2D HUD）
 ├── editor/                  编辑器源码：main.cpp + EditorLayer + core/（不依赖 imgui）+ ui/（只在这里 include imgui）
 ├── assets/                  引擎运行时需要的最小资源
@@ -52,13 +53,19 @@ GSEngine/
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
 │   ├── fonts/NotoSansSC-Regular.otf 编辑器 ImGui 界面中文字体（OFL 1.1，见同目录 LICENSE）
 │   ├── scenes/demo.scene            编辑器验收用的最小样例场景（8 个实体，v1 格式）
-│   ├── scenes/demo_mixed.scene      2D/3D/UI 混合验收场景（5 个实体，v2：旋转精灵 + 贴图立方体 + 相机 + UI 按钮）
+│   ├── scenes/demo_mixed.scene      2D/3D/UI 混合验收场景（5 个实体，v2：带静态物理碰撞体的旋转精灵 + 贴图立方体 + 相机 + UI 按钮）
+│   ├── scenes/demo_stack.scene      2D 积木堆回滚验收场景（7 个实体：地面 + 5 块积木堆 + 角色推块者）
+│   ├── scenes/demo_physics2d.scene  2D 物理验收场景（地面/斜坡、箱/球/胶囊/凸多边形/复合形状、trigger）
+│   ├── scenes/demo_physics3d.scene  3D 物理验收场景（地面/斜坡、箱/球/胶囊/圆柱、mesh/plane、触发与过滤）
+│   ├── scenes/demo_char2d.scene     2D 角色控制器验收场景（斜坡/台阶/窄台/移动平台/推挤）
+│   ├── scenes/demo_char3d.scene     3D 角色控制器验收场景（台阶/斜坡/低顶/移动平台）
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
 ├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）
 ├── log/添加Vulkan图形库支持.md      双后端的方案、里程碑与每轮实施记录
 ├── log/添加引擎编辑器.md            编辑器的方案评审、里程碑与每轮实施记录
-└── third_party/             SDL3 / glad / glm / stb / nlohmann / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）
+├── log/添加物理引擎.md              物理引擎（Box2D/Jolt）的方案、里程碑与每轮实施记录
+└── third_party/             SDL3 / glad / glm / stb / nlohmann / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）/ **Box2D v3.2 + Jolt Physics 5.7.0**（2D/3D 物理，已编进库）
 ```
 
 > **Shell 已移出解决方案（2026-12-20）**：`GSEngineShell.vcxproj` / `.filters` 与 `shell/` 全部保留在磁盘，
@@ -192,6 +199,8 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 | `assets/scenes/demo.scene` | 仅影响编辑器：首次启动没有可打开的样例场景，回退为空场景（仍可运行） |
 | `assets/data/input.json` | 按键映射为空，所有 `InputAction` 都读不到 |
 | `assets/data/audio.json` | 只影响"按名字播放"；可以完全不提供，改用路径直接播 |
+| `third_party/licenses/box2d.txt` | 仅影响合规发布：缺失 Box2D v3.2.0（MIT）许可与版权声明（不影响编译运行） |
+| `third_party/licenses/jolt.txt` | 仅影响合规发布：缺失 Jolt Physics 5.7.0（MIT）许可与版权声明（不影响编译运行） |
 
 > 字体说明：`yahei16` 是从系统字体烘焙出的**位图产物**，仓库里不含 TTF。
 > 若要公开发布，请换成 OFL/CC0 授权的字体重新烘焙（母工程的 `tools/fonts/FontBaker` 可以做这件事）。

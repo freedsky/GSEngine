@@ -1,0 +1,1015 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Ground",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          0.0,
+          -0.2,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            24.0,
+            0.4,
+            6.0
+          ],
+          "color": [
+            0.32,
+            0.37,
+            0.45,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            24.0,
+            0.4,
+            6.0
+          ],
+          "radius": 0.5,
+          "offset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.8,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ramp",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          4.0,
+          0.9,
+          0.0
+        ],
+        "rot": -0.35,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            4.5,
+            0.25,
+            2.6
+          ],
+          "color": [
+            0.55,
+            0.62,
+            0.72,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            4.5,
+            0.25,
+            2.6
+          ],
+          "radius": 0.5,
+          "offset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.2,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "DropCube",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -1.5,
+          5.5,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "color": [
+            0.94,
+            0.35,
+            0.32,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "radius": 0.5,
+          "offset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.05
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "SlidingCube",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          2.87,
+          1.9,
+          0.0
+        ],
+        "rot": -0.35,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            0.8,
+            0.8,
+            0.8
+          ],
+          "color": [
+            0.36,
+            0.86,
+            0.48,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            0.8,
+            0.8,
+            0.8
+          ],
+          "radius": 0.5,
+          "offset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.25,
+          "restitution": 0.05
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "TriggerZone",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -4.5,
+          0.7,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            1.2,
+            1.2,
+            1.2
+          ],
+          "color": [
+            0.25,
+            0.9,
+            0.9,
+            0.35
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            1.2,
+            1.2,
+            1.2
+          ],
+          "radius": 0.5,
+          "offset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "isTrigger": true,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Camera",
+      "tag": "",
+      "active": true,
+      "transform": {
+        "euler": [
+          -0.11375,
+          0.0,
+          0.0
+        ],
+        "pos": [
+          0.0,
+          3.2,
+          10.5
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "Camera",
+          "projection": "perspective",
+          "fovY": 60.0,
+          "near": 0.1,
+          "far": 100.0,
+          "orthoSize": 120.0,
+          "priority": 0,
+          "clearColor": [
+            0.1,
+            0.11,
+            0.13,
+            1.0
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "CapsuleDrop",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -7.5,
+          2.5,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            0.7,
+            1.4,
+            0.7
+          ],
+          "color": [
+            0.72,
+            0.45,
+            0.95,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "capsule",
+          "size": [
+            0.7,
+            1.4,
+            0.7
+          ],
+          "radius": 0.35,
+          "height": 1.4,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.05
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "CylinderDrop",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -9.5,
+          2.5,
+          1.2
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            0.8,
+            1.2,
+            0.8
+          ],
+          "color": [
+            0.2,
+            0.75,
+            0.85,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "cylinder",
+          "size": [
+            0.8,
+            1.2,
+            0.8
+          ],
+          "radius": 0.4,
+          "height": 1.2,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.05
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "MeshPlatform",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          9.5,
+          0.3,
+          -1.6
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            2.4,
+            0.6,
+            2.4
+          ],
+          "color": [
+            0.85,
+            0.65,
+            0.25,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "mesh",
+          "size": [
+            2.4,
+            0.6,
+            2.4
+          ],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.6,
+          "restitution": 0.0,
+          "meshVertices": [
+            [
+              -1.2,
+              -0.3,
+              -1.2
+            ],
+            [
+              1.2,
+              -0.3,
+              -1.2
+            ],
+            [
+              -1.2,
+              0.3,
+              -1.2
+            ],
+            [
+              1.2,
+              0.3,
+              -1.2
+            ],
+            [
+              -1.2,
+              -0.3,
+              1.2
+            ],
+            [
+              1.2,
+              -0.3,
+              1.2
+            ],
+            [
+              -1.2,
+              0.3,
+              1.2
+            ],
+            [
+              1.2,
+              0.3,
+              1.2
+            ]
+          ],
+          "meshIndices": [
+            0,
+            1,
+            3,
+            0,
+            3,
+            2,
+            4,
+            6,
+            7,
+            4,
+            7,
+            5,
+            0,
+            4,
+            5,
+            0,
+            5,
+            1,
+            2,
+            3,
+            7,
+            2,
+            7,
+            6,
+            0,
+            2,
+            6,
+            0,
+            6,
+            4,
+            1,
+            5,
+            7,
+            1,
+            7,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "CubeOnMesh",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          9.5,
+          3.0,
+          -1.6
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            0.6,
+            0.6,
+            0.6
+          ],
+          "color": [
+            0.95,
+            0.55,
+            0.25,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            0.6,
+            0.6,
+            0.6
+          ],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.05
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "FilterPlatform",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -6.5,
+          1.0,
+          1.8
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            2.4,
+            0.3,
+            1.6
+          ],
+          "color": [
+            0.35,
+            0.55,
+            0.85,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            2.4,
+            0.3,
+            1.6
+          ],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 4,
+          "mask": 4,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "GhostCube",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -6.5,
+          3.5,
+          1.8
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            0.6,
+            0.6,
+            0.6
+          ],
+          "color": [
+            0.9,
+            0.3,
+            0.75,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "box",
+          "size": [
+            0.6,
+            0.6,
+            0.6
+          ],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 2,
+          "mask": 1,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.05
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "PlaneWall",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [
+          -10.5,
+          1.5,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "texture": "",
+          "size": [
+            0.12,
+            3.0,
+            6.0
+          ],
+          "color": [
+            0.3,
+            0.42,
+            0.62,
+            1.0
+          ]
+        },
+        {
+          "type": "Rigidbody3D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "allowSleep": true
+        },
+        {
+          "type": "Collider3D",
+          "shape": "plane",
+          "size": [
+            0.12,
+            3.0,
+            6.0
+          ],
+          "radius": 0.5,
+          "height": 1.0,
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0,
+          "planeNormal": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "planeDistance": 0.0
+        }
+      ]
+    }
+  ]
+}

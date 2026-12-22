@@ -1,0 +1,498 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Ground",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [480.0, 490.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [760.0, 24.0],
+          "layer": 1,
+          "color": [0.32, 0.37, 0.45, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [760.0, 24.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.75,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Ramp",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [320.0, 360.0, 0.0],
+        "rot": 0.35,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [300.0, 18.0],
+          "layer": 1,
+          "color": [0.55, 0.62, 0.72, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [300.0, 18.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.55,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "CrateRed",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [190.0, 230.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [44.0, 44.0],
+          "layer": 2,
+          "color": [0.94, 0.35, 0.32, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [44.0, 44.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.08
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "CrateBlue",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [275.0, 160.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [36.0, 36.0],
+          "layer": 2,
+          "color": [0.32, 0.58, 0.95, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [36.0, 36.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.08
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "BallYellow",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [365.0, 150.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [32.0, 32.0],
+          "layer": 2,
+          "color": [0.98, 0.82, 0.34, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "circle",
+          "size": [32.0, 32.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.35,
+          "restitution": 0.35
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "CrateGreen",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [430.0, 215.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [28.0, 28.0],
+          "layer": 2,
+          "color": [0.36, 0.86, 0.48, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [28.0, 28.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.1
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "TriggerZone",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [650.0, 450.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [90.0, 40.0],
+          "layer": 1,
+          "color": [0.25, 0.9, 0.9, 0.35],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [90.0, 40.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": true,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.5,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "CapsuleRunner",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [540.0, 170.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [24.0, 48.0],
+          "layer": 2,
+          "color": [0.42, 0.86, 0.96, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "capsule",
+          "size": [24.0, 48.0],
+          "radius": 12.0,
+          "height": 48.0,
+          "vertices": [],
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.15,
+          "extraShapes": []
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "PolygonGem",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [620.0, 110.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [34.0, 38.0],
+          "layer": 2,
+          "color": [0.98, 0.55, 0.25, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "polygon",
+          "size": [34.0, 38.0],
+          "radius": 16.0,
+          "height": 32.0,
+          "vertices": [[0.0, -19.0], [17.0, -9.0], [17.0, 9.0], [0.0, 19.0], [-17.0, 9.0], [-17.0, -9.0]],
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.45,
+          "restitution": 0.1,
+          "extraShapes": []
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "CompoundDumbbell",
+      "tag": "physics",
+      "active": true,
+      "transform": {
+        "pos": [730.0, 200.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [84.0, 28.0],
+          "layer": 2,
+          "color": [0.72, 0.52, 0.96, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "dynamic",
+          "gravityScale": 1.0,
+          "linearDamping": 0.05,
+          "angularDamping": 0.1,
+          "fixedRotation": false,
+          "lockLinearX": false,
+          "lockLinearY": false,
+          "bullet": false,
+          "mass": 0.0
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [44.0, 28.0],
+          "radius": 12.0,
+          "height": 32.0,
+          "vertices": [],
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.4,
+          "restitution": 0.1,
+          "extraShapes": [
+            {
+              "shape": "circle",
+              "size": [24.0, 24.0],
+              "radius": 12.0,
+              "height": 24.0,
+              "vertices": [],
+              "offset": [-28.0, 0.0],
+              "radians": 0.0,
+              "isTrigger": false,
+              "layer": 4294967295,
+              "mask": 4294967295,
+              "density": 1.0,
+              "friction": 0.4,
+              "restitution": 0.1
+            },
+            {
+              "shape": "circle",
+              "size": [24.0, 24.0],
+              "radius": 12.0,
+              "height": 24.0,
+              "vertices": [],
+              "offset": [28.0, 0.0],
+              "radians": 0.0,
+              "isTrigger": false,
+              "layer": 4294967295,
+              "mask": 4294967295,
+              "density": 1.0,
+              "friction": 0.4,
+              "restitution": 0.1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

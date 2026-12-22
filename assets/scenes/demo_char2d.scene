@@ -1,0 +1,542 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Ground",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [708.0, 500.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [1384.0, 40.0],
+          "layer": 1,
+          "color": [0.30, 0.35, 0.43, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [1384.0, 40.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.6,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Wall90_Left",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [28.0, 390.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [24.0, 180.0],
+          "layer": 1,
+          "color": [0.82, 0.36, 0.34, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [24.0, 180.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Slope30",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [335.74, 417.79, 0.0],
+        "rot": -0.523599,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [280.0, 18.0],
+          "layer": 1,
+          "color": [0.48, 0.66, 0.78, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [280.0, 18.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Plateau30",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [547.5, 350.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [205.0, 20.0],
+          "layer": 1,
+          "color": [0.38, 0.48, 0.52, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [205.0, 20.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Slope55_Steep",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [691.96, 415.61, 0.0],
+        "rot": 0.959931,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [172.0, 18.0],
+          "layer": 1,
+          "color": [0.82, 0.48, 0.28, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [172.0, 18.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Step1",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [850.0, 474.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [60.0, 12.0],
+          "layer": 1,
+          "color": [0.72, 0.68, 0.36, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [60.0, 12.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Step2",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [910.0, 468.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [60.0, 24.0],
+          "layer": 1,
+          "color": [0.76, 0.72, 0.40, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [60.0, 24.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "UpperDeck",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [980.0, 468.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [80.0, 24.0],
+          "layer": 1,
+          "color": [0.52, 0.62, 0.42, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [80.0, 24.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "NarrowLedge",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [1037.0, 432.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [54.0, 16.0],
+          "layer": 1,
+          "color": [0.32, 0.78, 0.82, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [54.0, 16.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "MovingPlatform",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [1120.0, 464.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [140.0, 16.0],
+          "layer": 1,
+          "color": [0.64, 0.46, 0.88, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "kinematic",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": true,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [140.0, 16.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        },
+        {
+          "type": "PlatformMover2D",
+          "axis": [1.0, 0.0],
+          "distance": 80.0,
+          "speed": 60.0
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "SqueezeWall",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [1290.0, 370.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [24.0, 220.0],
+          "layer": 1,
+          "color": [0.82, 0.36, 0.34, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "Rigidbody2D",
+          "bodyType": "static",
+          "gravityScale": 0.0,
+          "linearDamping": 0.0,
+          "angularDamping": 0.0,
+          "fixedRotation": false,
+          "bullet": false
+        },
+        {
+          "type": "Collider2D",
+          "shape": "box",
+          "size": [24.0, 220.0],
+          "radius": 16.0,
+          "offset": [0.0, 0.0],
+          "radians": 0.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
+          "density": 1.0,
+          "friction": 0.0,
+          "restitution": 0.0
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Player",
+      "tag": "char2d",
+      "active": true,
+      "transform": {
+        "pos": [80.0, 456.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "",
+          "size": [24.0, 48.0],
+          "layer": 3,
+          "color": [0.36, 0.92, 0.55, 1.0],
+          "uv": [0.0, 0.0, 1.0, 1.0]
+        },
+        {
+          "type": "CharacterController2D",
+          "radius": 12.0,
+          "height": 48.0,
+          "moveSpeed": 200.0,
+          "jumpHeight": 64.0,
+          "maxSlopeAngle": 45.0,
+          "stepHeight": 14.0,
+          "skinWidth": 2.0,
+          "coyoteTime": 0.1,
+          "airControl": 0.75,
+          "layer": 1073741824,
+          "mask": 4294967295
+        }
+      ]
+    }
+  ]
+}

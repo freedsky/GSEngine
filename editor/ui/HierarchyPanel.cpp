@@ -335,6 +335,15 @@ void HierarchyPanel::DrawEntityNode(EditorContext& ctx, const TreeSnapshot& snap
             }
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("2D 对象", editable)) {
+            if (ImGui::MenuItem("静态物理矩形")) {
+                m_PendingCreatePhysics2D = Physics2DEntityKind::StaticRectangle;
+            }
+            if (ImGui::MenuItem("掉落方块")) {
+                m_PendingCreatePhysics2D = Physics2DEntityKind::FallingBox;
+            }
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("3D 对象", editable)) {
             for (const CreateMeshMenuItem& item : kCreateMeshMenuItems) {
                 if (ImGui::MenuItem(item.label)) {
@@ -343,6 +352,10 @@ void HierarchyPanel::DrawEntityNode(EditorContext& ctx, const TreeSnapshot& snap
             }
             if (ImGui::MenuItem("相机（Camera）")) {
                 m_PendingCreateCamera = true;
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("掉落立方体")) {
+                m_PendingCreatePhysics3D = Physics3DEntityKind::FallingCube;
             }
             ImGui::EndMenu();
         }
@@ -385,6 +398,20 @@ void HierarchyPanel::ProcessPendingActions(EditorContext& ctx) {
         m_PendingCreateCamera = false;
         if (ctx.IsEditable()) {
             CreateCameraEntity(ctx);
+        }
+    }
+    if (m_PendingCreatePhysics2D.has_value()) {
+        const Physics2DEntityKind kind = *m_PendingCreatePhysics2D;
+        m_PendingCreatePhysics2D.reset();
+        if (ctx.IsEditable()) {
+            CreatePhysics2DEntity(ctx, kind);
+        }
+    }
+    if (m_PendingCreatePhysics3D.has_value()) {
+        const Physics3DEntityKind kind = *m_PendingCreatePhysics3D;
+        m_PendingCreatePhysics3D.reset();
+        if (ctx.IsEditable()) {
+            CreatePhysics3DEntity(ctx, kind);
         }
     }
     if (m_PendingCreateUI.has_value()) {
@@ -464,7 +491,20 @@ void HierarchyPanel::Draw(EditorContext& ctx) {
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("＋ 2D 对象")) {
-        m_PendingCreate = 2;
+        ImGui::OpenPopup("##hierarchy_create_2d");
+    }
+    if (ImGui::BeginPopup("##hierarchy_create_2d")) {
+        if (ImGui::MenuItem("精灵（Sprite）")) {
+            m_PendingCreate = 2;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("静态物理矩形")) {
+            m_PendingCreatePhysics2D = Physics2DEntityKind::StaticRectangle;
+        }
+        if (ImGui::MenuItem("掉落方块")) {
+            m_PendingCreatePhysics2D = Physics2DEntityKind::FallingBox;
+        }
+        ImGui::EndPopup();
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("＋ 3D 对象")) {
@@ -479,6 +519,9 @@ void HierarchyPanel::Draw(EditorContext& ctx) {
         ImGui::Separator();
         if (ImGui::MenuItem("相机（Camera）")) {
             m_PendingCreateCamera = true;
+        }
+        if (ImGui::MenuItem("掉落立方体")) {
+            m_PendingCreatePhysics3D = Physics3DEntityKind::FallingCube;
         }
         ImGui::EndPopup();
     }

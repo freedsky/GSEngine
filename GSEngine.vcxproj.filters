@@ -31,6 +31,18 @@
     <Filter Include="framework\gui">
       <UniqueIdentifier>{2F43C0B9-6C7D-4C2B-9F84-3E0D6D7A4F10}</UniqueIdentifier>
     </Filter>
+    <Filter Include="physics">
+      <UniqueIdentifier>{A3B6D1E0-1111-4C2A-9E10-000000000001}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="physics\backend\box2d">
+      <UniqueIdentifier>{A3B6D1E0-1111-4C2A-9E10-000000000002}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="physics\backend\jolt">
+      <UniqueIdentifier>{A3B6D1E0-1111-4C2A-9E10-000000000003}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="framework\physics">
+      <UniqueIdentifier>{A3B6D1E0-1111-4C2A-9E10-000000000004}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\app\AppCommands.cpp">
@@ -85,6 +97,9 @@
       <Filter>foundation</Filter>
     </ClCompile>
     <ClCompile Include="src\foundation\DebugDraw.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\DebugDraw3D.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
     <ClCompile Include="src\foundation\DebugOverlay.cpp">
@@ -419,6 +434,9 @@
     <ClInclude Include="src\foundation\DebugDraw.h">
       <Filter>foundation</Filter>
     </ClInclude>
+    <ClInclude Include="src\foundation\DebugDraw3D.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
     <ClInclude Include="src\foundation\DebugOverlay.h">
       <Filter>foundation</Filter>
     </ClInclude>
@@ -429,6 +447,9 @@
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\ProfilerCommands.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\PhysicsFactory.h">
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\Renderer2DFactory.h">
@@ -748,5 +769,611 @@
     <None Include="assets\fonts\yahei16.png">
       <Filter>资源文件</Filter>
     </None>
+    <ClCompile Include="src\framework\physics\Collider2D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\CharacterController2D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\CharacterController3D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\Collider3D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\PhysicsSystem2D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\PhysicsSystem3D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\PlatformMover2D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\PlatformMover3D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\Rigidbody2D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\physics\Rigidbody3D.cpp">
+      <Filter>framework\physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\backend\box2d\Box2DWorld2D.cpp">
+      <Filter>physics\backend\box2d</Filter>
+    </ClCompile>
+    <ClCompile Include="src\physics\backend\jolt\JoltWorld3D.cpp">
+      <Filter>physics\backend\jolt</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\aabb.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\arena_allocator.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\bitset.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\body.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\broad_phase.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\constraint_graph.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\contact.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\contact_solver.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\contact_solver_w4.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\contact_solver_w8.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\core.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\distance.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\distance_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\dynamic_tree.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\geometry.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\hull.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\id_pool.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\island.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\manifold.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\math_functions.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\motor_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\mover.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\mover_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\parallel_for.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\physics_world.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\pogo_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\prismatic_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\recording.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\replay.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\revolute_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\scheduler.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\sensor.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\shape.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\simd.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\snapshot.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\solver.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\solver_set.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\table.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\timer.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\types.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\weld_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\src\box2d\wheel_joint.c">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\AABBTree\AABBTreeBuilder.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\Color.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\Factory.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\IssueReporting.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\JobSystemSingleThreaded.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\JobSystemThreadPool.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\JobSystemWithBarrier.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\LinearCurve.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\Memory.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\Profiler.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\RTTI.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\Semaphore.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\StringTools.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Core\TickCounter.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Geometry\ConvexHullBuilder.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Geometry\ConvexHullBuilder2D.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Geometry\Indexify.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Geometry\OrientedBox.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Math\Vec3.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Body\Body.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Body\BodyCreationSettings.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Body\BodyInterface.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Body\BodyManager.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Body\MassProperties.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Body\MotionProperties.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Character\Character.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Character\CharacterBase.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Character\CharacterVirtual.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\BroadPhase\BroadPhase.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\BroadPhase\QuadTree.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\CastConvexVsTriangles.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\CastSphereVsTriangles.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\CollideConvexVsTriangles.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\CollideSphereVsTriangles.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\CollisionDispatch.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\CollisionGroup.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\EstimateCollisionResponse.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\GroupFilter.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\GroupFilterTable.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\NarrowPhaseQuery.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\NarrowPhaseStats.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\PhysicsMaterial.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\PhysicsMaterialSimple.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\BoxShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\CapsuleShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\CompoundShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\ConvexHullShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\ConvexShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\CylinderShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\DecoratedShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\EmptyShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\HeightFieldShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\MeshShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\MutableCompoundShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\PlaneShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\ScaledShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\Shape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\SphereShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\StaticCompoundShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\TaperedCylinderShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\Shape\TriangleShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Collision\TransformedShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\ConeConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\Constraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\ConstraintManager.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\ContactConstraintManager.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\DistanceConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\FixedConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\GearConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\HingeConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\MotorSettings.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\PathConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\PathConstraintPath.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\PathConstraintPathHermite.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\PointConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\PulleyConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\RackAndPinionConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\SixDOFConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\SliderConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\SpringSettings.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\SwingTwistConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Constraints\TwoBodyConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\DeterminismLog.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Hair\Hair.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Hair\HairSettings.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Hair\HairShaders.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Hair\RegisterHair.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\IslandBuilder.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\LargeIslandSplitter.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\PhysicsScene.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\PhysicsSystem.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\PhysicsUpdateContext.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Ragdoll\Ragdoll.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\SoftBody\SoftBodyCreationSettings.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\SoftBody\SoftBodyMotionProperties.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\SoftBody\SoftBodyShape.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\SoftBody\SoftBodySharedSettings.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\StateRecorderImpl.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\MotorcycleController.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\TrackedVehicleController.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleAntiRollBar.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleCollisionTester.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleConstraint.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleController.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleDifferential.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleEngine.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleTrack.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\VehicleTransmission.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\Wheel.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Physics\Vehicle\WheeledVehicleController.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\RegisterTypes.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Renderer\DebugRenderer.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Skeleton\SkeletalAnimation.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Skeleton\Skeleton.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Skeleton\SkeletonMapper.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\Skeleton\SkeletonPose.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\TriangleSplitter\TriangleSplitter.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\TriangleSplitter\TriangleSplitterBinning.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClCompile Include="third_party\include\Jolt\TriangleSplitter\TriangleSplitterMean.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
+    <ClInclude Include="src\framework\physics\Collider2D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\Collider3D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\CharacterController2D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\CharacterController3D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\IPhysicsSystem.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\PhysicsComponentJson.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\PhysicsSystem2D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\PhysicsSystem3D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\PlatformMover2D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\PlatformMover3D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\Rigidbody2D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\physics\Rigidbody3D.h">
+      <Filter>framework\physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\IPhysicsWorld2D.h">
+      <Filter>physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\CharacterBridge3D.h">
+      <Filter>physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\IPhysicsWorld3D.h">
+      <Filter>physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\PhysicsSettings.h">
+      <Filter>physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\PhysicsTypes.h">
+      <Filter>physics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\backend\box2d\Box2DConv.h">
+      <Filter>physics\backend\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\backend\box2d\Box2DWorld2D.h">
+      <Filter>physics\backend\box2d</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\backend\jolt\JoltCharacterBridge.h">
+      <Filter>physics\backend\jolt</Filter>
+    </ClInclude>
+    <ClInclude Include="src\physics\backend\jolt\JoltWorld3D.h">
+      <Filter>physics\backend\jolt</Filter>
+    </ClInclude>
+    <ClCompile Include="third_party\include\Jolt\ObjectStream\SerializableObject.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

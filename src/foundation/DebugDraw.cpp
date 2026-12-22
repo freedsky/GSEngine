@@ -127,6 +127,19 @@ void DebugDraw::Circle(const glm::vec2& center, float radius, const glm::vec4& c
     }
 }
 
+void DebugDraw::Polygon(const glm::vec2* points, usize count, const glm::vec4& color,
+                        bool closed, float thickness) {
+    if (!Ready() || points == nullptr || count < 2) {
+        return;
+    }
+    for (usize i = 0; i + 1 < count; ++i) {
+        DrawSegment(points[i], points[i + 1], color, thickness);
+    }
+    if (closed && count > 2) {
+        DrawSegment(points[count - 1], points[0], color, thickness);
+    }
+}
+
 void DebugDraw::Cross(const glm::vec2& center, float size, const glm::vec4& color,
                       float thickness) {
     if (!Ready() || !(size > 0.0f)) {

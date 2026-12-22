@@ -17,6 +17,14 @@
 #include "framework/Rotator.h"
 #include "framework/Scene.h"
 #include "framework/gui/GuiComponents.h"
+#include "framework/physics/CharacterController2D.h"
+#include "framework/physics/CharacterController3D.h"
+#include "framework/physics/Collider2D.h"
+#include "framework/physics/Collider3D.h"
+#include "framework/physics/PlatformMover2D.h"
+#include "framework/physics/PlatformMover3D.h"
+#include "framework/physics/Rigidbody2D.h"
+#include "framework/physics/Rigidbody3D.h"
 #include "platform/FileSystem.h"
 
 namespace gs {
@@ -100,6 +108,14 @@ void SceneSerializer::RegisterBuiltinComponents() {
         Register<Animator>();
         Register<MeshRenderer>();
         Register<Rotator>();
+        Register<Rigidbody2D>();
+        Register<Collider2D>();
+        Register<CharacterController2D>();
+        Register<PlatformMover2D>();
+        Register<Rigidbody3D>();
+        Register<Collider3D>();
+        Register<CharacterController3D>();
+        Register<PlatformMover3D>();
         gui::RegisterGuiComponents();
         return true;
     }();

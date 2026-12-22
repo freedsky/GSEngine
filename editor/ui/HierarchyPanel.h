@@ -49,7 +49,9 @@ private:
     char m_SearchBuffer[128] = {};
 
     // 延后执行的操作意图（树遍历结束后统一处理）
-    int m_PendingCreate = 0; // 0=无 1=空实体 2=2D 对象
+    int m_PendingCreate = 0; // 0=无 1=空实体 2=2D 精灵对象
+    std::optional<Physics2DEntityKind> m_PendingCreatePhysics2D; // M9.8 2D 物理对象
+    std::optional<Physics3DEntityKind> m_PendingCreatePhysics3D; // M9.8 3D 物理对象
     std::optional<MeshEntityKind> m_PendingCreateMesh; // 待创建 3D 图元类型；空 = 无
     bool m_PendingCreateCamera = false;                // 待创建相机实体（M8.3）
     std::optional<UIElementKind> m_PendingCreateUI; // 待创建 UI 类型；空 = 无

@@ -33,8 +33,8 @@ public:
     void Pause();
     void Resume();
 
-    // 单步：仅 Paused 时有效，推进一帧（固定 1/60 秒）。
-    void Step(gs::Scene& scene);
+    // 单步：仅 Paused 时有效，推进一帧（默认固定 1/60 秒；调用方可传 EngineContext.fixedDt）。
+    void Step(gs::Scene& scene, float stepSeconds = kStepSeconds);
 
     // 停止：从快照还原场景 + 纹理回填 + RefreshTransforms + 清空选中/撤销栈。
     // 还原失败：保留现场与快照、记 ERROR，返回 false，状态不变。

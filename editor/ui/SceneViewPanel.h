@@ -8,6 +8,8 @@
 #include "core/SlotMap.h"
 #include "framework/Entity.h"
 #include "editor/core/SceneCommands.h"
+#include "foundation/DebugDraw.h"
+#include "foundation/DebugDraw3D.h"
 #include "foundation/TextRenderer.h"
 #include "render/Camera2D.h"
 #include "render/Camera3D.h"
@@ -88,6 +90,8 @@ private:
     bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
     void DrawGrid();
     void DrawSelectionOverlay(EditorContext& ctx);
+    void DrawPhysicsDebug(EditorContext& ctx);
+    void DrawPhysicsDebug3D(EditorContext& ctx);
     void DrawMeshSelectionBox3D(EditorContext& ctx);
     void DrawUIEditOverlays(EditorContext& ctx);
     // 每帧按视图模式/播放态更新 m_Camera3D（场景相机优先（仅 3D 播放态）→ 轨道/固定兜底）。
@@ -115,6 +119,9 @@ private:
     glm::vec4 m_SceneCameraClearColor{0.105f, 0.115f, 0.135f, 1.0f};
     // 文本渲染器：只借字体/图集指针（由 ResourceManager 持有），随场景视图生命周期创建。
     gs::TextRenderer m_UiText;
+    // 物理碰撞体线框：2D 段（DebugDraw）/ 3D 段（DebugDraw3D）各自每帧 Begin/End。
+    gs::DebugDraw m_DebugDraw;
+    gs::DebugDraw3D m_DebugDraw3D;
 
     // Draw 记录面板可用区（像素取整）→ 下一帧 RenderScene 使用；≤0 表示面板不可见。
     int m_PendingWidth = 0;

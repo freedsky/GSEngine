@@ -1,18 +1,141 @@
 #include "framework/SceneManager.h"
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
+#include <string>
+#include <utility>
 
 #include "core/Log.h"
+#include "foundation/PhysicsFactory.h"
 #include "framework/SpriteBatchSceneVisitor.h"
+#include "framework/physics/PhysicsSystem2D.h"
+#include "framework/physics/PhysicsSystem3D.h"
+#include "physics/CharacterBridge3D.h"
+#include "physics/IPhysicsWorld2D.h"
+#include "physics/IPhysicsWorld3D.h"
 #include "render/Renderer2D.h"
 
 namespace gs {
+
+// ---- 场景条目：Scene 与随场景挂接/摘除的物理世界 --------------------------
+// 成员声明顺序即析构安全顺序（逆序销毁）：system3D → bridge3D → world3D →
+// system2D → world2D → scene。DetachPhysics 先摘系统再按同序释放并记日志。
+struct SceneManager::Entry {
+    std::unique_ptr<Scene> scene;
+    std::unique_ptr<IPhysicsWorld2D> world2D;
+    std::unique_ptr<PhysicsSystem2D> system2D;
+    std::unique_ptr<IPhysicsWorld3D> world3D;
+    std::unique_ptr<ICharacterBridge3D> bridge3D;
+    std::unique_ptr<PhysicsSystem3D> system3D;
+
+    explicit Entry(std::unique_ptr<Scene> inScene) : scene(std::move(inScene)) {}
+
+    ~Entry() { DetachPhysics(); }
+
+    Entry(const Entry&) = delete;
+    Entry& operator=(const Entry&) = delete;
+
+    void DetachPhysics() {
+        if (scene != nullptr) {
+            if (system2D != nullptr) {
+                scene->RemovePhysicsSystem(system2D.get());
+            }
+            if (system3D != nullptr) {
+                scene->RemovePhysicsSystem(system3D.get());
+            }
+        }
+        const bool had2D = world2D != nullptr || system2D != nullptr;
+        const bool had3D = world3D != nullptr || bridge3D != nullptr || system3D != nullptr;
+        system3D.reset();
+        bridge3D.reset();
+        world3D.reset();
+        system2D.reset();
+        world2D.reset();
+        if (scene != nullptr) {
+            (void)scene->DrainPhysicsEvents();
+        }
+        if ((had2D || had3D) && scene != nullptr) {
+            GS_LOG_INFO("SceneManager: 场景 '{}' 已摘除物理（{}世界与系统释放）", scene->Name(),
+                        had2D && had3D ? "2D/3D " : (had2D ? "2D " : "3D "));
+        }
+    }
+};
+
+SceneManager::SceneManager() = default;
+
+void SceneManager::SetPhysicsFixedStep(float fixedDt, int maxSubSteps) noexcept {
+    if (!std::isfinite(fixedDt) || !(fixedDt > 0.0f) || maxSubSteps < 1) {
+        return;
+    }
+    m_PhysicsFixedDt = fixedDt;
+    m_PhysicsMaxSubSteps = maxSubSteps;
+}
+
+SceneManager::~SceneManager() {
+    m_PendingScene.reset();
+    m_Stack.clear();
+    if (m_BackendRetained) {
+        ReleasePhysicsBackendGlobals();
+        m_BackendRetained = false;
+        GS_LOG_INFO("SceneManager: 已释放物理后端全局保活");
+    }
+}
+
+std::unique_ptr<SceneManager::Entry> SceneManager::MakeEntry(std::unique_ptr<Scene> scene) {
+    auto entry = std::make_unique<Entry>(std::move(scene));
+    if (entry->scene == nullptr || !m_PhysicsEnabled) {
+        return entry;
+    }
+    // 进程级后端全局保活：首次挂接时持有一份引用，之后 Pop/Replace 期间即使
+    // 最后一个场景世界销毁，Jolt Factory/类型注册也不会反初始化再重建。
+    if (!m_BackendRetained) {
+        RetainPhysicsBackendGlobals();
+        m_BackendRetained = true;
+        GS_LOG_INFO("SceneManager: 启用物理后端全局保活（跨场景切换不重建进程级后端）");
+    }
+
+    Scene& target = *entry->scene;
+    PhysicsSettings2D settings2D{};
+    settings2D.fixedDt = m_PhysicsFixedDt;
+    settings2D.maxSubSteps = m_PhysicsMaxSubSteps;
+    entry->world2D = CreatePhysicsWorld2D(settings2D);
+    if (entry->world2D == nullptr) {
+        GS_LOG_ERROR("SceneManager: 场景 '{}' 2D 物理世界创建失败", target.Name());
+    } else {
+        entry->system2D =
+            std::make_unique<PhysicsSystem2D>(entry->world2D.get(), settings2D);
+        target.AddPhysicsSystem(entry->system2D.get());
+    }
+
+    PhysicsSettings3D settings3D{};
+    settings3D.fixedDt = m_PhysicsFixedDt;
+    settings3D.maxSubSteps = m_PhysicsMaxSubSteps;
+    entry->world3D = CreatePhysicsWorld3D(settings3D);
+    if (entry->world3D == nullptr) {
+        GS_LOG_ERROR("SceneManager: 场景 '{}' 3D 物理世界创建失败", target.Name());
+    } else {
+        entry->bridge3D = CreatePhysicsCharacterBridge3D(entry->world3D.get());
+        if (entry->bridge3D == nullptr) {
+            GS_LOG_ERROR("SceneManager: 场景 '{}' 3D 角色桥接创建失败", target.Name());
+        }
+        entry->system3D = std::make_unique<PhysicsSystem3D>(entry->world3D.get(), settings3D,
+                                                            entry->bridge3D.get());
+        target.AddPhysicsSystem(entry->system3D.get());
+    }
+
+    GS_LOG_INFO("SceneManager: 场景 '{}' 已挂接物理（2D={} 3D={}，角色桥接={}）；物理随场景生命周期",
+                target.Name(), entry->system2D != nullptr ? "Ok" : "无",
+                entry->system3D != nullptr ? "Ok" : "无",
+                entry->bridge3D != nullptr ? "JoltCharacterBridge" : "无");
+    return entry;
+}
 
 // ---- 栈操作 ----
 
 void SceneManager::Push(std::unique_ptr<Scene> scene) {
     if (scene != nullptr) {
-        m_Stack.push_back(std::move(scene));
+        m_Stack.push_back(MakeEntry(std::move(scene)));
     }
 }
 
@@ -42,15 +165,16 @@ void SceneManager::Replace(std::unique_ptr<Scene> scene) {
 // ---- 查询 ----
 
 Scene* SceneManager::Top() noexcept {
-    return m_Stack.empty() ? nullptr : m_Stack.back().get();
+    return m_Stack.empty() ? nullptr : m_Stack.back()->scene.get();
 }
 
 const Scene* SceneManager::Top() const noexcept {
-    return m_Stack.empty() ? nullptr : m_Stack.back().get();
+    return m_Stack.empty() ? nullptr : m_Stack.back()->scene.get();
 }
 
 Scene* SceneManager::At(usize depthFromBottom) noexcept {
-    return (depthFromBottom < m_Stack.size()) ? m_Stack[depthFromBottom].get() : nullptr;
+    return (depthFromBottom < m_Stack.size()) ? m_Stack[depthFromBottom]->scene.get()
+                                              : nullptr;
 }
 
 // ---- 驱动 ----
@@ -61,8 +185,8 @@ void SceneManager::Update(float deltaSeconds) {
     // 从栈顶往下：更新到第一个 blocksUpdate=true 的场景为止（含它自己）。
     // 菜单在上、野外在下：更新菜单 → 它 blocksUpdate → 停，野外因此暂停。
     for (auto it = m_Stack.rbegin(); it != m_Stack.rend(); ++it) {
-        (*it)->Update(deltaSeconds);
-        if ((*it)->blocksUpdate) {
+        (*it)->scene->Update(deltaSeconds);
+        if ((*it)->scene->blocksUpdate) {
             break;
         }
     }
@@ -82,7 +206,7 @@ void SceneManager::RenderScenes(IRenderer2D& renderer) {
     // 菜单是 false → 这个算法保证底下的野外仍然被画出来（半透明覆盖的语义）。
     usize start = 0;
     for (usize i = m_Stack.size(); i > 0; --i) {
-        if (m_Stack[i - 1]->blocksRender) {
+        if (m_Stack[i - 1]->scene->blocksRender) {
             start = i - 1;
             break;
         }
@@ -90,7 +214,7 @@ void SceneManager::RenderScenes(IRenderer2D& renderer) {
     // 场景栈只持有 2D 绘制能力（多场景淡入淡出属于 2D 游戏宿主）；MeshDrawItem 在此忽略。
     SpriteBatchSceneVisitor visitor(renderer);
     for (usize i = start; i < m_Stack.size(); ++i) {
-        m_Stack[i]->CollectDrawables(visitor);
+        m_Stack[i]->scene->CollectDrawables(visitor);
     }
 }
 
@@ -146,11 +270,13 @@ void SceneManager::ApplyPendingReplace() {
     if (m_PendingScene == nullptr) {
         return; // 理论上不会发生；防御一下，避免把栈顶删掉却装不进新的
     }
-    if (!m_Stack.empty()) {
-        m_Stack.pop_back(); // 旧场景在这里析构：实体与组件全量释放
-    }
-    m_Stack.push_back(std::move(m_PendingScene));
+    // 先为新场景创建 Entry（含物理世界），再销毁旧栈顶：进程级后端与过渡都更平滑。
+    std::unique_ptr<Entry> next = MakeEntry(std::move(m_PendingScene));
     m_PendingScene.reset();
+    if (!m_Stack.empty()) {
+        m_Stack.pop_back(); // 旧场景在这里析构：物理世界与实体全量释放
+    }
+    m_Stack.push_back(std::move(next));
 }
 
 } // namespace gs

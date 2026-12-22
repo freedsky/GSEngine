@@ -11,6 +11,10 @@
 #include <string>
 #include <utility>
 
+#include <glm/glm.hpp>
+
+#include "core/SlotMap.h"
+
 // ---------------------------------------------------------------------------
 // Key：物理键位枚举
 // ---------------------------------------------------------------------------
@@ -94,6 +98,12 @@ namespace gs {
         MouseButtonReleased,
         MouseScrolled,
         TextInput,
+
+        // 物理碰撞类（M9.1 起；2D/3D 对称，trigger 由 isTrigger 标志区分）
+        CollisionEnter2D,
+        CollisionExit2D,
+        CollisionEnter3D,
+        CollisionExit3D,
     };
 
     // 事件基类。设计核心是 m_Handled 标志：
@@ -284,6 +294,108 @@ namespace gs {
 
     private:
         std::string m_Text;
+    };
+
+    // ---------------------------------------------------------------------------
+    // 物理碰撞事件（M9.1）
+    // ---------------------------------------------------------------------------
+    // 实体以世代句柄 Handle 承载（framework 的 EntityId 与 Handle 同类型）。
+    // 法线约定：世界空间单位向量，由 bodyA 指向 bodyB；位置/冲量仅 Begin 非 trigger 有效。
+    // 事件由 Scene 的物理事件队列产出，宿主每帧取出后转发给 Layer::OnEvent。
+
+    class CollisionEnter2DEvent final : public Event {
+    public:
+        CollisionEnter2DEvent(Handle a, Handle b, const glm::vec2& point,
+                              const glm::vec2& normal, float impulse, bool isTrigger,
+                              float depth = 0.0f) noexcept
+            : m_A(a), m_B(b), m_Point(point), m_Normal(normal), m_Impulse(impulse),
+              m_IsTrigger(isTrigger), m_Depth(depth) {
+        }
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::CollisionEnter2D; }
+        [[nodiscard]] EventType GetType() const noexcept override { return GetStaticType(); }
+
+        [[nodiscard]] Handle A() const noexcept { return m_A; }
+        [[nodiscard]] Handle B() const noexcept { return m_B; }
+        [[nodiscard]] const glm::vec2& Point() const noexcept { return m_Point; }
+        [[nodiscard]] const glm::vec2& Normal() const noexcept { return m_Normal; }
+        [[nodiscard]] float Impulse() const noexcept { return m_Impulse; }
+        [[nodiscard]] float Depth() const noexcept { return m_Depth; }
+        [[nodiscard]] bool IsTrigger() const noexcept { return m_IsTrigger; }
+
+    private:
+        Handle m_A{};
+        Handle m_B{};
+        glm::vec2 m_Point{0.0f, 0.0f};
+        glm::vec2 m_Normal{0.0f, 0.0f};
+        float m_Impulse = 0.0f;
+        bool m_IsTrigger = false;
+        float m_Depth = 0.0f;
+    };
+
+    class CollisionExit2DEvent final : public Event {
+    public:
+        CollisionExit2DEvent(Handle a, Handle b, bool isTrigger) noexcept
+            : m_A(a), m_B(b), m_IsTrigger(isTrigger) {
+        }
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::CollisionExit2D; }
+        [[nodiscard]] EventType GetType() const noexcept override { return GetStaticType(); }
+
+        [[nodiscard]] Handle A() const noexcept { return m_A; }
+        [[nodiscard]] Handle B() const noexcept { return m_B; }
+        [[nodiscard]] bool IsTrigger() const noexcept { return m_IsTrigger; }
+
+    private:
+        Handle m_A{};
+        Handle m_B{};
+        bool m_IsTrigger = false;
+    };
+
+    class CollisionEnter3DEvent final : public Event {
+    public:
+        CollisionEnter3DEvent(Handle a, Handle b, const glm::vec3& point,
+                              const glm::vec3& normal, float impulse, bool isTrigger) noexcept
+            : m_A(a), m_B(b), m_Point(point), m_Normal(normal), m_Impulse(impulse),
+              m_IsTrigger(isTrigger) {
+        }
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::CollisionEnter3D; }
+        [[nodiscard]] EventType GetType() const noexcept override { return GetStaticType(); }
+
+        [[nodiscard]] Handle A() const noexcept { return m_A; }
+        [[nodiscard]] Handle B() const noexcept { return m_B; }
+        [[nodiscard]] const glm::vec3& Point() const noexcept { return m_Point; }
+        [[nodiscard]] const glm::vec3& Normal() const noexcept { return m_Normal; }
+        [[nodiscard]] float Impulse() const noexcept { return m_Impulse; }
+        [[nodiscard]] bool IsTrigger() const noexcept { return m_IsTrigger; }
+
+    private:
+        Handle m_A{};
+        Handle m_B{};
+        glm::vec3 m_Point{0.0f, 0.0f, 0.0f};
+        glm::vec3 m_Normal{0.0f, 0.0f, 0.0f};
+        float m_Impulse = 0.0f;
+        bool m_IsTrigger = false;
+    };
+
+    class CollisionExit3DEvent final : public Event {
+    public:
+        CollisionExit3DEvent(Handle a, Handle b, bool isTrigger) noexcept
+            : m_A(a), m_B(b), m_IsTrigger(isTrigger) {
+        }
+
+        [[nodiscard]] static constexpr EventType GetStaticType() noexcept { return EventType::CollisionExit3D; }
+        [[nodiscard]] EventType GetType() const noexcept override { return GetStaticType(); }
+
+        [[nodiscard]] Handle A() const noexcept { return m_A; }
+        [[nodiscard]] Handle B() const noexcept { return m_B; }
+        [[nodiscard]] bool IsTrigger() const noexcept { return m_IsTrigger; }
+
+    private:
+        Handle m_A{};
+        Handle m_B{};
+        bool m_IsTrigger = false;
     };
 
     // ---------------------------------------------------------------------------

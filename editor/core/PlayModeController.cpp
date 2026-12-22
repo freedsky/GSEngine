@@ -1,5 +1,6 @@
 #include "editor/core/PlayModeController.h"
 
+#include <cmath>
 #include <utility>
 
 #include "core/Log.h"
@@ -50,11 +51,14 @@ void PlayModeController::Resume() {
     }
 }
 
-void PlayModeController::Step(gs::Scene& scene) {
+void PlayModeController::Step(gs::Scene& scene, float stepSeconds) {
     if (m_State != PlayState::Paused) {
         return;
     }
-    scene.Update(kStepSeconds);
+    const float dt = (std::isfinite(stepSeconds) && stepSeconds > 0.0f)
+                         ? stepSeconds
+                         : kStepSeconds;
+    scene.Update(dt);
 }
 
 bool PlayModeController::Stop(gs::Scene& scene, gs::ResourceManager* resources,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "app/EngineContext.h"
@@ -8,6 +9,11 @@
 #include "editor/core/Selection.h"
 #include "editor/core/UndoStack.h"
 #include "foundation/Console.h"
+#include "framework/physics/PhysicsSystem2D.h"
+#include "framework/physics/PhysicsSystem3D.h"
+#include "physics/CharacterBridge3D.h"
+#include "physics/IPhysicsWorld2D.h"
+#include "physics/IPhysicsWorld3D.h"
 
 namespace gs::editor {
 
@@ -32,6 +38,15 @@ struct EditorContext {
     PlayModeController play;  // 原地播放 / 暂停 / 单步 / 停止回滚
     Console console;          // 命令输入面板借用的引擎 Console（不绘制 ConsoleLayer）
 
+    // 播放期 2D 物理（M9.1）/ 3D 物理（M9.3）：world 声明在 system 之前，
+    // 保证 system 先析构（把绑定刚体与角色销毁在仍存活的物理世界/桥接内）。
+    // M9.6：3D 角色桥接声明在 world3D 之后、system3D 之前（world → bridge → system 析构顺序）。
+    std::unique_ptr<IPhysicsWorld2D> physicsWorld2D;
+    std::unique_ptr<PhysicsSystem2D> physicsSystem2D;
+    std::unique_ptr<IPhysicsWorld3D> physicsWorld3D;
+    std::unique_ptr<ICharacterBridge3D> physicsCharacterBridge3D;
+    std::unique_ptr<PhysicsSystem3D> physicsSystem3D;
+
     // 当前编辑场景的便捷指针（= &files.Scene()，全程稳定）。
     Scene* scene = nullptr;
 
@@ -52,6 +67,9 @@ struct EditorContext {
 
     // 场景视图当前缩放（SceneViewPanel 每帧写入；状态栏缩放档位显示读它，M4.3）。
     float sceneViewZoom = 1.0f;
+
+    // 物理碰撞体线框显示开关（M9.8：场景视图工具栏「物理线框」与控制台 physics.toggle 共用切换）。
+    bool physicsWireframeVisible = true;
 
     // 项目面板当前选中项（相对 assets/ 的路径；Inspector「使用所选」读它）。
     std::string projectSelection;

@@ -1,6 +1,11 @@
 #include "editor/EditorLayer.h"
 
+#include <cmath>
+#include <memory>
 #include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
 
 #include "imgui.h"
 
@@ -20,6 +25,8 @@
 #include "foundation/ProfilerCommands.h"
 #include "framework/Scene.h"
 #include "framework/gui/UISystem.h"
+#include "framework/physics/CharacterController2D.h"
+#include "framework/physics/CharacterController3D.h"
 #include "platform/Input.h"
 #include "platform/Window.h"
 #include "render/Device.h"
@@ -30,6 +37,115 @@ namespace {
 
 // 面板之间露出的画布底色（深灰蓝，与 ImGui 深色主题协调）。
 constexpr Color kEditorClearColor{0.075f, 0.082f, 0.098f, 1.0f};
+
+void DrivePlayCharacterInput(EditorContext& ctx, float dt) {
+    if (ctx.scene == nullptr) {
+        return;
+    }
+    const IInput& input = ctx.engine.input;
+    float horizontal = 0.0f;
+    if (input.IsKeyDown(Key::A) || input.IsKeyDown(Key::Left)) {
+        horizontal -= 1.0f;
+    }
+    if (input.IsKeyDown(Key::D) || input.IsKeyDown(Key::Right)) {
+        horizontal += 1.0f;
+    }
+    const bool jumpPressed = input.WasKeyPressed(Key::Space) ||
+                             input.WasKeyPressed(Key::W) ||
+                             input.WasKeyPressed(Key::Up);
+
+    // 3D 角色：W/Up = -Z（朝屏幕内），S/Down = +Z，A/Left = -X，D/Right = +X；空格跳跃。
+    glm::vec3 move3D{0.0f, 0.0f, 0.0f};
+    if (input.IsKeyDown(Key::W) || input.IsKeyDown(Key::Up)) {
+        move3D.z -= 1.0f;
+    }
+    if (input.IsKeyDown(Key::S) || input.IsKeyDown(Key::Down)) {
+        move3D.z += 1.0f;
+    }
+    if (input.IsKeyDown(Key::A) || input.IsKeyDown(Key::Left)) {
+        move3D.x -= 1.0f;
+    }
+    if (input.IsKeyDown(Key::D) || input.IsKeyDown(Key::Right)) {
+        move3D.x += 1.0f;
+    }
+    const float move3DLength = glm::length(move3D);
+    if (move3DLength > 1.0e-5f) {
+        move3D /= move3DLength;
+    }
+    const bool jump3DPressed = input.WasKeyPressed(Key::Space);
+    const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : 0.0f;
+
+    ctx.scene->ForEachEntity([horizontal, jumpPressed, move3D, move3DLength, jump3DPressed,
+                              stepDt](Entity& entity) {
+        if (!entity.active) {
+            return;
+        }
+        if (CharacterController2D* controller = entity.Get<CharacterController2D>();
+            controller != nullptr) {
+            controller->SetMoveInput(horizontal);
+            if (jumpPressed) {
+                controller->Jump();
+            }
+        }
+        if (CharacterController3D* controller = entity.Get<CharacterController3D>();
+            controller != nullptr) {
+            if (move3DLength > 1.0e-5f && stepDt > 0.0f) {
+                controller->Move(move3D * controller->moveSpeed * stepDt);
+            }
+            if (jump3DPressed) {
+                controller->Jump();
+            }
+        }
+    });
+}
+
+void DrainScenePhysicsEvents(EditorContext& ctx) {
+    if (ctx.scene == nullptr) {
+        return;
+    }
+    std::vector<std::unique_ptr<Event>> events = ctx.scene->DrainPhysicsEvents();
+    for (const std::unique_ptr<Event>& event : events) {
+        if (event == nullptr) {
+            continue;
+        }
+        const EventType type = event->GetType();
+        if (type == EventType::CollisionEnter2D) {
+            const auto& collision = static_cast<const CollisionEnter2DEvent&>(*event);
+            const Entity* a = ctx.scene->Find(collision.A());
+            const Entity* b = ctx.scene->Find(collision.B());
+            GS_LOG_INFO("物理事件: CollisionEnter2D '{}' <-> '{}' point=({:.1f}, {:.1f}) "
+                        "normal=({:.2f}, {:.2f}) impulse={:.2f} depth={:.2f} trigger={}",
+                        a != nullptr ? a->name : "<?>", b != nullptr ? b->name : "<?>",
+                        collision.Point().x, collision.Point().y, collision.Normal().x,
+                        collision.Normal().y, collision.Impulse(), collision.Depth(),
+                        collision.IsTrigger() ? "true" : "false");
+        } else if (type == EventType::CollisionExit2D) {
+            const auto& collision = static_cast<const CollisionExit2DEvent&>(*event);
+            const Entity* a = ctx.scene->Find(collision.A());
+            const Entity* b = ctx.scene->Find(collision.B());
+            GS_LOG_INFO("物理事件: CollisionExit2D '{}' <-> '{}' trigger={}",
+                        a != nullptr ? a->name : "<?>", b != nullptr ? b->name : "<?>",
+                        collision.IsTrigger() ? "true" : "false");
+        } else if (type == EventType::CollisionEnter3D) {
+            const auto& collision = static_cast<const CollisionEnter3DEvent&>(*event);
+            const Entity* a = ctx.scene->Find(collision.A());
+            const Entity* b = ctx.scene->Find(collision.B());
+            GS_LOG_INFO("物理事件: CollisionEnter3D '{}' <-> '{}' point=({:.2f}, {:.2f}, {:.2f}) "
+                        "normal=({:.2f}, {:.2f}, {:.2f}) impulse={:.2f} trigger={}",
+                        a != nullptr ? a->name : "<?>", b != nullptr ? b->name : "<?>",
+                        collision.Point().x, collision.Point().y, collision.Point().z,
+                        collision.Normal().x, collision.Normal().y, collision.Normal().z,
+                        collision.Impulse(), collision.IsTrigger() ? "true" : "false");
+        } else if (type == EventType::CollisionExit3D) {
+            const auto& collision = static_cast<const CollisionExit3DEvent&>(*event);
+            const Entity* a = ctx.scene->Find(collision.A());
+            const Entity* b = ctx.scene->Find(collision.B());
+            GS_LOG_INFO("物理事件: CollisionExit3D '{}' <-> '{}' trigger={}",
+                        a != nullptr ? a->name : "<?>", b != nullptr ? b->name : "<?>",
+                        collision.IsTrigger() ? "true" : "false");
+        }
+    }
+}
 
 } // namespace
 
@@ -106,6 +222,9 @@ void EditorLayer::OnDetach() {
     //   存设置 → 摘事件钩子 + 恢复输入 → 注销日志接收器 → 释放 FBO/渲染器 → 关 ImGui（GL 上下文仍活）
     //   → 释放服务集合。
     SaveSettings();
+    if (m_Editor != nullptr) {
+        TeardownPlayPhysics(*m_Editor);
+    }
     if (m_Ctx != nullptr) {
         m_Ctx->window.SetRawEventListener(nullptr, nullptr);
         if (m_InputDisabled) {
@@ -168,10 +287,14 @@ void EditorLayer::OnUpdate(float dt) {
     // 播放中：这是编辑态唯一会调 Scene::Update 的地方（Animator 等组件按 dt 推进）。
     // 暂停/编辑态：只刷新世界矩阵（脏才重算），不驱动组件逻辑。
     if (ctx.play.IsPlaying()) {
+        DrivePlayCharacterInput(ctx, dt);
         ctx.scene->Update(dt);
     } else {
         ctx.scene->RefreshTransforms();
     }
+    // 物理事件队列：播放/暂停/单步都会在 Scene::Update 或 Step 中入队，这里统一取走并记录
+    // （M9.1 宿主示例路径；后续玩法层可在此把事件转发给 Layer::OnEvent）。
+    DrainScenePhysicsEvents(ctx);
 
     // 选中校验：实体被销毁 / 场景结构命令重载 / 停止播放后，世代句柄自然失配 → 剔除。
     ctx.selection.Prune(*ctx.scene);

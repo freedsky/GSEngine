@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "core/Event.h"
 #include "core/SlotMap.h"
 #include "core/Types.h"
 #include "framework/Entity.h"
@@ -13,6 +15,7 @@
 namespace gs {
 
 class ISceneDrawVisitor;
+class IPhysicsSystem;
 struct Sprite;
 
 // ---- Scene ------------------------------------------------------------------
@@ -78,6 +81,19 @@ public:
     // 与 Update 的第 1 步相同：脏才重算，且不判 active。
     void RefreshTransforms();
 
+    // ---- 物理系统挂钩（M9.1 §3.4）----
+    // 非拥有指针；宿主持有系统生命周期并在停止/退出时 Remove。
+    void AddPhysicsSystem(IPhysicsSystem* system);
+    void RemovePhysicsSystem(IPhysicsSystem* system);
+    [[nodiscard]] usize PhysicsSystemCount() const noexcept { return m_PhysicsSystems.size(); }
+
+    // 物理事件队列：系统在 PostStep 中入队，宿主每帧 Update 后取走并转发给 Layer。
+    void QueuePhysicsEvent(std::unique_ptr<Event> event);
+    [[nodiscard]] std::vector<std::unique_ptr<Event>> DrainPhysicsEvents();
+    [[nodiscard]] usize PendingPhysicsEventCount() const noexcept {
+        return m_PendingPhysicsEvents.size();
+    }
+
     // 立即兑现当前排队的延迟销毁（编辑器删除实体后、Play 快照前用）。
     // 正常主循环里不需要调：Update 的第 3 步会自动处理。
     void FlushPendingDestroy();
@@ -104,6 +120,8 @@ private:
     std::string m_Name;
     SlotMap<std::unique_ptr<Entity>> m_Entities;
     std::vector<EntityId> m_PendingDestroy;
+    std::vector<IPhysicsSystem*> m_PhysicsSystems;
+    std::vector<std::unique_ptr<Event>> m_PendingPhysicsEvents;
     // 下一个要分配的创建序（Entity::order）。单调递增、删除不回退，Clear() 重置为 1。
     u64 m_NextOrder = 1;
 };

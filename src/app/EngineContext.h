@@ -69,6 +69,11 @@ struct EngineContext {
     // 3D 层用它判断是否有带深度的目标（HasDepth()）并在 Bind 之后 ClearDepth()；
     // 2D 层不需要碰它（Application 已经在每帧开头 Bind 好）。
     IFramebuffer* framebuffer = nullptr;
+
+    // 固定步长参数（M9.7）：来自 AppConfig（宿主可覆盖），Application 固定步循环与
+    // 编辑器播放期物理/单步共用同一份，避免两套时间线各写各的。
+    float fixedDt = 1.0f / 60.0f;
+    int maxFixedSteps = 5;
 };
 
 } // namespace gs

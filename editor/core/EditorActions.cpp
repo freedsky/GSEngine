@@ -16,6 +16,11 @@
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/physics/Collider2D.h"
+#include "framework/physics/Collider3D.h"
+#include "framework/physics/Rigidbody2D.h"
+#include "framework/physics/Rigidbody3D.h"
+#include "foundation/PhysicsFactory.h"
 #include "framework/gui/GuiRect.h"
 #include "framework/gui/UIButton.h"
 #include "framework/gui/UIImage.h"
@@ -110,6 +115,9 @@ gs::Entity& EnsureCanvas(gs::Scene& scene) {
 // ---- 文件 -------------------------------------------------------------------
 
 bool OpenScene(EditorContext& ctx, const std::string& path) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
     if (!ctx.files.Open(path, &ctx.engine.resources)) {
         return false;
     }
@@ -118,6 +126,9 @@ bool OpenScene(EditorContext& ctx, const std::string& path) {
 }
 
 bool ReloadScene(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
     if (!ctx.files.Reload(&ctx.engine.resources)) {
         return false;
     }
@@ -126,11 +137,17 @@ bool ReloadScene(EditorContext& ctx) {
 }
 
 void NewScene(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return;
+    }
     ctx.files.New();
     ResetEditingState(ctx);
 }
 
 bool SaveScene(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
     if (!ctx.files.HasPath()) {
         return false; // 调用方（RequestSave / 菜单）负责转另存为
     }
@@ -144,6 +161,9 @@ bool SaveScene(EditorContext& ctx) {
 }
 
 bool SaveSceneAs(EditorContext& ctx, const std::string& rawInput) {
+    if (!ctx.IsEditable()) {
+        return false;
+    }
     if (!ctx.files.SaveAs(rawInput)) {
         ctx.statusError = "另存为失败（详见控制台日志）";
         return false;
@@ -155,6 +175,9 @@ bool SaveSceneAs(EditorContext& ctx, const std::string& rawInput) {
 }
 
 void RequestNewScene(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return;
+    }
     if (ctx.IsDirty()) {
         ctx.requestNewConfirm = true;
         return;
@@ -163,6 +186,9 @@ void RequestNewScene(EditorContext& ctx) {
 }
 
 void RequestSave(EditorContext& ctx) {
+    if (!ctx.IsEditable()) {
+        return;
+    }
     if (ctx.files.HasPath()) {
         SaveScene(ctx);
         return;
@@ -285,6 +311,82 @@ EntityId CreateCameraEntity(EditorContext& ctx) {
     ctx.statusError.clear();
     GS_LOG_INFO("编辑器: 创建相机 '{}'（Camera 组件，播放时 3D 视图生效）", entity.name);
     return entity.id;
+}
+
+EntityId CreatePhysics2DEntity(EditorContext& ctx, Physics2DEntityKind kind) {
+    if (!ctx.IsEditable() || ctx.scene == nullptr) {
+        return EntityId{};
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    const bool isStatic = kind == Physics2DEntityKind::StaticRectangle;
+    gs::Entity& entity = ctx.scene->CreateEntity(isStatic ? "StaticRect" : "DropBox");
+    // 静态矩形默认放在 (160,360)，掉落方块在它正上方 (160,120)：默认视角可见，
+    // 播放后方块落到矩形上。
+    entity.transform.SetLocalPosition(isStatic ? glm::vec2{160.0f, 360.0f}
+                                              : glm::vec2{160.0f, 120.0f});
+    auto& sprite = entity.Add<gs::SpriteRenderer>();
+    sprite.size = isStatic ? glm::vec2{180.0f, 24.0f} : glm::vec2{48.0f, 48.0f};
+    sprite.color = isStatic ? glm::vec4{0.32f, 0.38f, 0.46f, 1.0f}
+                            : glm::vec4{0.95f, 0.62f, 0.28f, 1.0f};
+
+    auto& body = entity.Add<gs::Rigidbody2D>();
+    body.type = isStatic ? gs::Rigidbody2D::Type::Static : gs::Rigidbody2D::Type::Dynamic;
+    body.gravityScale = isStatic ? 0.0f : 1.0f;
+
+    auto& collider = entity.Add<gs::Collider2D>();
+    collider.shape = gs::ShapeType2D::Box;
+    collider.size = sprite.size;
+    collider.friction = isStatic ? 0.7f : 0.5f;
+    collider.restitution = isStatic ? 0.0f : 0.05f;
+    collider.density = 1.0f;
+
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, isStatic ? "创建静态物理矩形" : "创建掉落方块", before, after);
+    ctx.selection.Select(entity.id);
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 创建 2D 物理对象 '{}'（{}）", entity.name,
+                isStatic ? "静态物理矩形" : "掉落方块");
+    return entity.id;
+}
+
+EntityId CreatePhysics3DEntity(EditorContext& ctx, Physics3DEntityKind kind) {
+    (void)kind;
+    if (!ctx.IsEditable() || ctx.scene == nullptr) {
+        return EntityId{};
+    }
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    gs::Entity& entity = ctx.scene->CreateEntity("DropCube");
+    // 兜底 3D 相机看向原点：悬在原点上方，播放后下落。
+    entity.transform.SetLocalPosition(glm::vec3{0.0f, 3.0f, 0.0f});
+    auto& renderer = entity.Add<gs::MeshRenderer>();
+    renderer.primitive = gs::MeshRenderer::Primitive::Box;
+    renderer.size = glm::vec3{0.8f, 0.8f, 0.8f};
+    renderer.color = glm::vec4{0.95f, 0.62f, 0.28f, 1.0f};
+    SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
+
+    auto& body = entity.Add<gs::Rigidbody3D>();
+    body.type = gs::Rigidbody3D::Type::Dynamic;
+    body.gravityScale = 1.0f;
+
+    auto& collider = entity.Add<gs::Collider3D>();
+    collider.shape = gs::ShapeType3D::Box;
+    collider.size = glm::vec3{0.8f, 0.8f, 0.8f};
+    collider.friction = 0.5f;
+    collider.restitution = 0.05f;
+    collider.density = 1.0f;
+
+    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    PushStructureCommand(ctx, "创建掉落立方体", before, after);
+    ctx.selection.Select(entity.id);
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 创建 3D 物理对象 '{}'（掉落立方体）", entity.name);
+    return entity.id;
+}
+
+bool TogglePhysicsWireframe(EditorContext& ctx) {
+    ctx.physicsWireframeVisible = !ctx.physicsWireframeVisible;
+    GS_LOG_INFO("编辑器物理: 线框显示切换为 {}", ctx.physicsWireframeVisible ? "显示" : "隐藏");
+    return ctx.physicsWireframeVisible;
 }
 
 EntityId CreateUIElement(EditorContext& ctx, UIElementKind kind, EntityId parentHint) {
@@ -574,11 +676,61 @@ bool DetachEntityToRoot(EditorContext& ctx, EntityId id) {
 
 // ---- 播放 -------------------------------------------------------------------
 
+namespace {
+
+void StartPlayPhysics(EditorContext& ctx) {
+    TeardownPlayPhysics(ctx);
+    if (ctx.scene == nullptr) {
+        return;
+    }
+    gs::PhysicsSettings2D settings2D{};
+    settings2D.fixedDt = ctx.engine.fixedDt;
+    settings2D.maxSubSteps = ctx.engine.maxFixedSteps;
+    ctx.physicsWorld2D = gs::CreatePhysicsWorld2D(settings2D);
+    if (ctx.physicsWorld2D == nullptr) {
+        GS_LOG_ERROR("编辑器物理: 2D 物理世界创建失败，本次播放不推进 2D 物理");
+    } else {
+        ctx.physicsSystem2D =
+            std::make_unique<gs::PhysicsSystem2D>(ctx.physicsWorld2D.get(), settings2D);
+        ctx.scene->AddPhysicsSystem(ctx.physicsSystem2D.get());
+        GS_LOG_INFO("编辑器物理: 播放开始，已挂载 2D 物理（gravity=({:.2f}, {:.2f}) px/s^2，fixedDt={:.5f}s，maxSubSteps={}）",
+                    settings2D.gravity.x, settings2D.gravity.y, settings2D.fixedDt,
+                    settings2D.maxSubSteps);
+    }
+
+    gs::PhysicsSettings3D settings{};
+    settings.fixedDt = ctx.engine.fixedDt;
+    settings.maxSubSteps = ctx.engine.maxFixedSteps;
+    ctx.physicsWorld3D = gs::CreatePhysicsWorld3D(settings);
+    if (ctx.physicsWorld3D == nullptr) {
+        GS_LOG_ERROR("编辑器物理: 3D 物理世界创建失败，本次播放不推进 3D 物理");
+    } else {
+        ctx.physicsCharacterBridge3D =
+            gs::CreatePhysicsCharacterBridge3D(ctx.physicsWorld3D.get());
+        if (ctx.physicsCharacterBridge3D == nullptr) {
+            GS_LOG_ERROR("编辑器物理: 3D 角色桥接创建失败，本次播放 CharacterController3D 不生效");
+        }
+        ctx.physicsSystem3D = std::make_unique<gs::PhysicsSystem3D>(
+            ctx.physicsWorld3D.get(), settings, ctx.physicsCharacterBridge3D.get());
+        ctx.scene->AddPhysicsSystem(ctx.physicsSystem3D.get());
+        GS_LOG_INFO("编辑器物理: 播放开始，已挂载 3D 物理（gravity=({:.2f}, {:.2f}, {:.2f}) m/s^2，fixedDt={:.5f}s，maxSubSteps={}，characterBridge={}）",
+                    settings.gravity.x, settings.gravity.y, settings.gravity.z,
+                    settings.fixedDt, settings.maxSubSteps,
+                    ctx.physicsCharacterBridge3D != nullptr ? "JoltCharacterBridge" : "无");
+    }
+}
+
+} // namespace
+
 bool PlayStart(EditorContext& ctx) {
     if (ctx.play.IsRunning()) {
         return false;
     }
-    return ctx.play.Play(*ctx.scene, ctx.selection, ctx.undo);
+    if (!ctx.play.Play(*ctx.scene, ctx.selection, ctx.undo)) {
+        return false;
+    }
+    StartPlayPhysics(ctx);
+    return true;
 }
 
 void PlayPause(EditorContext& ctx) {
@@ -590,11 +742,41 @@ void PlayResume(EditorContext& ctx) {
 }
 
 void PlayStep(EditorContext& ctx) {
-    ctx.play.Step(*ctx.scene);
+    ctx.play.Step(*ctx.scene, ctx.engine.fixedDt);
 }
 
 bool PlayStop(EditorContext& ctx) {
-    return ctx.play.Stop(*ctx.scene, &ctx.engine.resources, ctx.selection, ctx.undo);
+    if (!ctx.play.Stop(*ctx.scene, &ctx.engine.resources, ctx.selection, ctx.undo)) {
+        return false;
+    }
+    TeardownPlayPhysics(ctx);
+    return true;
+}
+
+void TeardownPlayPhysics(EditorContext& ctx) {
+    const bool hadPhysics2D =
+        ctx.physicsWorld2D != nullptr || ctx.physicsSystem2D != nullptr;
+    const bool hadPhysics3D = ctx.physicsWorld3D != nullptr ||
+                              ctx.physicsCharacterBridge3D != nullptr ||
+                              ctx.physicsSystem3D != nullptr;
+    if (ctx.scene != nullptr && ctx.physicsSystem2D != nullptr) {
+        ctx.scene->RemovePhysicsSystem(ctx.physicsSystem2D.get());
+    }
+    if (ctx.scene != nullptr && ctx.physicsSystem3D != nullptr) {
+        ctx.scene->RemovePhysicsSystem(ctx.physicsSystem3D.get());
+    }
+    ctx.physicsSystem2D.reset();
+    ctx.physicsSystem3D.reset();
+    ctx.physicsCharacterBridge3D.reset();
+    ctx.physicsWorld2D.reset();
+    ctx.physicsWorld3D.reset();
+    if (ctx.scene != nullptr) {
+        (void)ctx.scene->DrainPhysicsEvents();
+    }
+    if (hadPhysics2D || hadPhysics3D) {
+        GS_LOG_INFO("编辑器物理: 已释放播放期{}物理世界与系统",
+                    hadPhysics2D && hadPhysics3D ? " 2D/3D " : (hadPhysics2D ? " 2D " : " 3D "));
+    }
 }
 
 // ---- 动作表（M4.2）----------------------------------------------------------
