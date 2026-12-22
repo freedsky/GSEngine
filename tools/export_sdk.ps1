@@ -8,6 +8,9 @@
   staging 打包（公开头 / third_party 白名单 / 库 / DLL / assets / 边界自检 / SHA256 / sdk.json）->
   同卷原子重命名 -> 更新 registry.json。
 
+  git 探测：-GitExe / GS_GIT_EXE > PATH > 注册表 > 常见安装目录；找不到 git 时
+  只读解析 .git/HEAD 获取版本号，dirty 检查无法执行，必须显式 -AllowDirty（sdk.json 记 dirty=true）。
+
   参数：
     -Config Both|Debug|Release  发布哪些配置（默认 Both）
     -EngineDir <path>           引擎仓库根（默认脚本上级目录）
@@ -49,6 +52,78 @@ function Remove-DirForce([string]$Path) {
     }
 }
 
+# 探测 git.exe：显式指定 > PATH > 注册表 > 常见安装目录；找不到返回空串。
+# 桌面直接启动的管理器 PATH 可能不含便携 git，故不能只靠 Get-Command。
+function Find-GitExe([string]$Explicit) {
+    if (-not [string]::IsNullOrWhiteSpace($Explicit)) {
+        if (-not (Test-Path -LiteralPath $Explicit -PathType Leaf)) {
+            throw "指定的 GitExe 不存在：$Explicit"
+        }
+        return $Explicit
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:GS_GIT_EXE)) {
+        if (Test-Path -LiteralPath $env:GS_GIT_EXE -PathType Leaf) {
+            return $env:GS_GIT_EXE
+        }
+        Write-Step "警告：GS_GIT_EXE 指向的文件不存在：$($env:GS_GIT_EXE)"
+    }
+    $gc = Get-Command git -ErrorAction SilentlyContinue
+    if ($null -ne $gc -and -not [string]::IsNullOrWhiteSpace($gc.Source)) { return $gc.Source }
+
+    foreach ($key in @('HKLM:\SOFTWARE\GitForWindows', 'HKCU:\SOFTWARE\GitForWindows',
+                       'HKLM:\SOFTWARE\WOW6432Node\GitForWindows')) {
+        $prop = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        if ($prop -and $prop.InstallPath) {
+            $cand = Join-Path $prop.InstallPath 'cmd\git.exe'
+            if (Test-Path -LiteralPath $cand -PathType Leaf) { return $cand }
+        }
+    }
+
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Git\cmd\git.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe')
+    )
+    foreach ($drive in (Get-PSDrive -PSProvider FileSystem)) {
+        $candidates += (Join-Path $drive.Root 'Git\cmd\git.exe')
+        $candidates += (Join-Path $drive.Root 'Program Files\Git\cmd\git.exe')
+    }
+    foreach ($cand in $candidates) {
+        if ($cand -and (Test-Path -LiteralPath $cand -PathType Leaf)) { return $cand }
+    }
+    return ''
+}
+
+# 无 git 时只读解析 .git/HEAD（支持 packed-refs），返回 Full / Branch；失败返回 $null。
+function Read-GitHead([string]$Repo) {
+    $headFile = Join-Path (Join-Path $Repo '.git') 'HEAD'
+    if (-not (Test-Path -LiteralPath $headFile -PathType Leaf)) { return $null }
+    $head = (Get-Content -LiteralPath $headFile -TotalCount 1 -Encoding UTF8).Trim()
+    if ($head -match '^ref:\s*(.+)$') {
+        $ref = $Matches[1].Trim()
+        $branch = $ref -replace '^refs/heads/', ''
+        $gitDir = Join-Path $Repo '.git'
+        $refFile = Join-Path $gitDir ($ref -replace '/', '\')
+        $hash = ''
+        if (Test-Path -LiteralPath $refFile -PathType Leaf) {
+            $hash = (Get-Content -LiteralPath $refFile -TotalCount 1 -Encoding UTF8).Trim()
+        } else {
+            $packed = Join-Path $gitDir 'packed-refs'
+            if (Test-Path -LiteralPath $packed -PathType Leaf) {
+                $pattern = '\s' + [regex]::Escape($ref) + '\s*$'
+                $line = Select-String -LiteralPath $packed -Pattern $pattern | Select-Object -First 1
+                if ($line) { $hash = ($line.Line -split '\s+')[0] }
+            }
+        }
+        if ($hash -notmatch '^[0-9a-fA-F]{40}$') { return $null }
+        return [pscustomobject]@{ Full = $hash; Branch = $branch }
+    }
+    if ($head -match '^[0-9a-fA-F]{40}$') {
+        return [pscustomobject]@{ Full = $head; Branch = 'DETACHED' }
+    }
+    return $null
+}
+
 function Invoke-Main {
     if ([string]::IsNullOrWhiteSpace($EngineDir)) {
         $EngineDir = Split-Path -Parent $PSScriptRoot
@@ -70,49 +145,54 @@ function Invoke-Main {
     if (-not (Test-Path -LiteralPath $packScript)) { throw "缺少 $packScript" }
     if (-not (Test-Path -LiteralPath $vcxproj)) { throw "缺少 $vcxproj" }
 
-    # 1) 版本号（git；找不到 git 时可用 -GitExe 或 GS_GIT_EXE 指定）
-    $git = $null
-    if (-not [string]::IsNullOrWhiteSpace($GitExe)) { $git = $GitExe }
-    if (-not $git -and $env:GS_GIT_EXE) { $git = $env:GS_GIT_EXE }
-    if (-not $git) {
-        $gc = Get-Command git -ErrorAction SilentlyContinue
-        if ($null -ne $gc) { $git = $gc.Source }
-    }
-    if (-not $git) {
-        $gitCandidates = @(
-            (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'),
-            (Join-Path ${env:ProgramFiles(x86)} 'Git\cmd\git.exe'),
-            (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe')
-        )
-        foreach ($cand in $gitCandidates) {
-            if (Test-Path -LiteralPath $cand) { $git = $cand; break }
+    # 1) 版本号：优先 git；无 git 时降级只读 .git/HEAD（不依赖任何外部程序）
+    $git = Find-GitExe $GitExe
+    if ($git) {
+        Write-Step "使用 git: $git"
+        $commit7 = (& $git -C $EngineDir rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit7)) {
+            throw "无法从 $EngineDir 取得 git HEAD（需要 git 仓库）"
         }
+        $fullHash = (& $git -C $EngineDir rev-parse HEAD 2>$null | Out-String).Trim()
+        $branch = (& $git -C $EngineDir rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+    } else {
+        Write-Step '警告：找不到 git.exe，改用只读解析 .git/HEAD 获取版本信息（dirty 检查不可用）'
+        $headInfo = Read-GitHead $EngineDir
+        if ($null -eq $headInfo) {
+            throw '找不到 git.exe，且无法解析 .git/HEAD（可用 -GitExe 或 GS_GIT_EXE 指定 git.exe）'
+        }
+        $fullHash = $headInfo.Full
+        $commit7 = $fullHash.Substring(0, 7)
+        $branch = $headInfo.Branch
     }
-    if (-not $git) { throw '找不到 git（可用 -GitExe 指定，或设置环境变量 GS_GIT_EXE）' }
-    $commit7 = (& $git -C $EngineDir rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit7)) {
-        throw "无法从 $EngineDir 取得 git HEAD（需要 git 仓库）"
-    }
-    $fullHash = (& $git -C $EngineDir rev-parse HEAD 2>$null | Out-String).Trim()
-    $branch = (& $git -C $EngineDir rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
 
     # 2) dirty 检查：只关心会进入快照或影响构建的路径（docs/log 等无关目录不算）
-    $dirtyPaths = @(
-        'src', 'third_party', 'assets',
-        'GSEngine.vcxproj', 'GSEngine.vcxproj.filters',
-        'GSEngineEditor.vcxproj', 'GSEngineEditor.vcxproj.filters', 'GSEngine.slnx'
-    )
-    $dirtyOutput = & $git -C $EngineDir status --porcelain -- @dirtyPaths 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'git status 失败' }
-    $dirtyLines = @($dirtyOutput | Where-Object { $_ -and $_.Trim() -ne '' })
-    $dirty = $dirtyLines.Count -gt 0
-    if ($dirty -and -not $AllowDirty) {
-        Write-Host '[export_sdk] 拒绝发布：构建/快照相关路径有未提交改动（默认拒绝 dirty 以保证可复现）：'
-        $dirtyLines | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
-        if ($dirtyLines.Count -gt 20) { Write-Host "  ... 共 $($dirtyLines.Count) 项" }
-        throw '工作区不干净：请先提交，或显式使用 -AllowDirty（sdk.json 会记录 dirty=true）'
+    $dirtyLines = @()
+    if ($git) {
+        $dirtyPaths = @(
+            'src', 'third_party', 'assets',
+            'GSEngine.vcxproj', 'GSEngine.vcxproj.filters',
+            'GSEngineEditor.vcxproj', 'GSEngineEditor.vcxproj.filters', 'GSEngine.slnx'
+        )
+        $dirtyOutput = & $git -C $EngineDir status --porcelain -- @dirtyPaths 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'git status 失败' }
+        $dirtyLines = @($dirtyOutput | Where-Object { $_ -and $_.Trim() -ne '' })
+        $dirty = $dirtyLines.Count -gt 0
+        if ($dirty -and -not $AllowDirty) {
+            Write-Host '[export_sdk] 拒绝发布：构建/快照相关路径有未提交改动（默认拒绝 dirty 以保证可复现）：'
+            $dirtyLines | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
+            if ($dirtyLines.Count -gt 20) { Write-Host "  ... 共 $($dirtyLines.Count) 项" }
+            throw '工作区不干净：请先提交，或显式使用 -AllowDirty（sdk.json 会记录 dirty=true）'
+        }
+        if ($dirty) { Write-Step '警告：以 -AllowDirty 发布脏工作区，sdk.json 的 dirty=true' }
+    } else {
+        # 无 git 时无法证明工作区干净，保守按 dirty=true 处理；sdk.json 如实记录。
+        $dirty = $true
+        if (-not $AllowDirty) {
+            throw '找不到 git，无法验证工作区是否干净；请安装 Git for Windows 或用 -GitExe / GS_GIT_EXE 指定 git.exe，或勾选「允许工作区（AllowDirty）」以 .git/HEAD 降级发布（sdk.json 记 dirty=true）'
+        }
+        Write-Step '警告：无 git 环境以 -AllowDirty 发布，无法执行 dirty 检查，sdk.json 的 dirty=true'
     }
-    if ($dirty) { Write-Step '警告：以 -AllowDirty 发布脏工作区，sdk.json 的 dirty=true' }
 
     # 3) 目标版本目录：不可变
     $target = Join-Path $SdkRepo $commit7
