@@ -69,15 +69,8 @@ private:
     std::unique_ptr<Impl> m_Impl;
 };
 
-// 顶点属性描述：只记录 AddAttribute 传入的布局，管线的 VkVertexInputAttributeDescription
-// 由 VKRenderer2D 从这里翻译（ShaderDataType → VkFormat）。
-struct VKVertexAttribute {
-    u32 location = 0;
-    ShaderDataType type = ShaderDataType::Float;
-    bool normalized = false;
-    u32 stride = 0;
-    std::size_t offset = 0;
-};
+// 顶点属性描述沿用公共 VertexAttribute（见 render/Buffer.h）；保留别名兼容内部引用。
+using VKVertexAttribute = VertexAttribute;
 
 class VKVertexArray final : public IVertexArray {
 public:
@@ -101,18 +94,39 @@ public:
     // （需要 firstIndex 偏移与描述符切换），不走这里。
     void Draw() const override;
 
-    [[nodiscard]] const std::vector<VKVertexAttribute>& Attributes() const noexcept {
+    [[nodiscard]] std::shared_ptr<IVertexBuffer> VertexBuffer() const override {
+        return m_VertexBuffer;
+    }
+    [[nodiscard]] std::shared_ptr<IIndexBuffer> IndexBuffer() const override {
+        return m_IndexBuffer;
+    }
+    [[nodiscard]] const std::vector<VertexAttribute>& Attributes() const override {
         return m_Attributes;
+    }
+
+    // ---- 实例化（M11）----
+    void SetInstanceBuffer(std::shared_ptr<IVertexBuffer> buffer) override;
+    void AddInstanceAttribute(u32 location, ShaderDataType type, bool normalized, u32 stride,
+                              std::size_t offset) override;
+    // 绑定 binding 0（顶点）/ binding 1（实例）与索引缓冲，录制
+    //   vkCmdDrawIndexed(count, instanceCount, 0, 0, firstInstance)。
+    void DrawInstanced(u32 instanceCount, u32 firstInstance = 0) const override;
+
+    [[nodiscard]] const std::vector<VertexAttribute>& InstanceAttributes() const noexcept {
+        return m_InstanceAttributes;
     }
     [[nodiscard]] VkBuffer CurrentVertexBuffer() const noexcept;
     [[nodiscard]] VkBuffer CurrentIndexBuffer() const noexcept;
+    [[nodiscard]] VkBuffer CurrentInstanceBuffer() const noexcept;
     [[nodiscard]] bool IsValid() const noexcept { return m_Context != nullptr; }
 
 private:
     VKContext* m_Context = nullptr;
     std::shared_ptr<IVertexBuffer> m_VertexBuffer;
     std::shared_ptr<IIndexBuffer> m_IndexBuffer;
-    std::vector<VKVertexAttribute> m_Attributes;
+    std::shared_ptr<IVertexBuffer> m_InstanceBuffer;
+    std::vector<VertexAttribute> m_Attributes;
+    std::vector<VertexAttribute> m_InstanceAttributes;
 };
 
 [[nodiscard]] std::shared_ptr<VKVertexBuffer> CreateVertexBuffer(VKContext& context,

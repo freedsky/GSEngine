@@ -30,13 +30,17 @@ class VKContext;
 
 // 着色器布局种类：由内部渲染器在构造 VKShader 时选择，公共 IShader 工厂不暴露。
 enum class VKShaderKind : u8 {
-    Sprite,   // 2D：push constant 64 字节，仅顶点阶段
-    Mesh,     // 3D：push constant 144 字节（VP + Model + Tint），顶点 + 片段阶段
+    Sprite,          // 2D：push constant 64 字节，仅顶点阶段
+    Mesh,            // 3D 逐物体：push constant 144 字节（VP + Model + Tint），顶点 + 片段阶段
+    MeshInstanced,   // 3D 实例化（M11）：push constant 64 字节（仅 VP），顶点阶段；
+                     // model/tint 走实例属性（location 3..7）
 };
 
 // Mesh 布局的 push constant 大小，与 assets/shaders/vk/mesh.{vert,frag} 的 MeshPush 块一致。
 inline constexpr u32 kMeshPushConstantBytes =
     static_cast<u32>(sizeof(glm::mat4) * 2 + sizeof(glm::vec4));
+// MeshInstanced 布局的 push constant 大小（仅修正后的 u_ViewProjection）。
+inline constexpr u32 kMeshInstancedPushConstantBytes = static_cast<u32>(sizeof(glm::mat4));
 
 class VKShader final : public IShader {
 public:

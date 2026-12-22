@@ -58,21 +58,43 @@ std::optional<Image> LoadImage(std::string_view path, int desiredChannels) {
         return std::nullopt;
     }
 
+    auto image = LoadImageFromMemory(bytes->data(), bytes->size(), desiredChannels, path);
+    return image;
+}
+
+std::optional<Image> LoadImageFromMemory(const u8* data, std::size_t size, int desiredChannels,
+                                         std::string_view label) {
+    ConfigureStbOnce();
+
+    if (desiredChannels < 1 || desiredChannels > 4) {
+        GS_LOG_WARN("LoadImageFromMemory: desiredChannels={} 非法（应为 1-4），按 4 处理",
+                    desiredChannels);
+        desiredChannels = 4;
+    }
+    if (data == nullptr || size == 0) {
+        GS_LOG_ERROR("图片内存数据为空: {}", label);
+        return std::nullopt;
+    }
+    if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        GS_LOG_ERROR("图片内存数据过大: {} ({} 字节)", label, size);
+        return std::nullopt;
+    }
+
     int width = 0;
     int height = 0;
     int channels = 0;
 
-    StbiImage data(stbi_load_from_memory(
-        bytes->data(),
-        static_cast<int>(bytes->size()),
+    StbiImage decoded(stbi_load_from_memory(
+        data,
+        static_cast<int>(size),
         &width,
         &height,
         &channels,
         desiredChannels));
 
-    if (!data) {
+    if (!decoded) {
         const char* reason = stbi_failure_reason();
-        GS_LOG_ERROR("图片解码失败: {} ({})", path,
+        GS_LOG_ERROR("图片解码失败: {} ({})", label,
                       reason != nullptr ? reason : "unknown");
         return std::nullopt;
     }
@@ -89,7 +111,7 @@ std::optional<Image> LoadImage(std::string_view path, int desiredChannels) {
     const std::size_t byteCount =
         pixelCount * static_cast<std::size_t>(image.channels);
 
-    image.pixels.assign(data.get(), data.get() + byteCount);
+    image.pixels.assign(decoded.get(), decoded.get() + byteCount);
     return image;
 }
 

@@ -11,6 +11,7 @@ namespace gs {
 class ITexture;
 class IShader;
 class FontData;
+struct Image;
 struct ShaderSource;
 
 // 资源缓存：路径 → GPU 资源，同一路径只加载一次，返回**稳定指针**。
@@ -51,6 +52,13 @@ public:
     // 失败返回 nullptr 并记录日志；**失败不缓存**，下次调用会重新尝试
     // （磁盘上后放的文件、或先设置 GS_ASSETS 再重试，都能生效）。
     [[nodiscard]] const ITexture* LoadTexture(std::string_view relativePath);
+
+    // 从 CPU 侧 Image 直接上传并缓存纹理（glTF 内嵌贴图 / data URI）。
+    // cacheKey 是缓存键（与文件路径共用一张表，约定以 "embedded://" 开头避免撞键）；
+    // 同一 key 重复调用返回同一指针；失败不缓存并记录日志。
+    // 像素约定与 LoadTexture 一致（Nearest/ClampToEdge，RGBA 4 通道优先）。
+    [[nodiscard]] const ITexture* LoadTextureFromImage(std::string_view cacheKey,
+                                                       const Image& image);
 
     // 加载 BMFont（.fnt 文本 + 图集描述）。relativePath 规则与 LoadTexture 相同
     // （通常形如 "fonts/gui/noto16.fnt"）。返回的 FontData 由本管理器持有，

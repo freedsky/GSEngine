@@ -4,6 +4,7 @@
 #include "core/Event.h"
 #include "core/Log.h"
 #include "core/Profiler.h"
+#include "foundation/ModelCache.h"
 #include "foundation/AudioSystem.h"
 #include "foundation/ResourceManager.h"
 #include "platform/Input.h"
@@ -249,6 +250,9 @@ void Application::Shutdown() {
     // 资源缓存要在这里清：① 所有层已经 Detach，没人还持有那些裸指针；
     // ② GL 上下文还活着（Device 在下面才关），glDeleteTextures 才有意义。
     // 这条顺序反过来的表现是"退出时崩溃"或"纹理泄漏"，两种都很难联想到是顺序问题。
+    // 模型缓存先清：其 Model 持有 GPU Mesh（VAO/VBO/IBO），且材质槽借用 ResourceManager
+    // 的 ITexture*——必须在资源缓存清空与图形后端关闭之前销毁。
+    ModelCache::Clear();
     if (m_Resources) {
         m_Resources->Clear();
     }

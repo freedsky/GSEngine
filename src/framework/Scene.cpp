@@ -6,6 +6,8 @@
 #include "core/Log.h"
 #include "framework/Components.h"
 #include "framework/MeshRenderer.h"
+#include "render/Mesh.h"
+#include "render/Model.h"
 #include "framework/SceneDrawVisitor.h"
 #include "framework/gui/UILayout.h"
 #include "framework/physics/IPhysicsSystem.h"
@@ -166,12 +168,41 @@ void Scene::CollectDrawables(ISceneDrawVisitor& visitor) {
             visitor.VisitSprite(MakeSprite(*entity));
         }
         if (const MeshRenderer* mesh = entity->Get<MeshRenderer>(); mesh != nullptr) {
+            const u32 order = static_cast<u32>(std::min<u64>(entity->order, 0xFFFFFFFFull));
+            const glm::mat4 baseModel = mesh->ModelMatrix(entity->transform.WorldMatrix());
+            if (!mesh->modelPath.empty()) {
+                // 模型实体（M10）：未回填/加载失败时跳过（不回退成图元，避免"加载失败却画出方块"）。
+                if (mesh->model == nullptr) {
+                    return;
+                }
+                const auto& materials = mesh->model->Materials();
+                for (const ModelPart& part : mesh->model->Parts()) {
+                    if (part.mesh == nullptr || !part.mesh->IsValid()) {
+                        continue;
+                    }
+                    const ModelMaterialSlot* material =
+                        part.materialIndex < materials.size() ? &materials[part.materialIndex]
+                                                              : nullptr;
+                    MeshDrawItem item;
+                    item.mesh = part.mesh.get();
+                    item.model = baseModel * part.localTransform;
+                    // 材质贴图优先；缺贴图回退到组件 texturePath（统一走 MeshRenderer 的 UI）。
+                    const ITexture* materialTexture =
+                        material != nullptr ? material->texture : nullptr;
+                    item.texture = materialTexture != nullptr ? materialTexture : mesh->texture;
+                    item.tint = mesh->color * (material != nullptr ? material->tint
+                                                                    : glm::vec4{1.0f});
+                    item.order = order;
+                    visitor.VisitMesh(item);
+                }
+                return;
+            }
             MeshDrawItem item;
             item.mesh = mesh->mesh;
-            item.model = mesh->ModelMatrix(entity->transform.WorldMatrix());
+            item.model = baseModel;
             item.texture = mesh->texture;
             item.tint = mesh->color;
-            item.order = static_cast<u32>(std::min<u64>(entity->order, 0xFFFFFFFFull));
+            item.order = order;
             visitor.VisitMesh(item);
         }
     });

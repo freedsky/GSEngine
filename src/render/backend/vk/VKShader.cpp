@@ -73,6 +73,13 @@ VKShader::VKShader(VKContext& context, const ShaderSource& source, VKShaderKind 
                      kMeshPushConstantBytes);
         return;
     }
+    if (m_Kind == VKShaderKind::MeshInstanced &&
+        context.DeviceProperties().limits.maxPushConstantsSize < kMeshInstancedPushConstantBytes) {
+        GS_LOG_ERROR("Shader '{}': 设备 maxPushConstantsSize={} 小于 3D 实例化所需的 {} 字节",
+                     m_Name, context.DeviceProperties().limits.maxPushConstantsSize,
+                     kMeshInstancedPushConstantBytes);
+        return;
+    }
 
     const VkDevice device = context.Device();
     m_VertexModule = CreateModule(device, source.vertexSpirv, "顶点", m_Name);
@@ -98,6 +105,9 @@ VKShader::VKShader(VKContext& context, const ShaderSource& source, VKShaderKind 
     if (m_Kind == VKShaderKind::Mesh) {
         pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         pushRange.size = kMeshPushConstantBytes;
+    } else if (m_Kind == VKShaderKind::MeshInstanced) {
+        pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        pushRange.size = kMeshInstancedPushConstantBytes;
     } else {
         pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
         pushRange.size = static_cast<u32>(sizeof(glm::mat4));
@@ -213,6 +223,7 @@ void VKShader::PushConstants(VkCommandBuffer cmd) const {
                            kMeshPushConstantBytes, &data);
         return;
     }
+    // Sprite 与 MeshInstanced：只写 u_ViewProjection（64 字节，顶点阶段）。
     vkCmdPushConstants(cmd, m_PipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0,
                        static_cast<u32>(sizeof(glm::mat4)), &m_ViewProjection);
 }
@@ -226,6 +237,13 @@ void VKShader::WarnUnsupported(std::string_view name) {
         GS_LOG_WARN(
             "Shader '{}' 的 uniform '{}' 在 Vulkan Mesh 布局暂不支持（支持 push constant "
             "u_ViewProjection / u_Model / u_Tint 与固定纹理绑定 u_Texture）",
+            m_Name, key);
+        return;
+    }
+    if (m_Kind == VKShaderKind::MeshInstanced) {
+        GS_LOG_WARN(
+            "Shader '{}' 的 uniform '{}' 在 Vulkan MeshInstanced 布局暂不支持（只支持 push "
+            "constant u_ViewProjection、固定纹理绑定 u_Texture；model/tint 走实例属性）",
             m_Name, key);
         return;
     }

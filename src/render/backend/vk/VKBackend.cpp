@@ -129,12 +129,13 @@ std::unique_ptr<IRenderer2D> VKBackend::CreateRenderer2D(const ShaderSource& spr
     return vk::CreateRenderer2D(*m_Context, *m_Device, spriteShader);
 }
 
-std::unique_ptr<IRenderer3D> VKBackend::CreateRenderer3D(const ShaderSource& meshShader) {
+std::unique_ptr<IRenderer3D> VKBackend::CreateRenderer3D(const ShaderSource& meshShader,
+                                                         const ShaderSource* instancedShader) {
     if (m_Context == nullptr || !m_Context->IsValid() || m_Device == nullptr) {
         GS_LOG_ERROR("Vulkan 后端: CreateRenderer3D 时后端尚未初始化");
         return nullptr;
     }
-    return vk::CreateRenderer3D(*m_Context, *m_Device, meshShader);
+    return vk::CreateRenderer3D(*m_Context, *m_Device, meshShader, instancedShader);
 }
 
 std::shared_ptr<IVertexBuffer> VKBackend::CreateVertexBuffer(BufferUsage usage) {

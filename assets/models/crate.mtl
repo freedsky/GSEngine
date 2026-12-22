@@ -1,0 +1,5 @@
+newmtl crate
+Ka 0.2 0.2 0.2
+Kd 0.9 0.85 0.8
+d 1.0
+map_Kd crate.png

@@ -25,6 +25,7 @@
 #include "render/Device.h"
 #include "render/Framebuffer.h"
 #include "render/Mesh.h"
+#include "render/Model.h"
 #include "render/Renderer2D.h"
 #include "render/Renderer3D.h"
 #include "render/Texture.h"
@@ -997,6 +998,16 @@ void SceneViewPanel::DrawMeshSelectionBox3D(EditorContext& ctx) {
     }
 
     const glm::mat4 model = mesh->ModelMatrix(entity->transform.WorldMatrix());
+    // 模型实体（M10）：包围盒取模型 AABB；图元仍是 [-0.5, 0.5]^3。
+    glm::vec3 localMin{-0.5f};
+    glm::vec3 localMax{0.5f};
+    if (!mesh->modelPath.empty()) {
+        if (mesh->model == nullptr || !mesh->model->IsValid()) {
+            return;
+        }
+        localMin = mesh->model->BoundsMin();
+        localMax = mesh->model->BoundsMax();
+    }
     const glm::mat4 viewProjection = m_Camera3D.GetViewProjection();
     const float width = static_cast<float>(m_FramebufferWidth);
     const float height = static_cast<float>(m_FramebufferHeight);
@@ -1004,8 +1015,8 @@ void SceneViewPanel::DrawMeshSelectionBox3D(EditorContext& ctx) {
     glm::vec2 screen[8];
     bool visible[8];
     for (int i = 0; i < 8; ++i) {
-        const glm::vec3 local{(i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f,
-                              (i & 4) ? 0.5f : -0.5f};
+        const glm::vec3 local{(i & 1) ? localMax.x : localMin.x, (i & 2) ? localMax.y : localMin.y,
+                              (i & 4) ? localMax.z : localMin.z};
         const glm::vec4 clip = viewProjection * (model * glm::vec4{local, 1.0f});
         visible[i] = clip.w > 1.0e-4f;
         if (visible[i]) {

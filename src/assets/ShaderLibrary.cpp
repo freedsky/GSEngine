@@ -80,6 +80,10 @@ std::optional<ShaderSource> ShaderLibrary::LoadMeshShader() {
     return LoadShader("mesh");
 }
 
+std::optional<ShaderSource> ShaderLibrary::LoadMeshInstancedShader() {
+    return LoadShader("mesh_instanced");
+}
+
 std::optional<ShaderSource> ShaderLibrary::LoadShader(std::string_view name) {
     if (ActiveApi() == GraphicsApi::Vulkan) {
         return LoadVulkanShader(name);

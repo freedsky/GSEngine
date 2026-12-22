@@ -26,4 +26,11 @@ namespace gs {
 [[nodiscard]] std::optional<Image> LoadImage(std::string_view path,
                                              int desiredChannels = 4);
 
+// 从内存里的编码字节解码图片（glTF 内嵌贴图 / data URI 用）。
+// 与 LoadImage 走同一条 stb 解码路径，输出通道数与像素布局完全一致。
+// 失败返回 nullopt 并记录错误日志（label 用于日志定位来源）。
+[[nodiscard]] std::optional<Image> LoadImageFromMemory(const u8* data, std::size_t size,
+                                                       int desiredChannels = 4,
+                                                       std::string_view label = "memory");
+
 } // namespace gs

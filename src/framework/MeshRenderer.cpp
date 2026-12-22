@@ -34,6 +34,10 @@ void MeshRenderer::ToJson(nlohmann::json& out) const {
     out["primitive"] = PrimitiveName(primitive);
     const float sizeValues[3] = {size.x, size.y, size.z};
     component_detail::WriteFloats(out, "size", sizeValues, 3);
+    if (!modelPath.empty()) {
+        // 只在非空时写入：纯图元实体的存档与 M8 完全一致（缺字段读取即空串）。
+        out["model"] = modelPath;
+    }
     out["texture"] = texturePath;
     const float colorValues[4] = {color.r, color.g, color.b, color.a};
     component_detail::WriteFloats(out, "color", colorValues, 4);
@@ -73,6 +77,7 @@ bool MeshRenderer::FromJson(const nlohmann::json& in) {
     if (component_detail::ReadFloats(in, "size", sizeValues, 3)) {
         size = glm::vec3{sizeValues[0], sizeValues[1], sizeValues[2]};
     }
+    component_detail::ReadString(in, "model", modelPath);
     component_detail::ReadString(in, "texture", texturePath);
     float colorValues[4] = {color.r, color.g, color.b, color.a};
     if (component_detail::ReadFloats(in, "color", colorValues, 4)) {

@@ -32,7 +32,7 @@ public:
     [[nodiscard]] std::unique_ptr<IRenderer2D> CreateRenderer2D(
         const ShaderSource& spriteShader) override;
     [[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(
-        const ShaderSource& meshShader) override;
+        const ShaderSource& meshShader, const ShaderSource* instancedShader) override;
     [[nodiscard]] std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) override;
     [[nodiscard]] std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage) override;
     [[nodiscard]] std::shared_ptr<IVertexArray> CreateVertexArray() override;

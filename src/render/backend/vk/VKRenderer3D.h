@@ -19,7 +19,8 @@ class VKContext;
 class VKDevice;
 
 [[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(VKContext& context, VKDevice& device,
-                                                            const ShaderSource& meshShader);
+                                                            const ShaderSource& meshShader,
+                                                            const ShaderSource* instancedShader);
 
 } // namespace vk
 } // namespace gs

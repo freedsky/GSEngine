@@ -21,6 +21,7 @@
 #include "editor/ui/PropertyRegistry.h"
 #include "editor/ui/StatusBar.h"
 #include "editor/ui/Toolbar.h"
+#include "foundation/ModelCache.h"
 #include "foundation/PrimitiveMeshCache.h"
 #include "foundation/ProfilerCommands.h"
 #include "framework/Scene.h"
@@ -247,7 +248,8 @@ void EditorLayer::OnDetach() {
     m_ImGui.Shutdown();
     m_Editor.reset();
     // 进程级图元网格缓存持有 GPU Mesh：场景与渲染器已释放、GL 上下文仍存活时显式清空，
-    // 避免静态析构晚于图形后端销毁。
+    // 避免静态析构晚于图形后端销毁。模型网格同理先清。
+    ModelCache::Clear();
     PrimitiveMeshCache::Clear();
     m_Ready = false;
     Layer::OnDetach();

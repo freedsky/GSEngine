@@ -60,6 +60,15 @@
     <ClCompile Include="src\assets\AssetPaths.cpp">
       <Filter>assets</Filter>
     </ClCompile>
+    <ClCompile Include="src\assets\loaders\ModelLoader.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\loaders\ObjModelLoader.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\assets\loaders\GltfModelLoader.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
     <ClCompile Include="src\assets\FontData.cpp">
       <Filter>assets</Filter>
     </ClCompile>
@@ -109,6 +118,9 @@
       <Filter>foundation</Filter>
     </ClCompile>
     <ClCompile Include="src\foundation\PrimitiveMeshCache.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\ModelCache.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
     <ClCompile Include="src\foundation\ProfilerCommands.cpp">
@@ -264,6 +276,12 @@
     <ClCompile Include="src\render\Mesh.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="src\render\Model.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\render\InstanceBatch.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="src\render\backend\BackendRegistry.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -374,6 +392,18 @@
     <ClInclude Include="src\assets\AssetPaths.h">
       <Filter>assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\assets\ModelData.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\loaders\ModelLoader.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\loaders\ObjModelLoader.h">
+      <Filter>assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\assets\loaders\GltfModelLoader.h">
+      <Filter>assets</Filter>
+    </ClInclude>
     <ClInclude Include="src\assets\FontData.h">
       <Filter>assets</Filter>
     </ClInclude>
@@ -444,6 +474,9 @@
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\PrimitiveMeshCache.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\ModelCache.h">
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\ProfilerCommands.h">
@@ -656,6 +689,12 @@
     <ClInclude Include="src\render\Mesh.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="src\render\Model.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\InstanceBatch.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\Shader.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -758,6 +797,24 @@
       <Filter>资源文件</Filter>
     </None>
     <None Include="assets\shaders\vk\mesh.frag.spv">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\gl\mesh_instanced.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\gl\mesh_instanced.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh_instanced.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh_instanced.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh_instanced.vert.spv">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="assets\shaders\vk\mesh_instanced.frag.spv">
       <Filter>资源文件</Filter>
     </None>
     <None Include="assets\textures\ui_atlas.png">

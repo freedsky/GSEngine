@@ -7,8 +7,10 @@
 #include <glad/glad.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace gs {
 namespace {
@@ -181,6 +183,7 @@ public:
             static_cast<GLsizei>(stride),
             reinterpret_cast<const void*>(offset));
 
+        m_Attributes.push_back(VertexAttribute{location, type, normalized, stride, offset});
         LogGLErrors("glVertexAttribPointer");
     }
 
@@ -196,12 +199,88 @@ public:
         // Draw 每帧都会调用，这里不做 glGetError 轮询，避免拖慢主循环。
     }
 
+    [[nodiscard]] std::shared_ptr<IVertexBuffer> VertexBuffer() const override {
+        return m_VertexBuffer;
+    }
+    [[nodiscard]] std::shared_ptr<IIndexBuffer> IndexBuffer() const override {
+        return m_IndexBuffer;
+    }
+    [[nodiscard]] const std::vector<VertexAttribute>& Attributes() const override {
+        return m_Attributes;
+    }
+
+    void SetInstanceBuffer(std::shared_ptr<IVertexBuffer> buffer) override {
+        if (!buffer) {
+            GS_LOG_WARN("VertexArray::SetInstanceBuffer: 空指针");
+            return;
+        }
+        m_InstanceBuffer = std::move(buffer);
+    }
+
+    void AddInstanceAttribute(u32 location, ShaderDataType type, bool normalized,
+                              u32 stride, std::size_t offset) override {
+        if (!m_InstanceBuffer) {
+            GS_LOG_ERROR("VertexArray::AddInstanceAttribute: 尚未设置实例缓冲");
+            return;
+        }
+        // divisor=1 是 VAO 状态：在这里一次性设好；指针偏移在每批 DrawInstanced 里按
+        // firstInstance 重设（GL 3.3 无 baseInstance）。
+        Bind();
+        m_InstanceBuffer->Bind();
+        glEnableVertexAttribArray(location);
+        glVertexAttribDivisor(location, 1);
+        glVertexAttribPointer(
+            location,
+            static_cast<GLint>(ShaderDataTypeComponentCount(type)),
+            ToGLType(type),
+            static_cast<GLboolean>(normalized ? GL_TRUE : GL_FALSE),
+            static_cast<GLsizei>(stride),
+            reinterpret_cast<const void*>(offset));
+        LogGLErrors("glVertexAttribDivisor/glVertexAttribPointer(instance)");
+        m_InstanceAttributes.push_back(VertexAttribute{location, type, normalized, stride, offset});
+    }
+
+    void DrawInstanced(u32 instanceCount, u32 firstInstance) const override {
+        if (m_IndexBuffer == nullptr || m_IndexBuffer->Count() == 0) {
+            GS_LOG_WARN("VertexArray::DrawInstanced: 没有索引缓冲或索引为空");
+            return;
+        }
+        if (instanceCount == 0) {
+            return;
+        }
+        if (!m_InstanceBuffer || m_InstanceAttributes.empty()) {
+            GS_LOG_WARN("VertexArray::DrawInstanced: 缺少实例缓冲或实例属性，已忽略");
+            return;
+        }
+
+        Bind();
+        // GL 3.3 Core 没有 baseInstance：每批把实例属性指针整体偏移 firstInstance × stride。
+        // 实例 VBO 在上传帧数据时已是当前 GL_ARRAY_BUFFER 绑定（防御起见这里再次绑定）。
+        m_InstanceBuffer->Bind();
+        for (const VertexAttribute& attribute : m_InstanceAttributes) {
+            const std::uintptr_t base =
+                static_cast<std::uintptr_t>(firstInstance) * static_cast<std::uintptr_t>(attribute.stride);
+            glVertexAttribPointer(
+                attribute.location,
+                static_cast<GLint>(ShaderDataTypeComponentCount(attribute.type)),
+                ToGLType(attribute.type),
+                static_cast<GLboolean>(attribute.normalized ? GL_TRUE : GL_FALSE),
+                static_cast<GLsizei>(attribute.stride),
+                reinterpret_cast<const void*>(base + attribute.offset));
+        }
+        glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(m_IndexBuffer->Count()),
+                                GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instanceCount));
+    }
+
     [[nodiscard]] bool IsValid() const noexcept { return m_Id != 0; }
 
 private:
     GLuint m_Id = 0;
     std::shared_ptr<IVertexBuffer> m_VertexBuffer;
     std::shared_ptr<IIndexBuffer> m_IndexBuffer;
+    std::shared_ptr<IVertexBuffer> m_InstanceBuffer;
+    std::vector<VertexAttribute> m_Attributes;
+    std::vector<VertexAttribute> m_InstanceAttributes;
 };
 
 } // namespace

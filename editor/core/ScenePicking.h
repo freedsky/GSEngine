@@ -35,6 +35,7 @@
 #include "framework/gui/GuiRender.h"
 #include "render/Camera2D.h"
 #include "render/Camera3D.h"
+#include "render/Model.h"
 #include "render/Texture.h"
 
 namespace gs::editor {
@@ -92,21 +93,22 @@ inline gs::Entity* PickSpriteEntity2D(gs::Scene& scene, const glm::vec2& worldPo
     return best;
 }
 
-// 射线 vs 单位立方体 [-0.5, 0.5]^3（slab 法）。outT 为射线参数（起点在盒内取 0）。
-inline bool RaySlabUnitCube(const glm::vec3& origin, const glm::vec3& dir, float& outT) {
+// 射线 vs 轴对齐盒 [boxMin, boxMax]（slab 法）。outT 为射线参数（起点在盒内取 0）。
+inline bool RaySlabBox(const glm::vec3& origin, const glm::vec3& dir, const glm::vec3& boxMin,
+                       const glm::vec3& boxMax, float& outT) {
     float tMin = -std::numeric_limits<float>::infinity();
     float tMax = std::numeric_limits<float>::infinity();
     for (int axis = 0; axis < 3; ++axis) {
         const float o = origin[axis];
         const float d = dir[axis];
         if (std::abs(d) < 1.0e-8f) {
-            if (o < -0.5f || o > 0.5f) {
+            if (o < boxMin[axis] || o > boxMax[axis]) {
                 return false; // 射线与该轴对称面平行且在盒外
             }
             continue;
         }
-        float t1 = (-0.5f - o) / d;
-        float t2 = (0.5f - o) / d;
+        float t1 = (boxMin[axis] - o) / d;
+        float t2 = (boxMax[axis] - o) / d;
         if (t1 > t2) {
             std::swap(t1, t2);
         }
@@ -121,6 +123,11 @@ inline bool RaySlabUnitCube(const glm::vec3& origin, const glm::vec3& dir, float
     }
     outT = tMin >= 0.0f ? tMin : 0.0f; // 起点在盒内：按最近距离 0 处理
     return true;
+}
+
+// 射线 vs 单位立方体 [-0.5, 0.5]^3（图元 MeshRenderer 的局部包围盒）。
+inline bool RaySlabUnitCube(const glm::vec3& origin, const glm::vec3& dir, float& outT) {
+    return RaySlabBox(origin, dir, glm::vec3{-0.5f}, glm::vec3{0.5f}, outT);
 }
 
 // 3D 视图点击拾取：FBO 像素（左上原点、y 向下）→ 世界射线 → 最近命中的 MeshRenderer 实体。
@@ -157,14 +164,25 @@ inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera
         if (mesh == nullptr) {
             return;
         }
+        // 模型实体（M10）：局部包围盒 = 模型空间 AABB（已烘焙节点变换）；图元仍是单位立方体。
+        // 模型尚未回填/加载失败时 Scene 不绘制它，这里也不参与拾取。
+        glm::vec3 localMin{-0.5f};
+        glm::vec3 localMax{0.5f};
+        if (!mesh->modelPath.empty()) {
+            if (mesh->model == nullptr || !mesh->model->IsValid()) {
+                return;
+            }
+            localMin = mesh->model->BoundsMin();
+            localMax = mesh->model->BoundsMax();
+        }
         const glm::mat4 model = mesh->ModelMatrix(entity.transform.WorldMatrix());
         const glm::mat4 inverseModel = glm::inverse(model);
         const glm::vec4 localOrigin = inverseModel * glm::vec4{origin, 1.0f};
         const glm::vec4 localDirection = inverseModel * glm::vec4{direction, 0.0f};
         float tHit = 0.0f;
-        if (!RaySlabUnitCube(glm::vec3{localOrigin.x, localOrigin.y, localOrigin.z},
-                             glm::vec3{localDirection.x, localDirection.y, localDirection.z},
-                             tHit)) {
+        if (!RaySlabBox(glm::vec3{localOrigin.x, localOrigin.y, localOrigin.z},
+                        glm::vec3{localDirection.x, localDirection.y, localDirection.z}, localMin,
+                        localMax, tHit)) {
             return;
         }
         if (tHit < bestT) {

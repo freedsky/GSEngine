@@ -1,0 +1,159 @@
+{
+  "entities": [
+    {
+      "active": true,
+      "components": [
+        {
+          "clearColor": [0.06, 0.08, 0.12, 1.0],
+          "far": 100.0,
+          "fovY": 55.0,
+          "near": 0.1,
+          "orthoSize": 120.0,
+          "priority": 0,
+          "projection": "perspective",
+          "type": "Camera"
+        }
+      ],
+      "id": 1,
+      "name": "Camera",
+      "tag": "",
+      "transform": {
+        "euler": [-0.24, 0.0, 0.0],
+        "parent": 0,
+        "pos": [0.0, 3.4, 9.0],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [0.85, 0.9, 1.0, 1.0],
+          "primitive": "plane",
+          "size": [12.0, 12.0, 12.0],
+          "texture": "models/crate.png",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 2,
+      "name": "Ground",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [0.0, 0.0, 0.0],
+        "rot": 0.0,
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "model": "models/crate.obj",
+          "size": [1.6, 1.6, 1.6],
+          "texture": "",
+          "type": "MeshRenderer"
+        },
+        {
+          "degreesPerSecond": 20.0,
+          "type": "Rotator"
+        }
+      ],
+      "id": 3,
+      "name": "Crate_A",
+      "tag": "model",
+      "transform": {
+        "euler": [0.0, 0.35, 0.0],
+        "parent": 0,
+        "pos": [-3.2, 0.8, 0.4],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "model": "models/crate.obj",
+          "size": [1.6, 1.6, 1.6],
+          "texture": "",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 4,
+      "name": "Crate_B",
+      "tag": "model",
+      "transform": {
+        "euler": [0.0, -0.5, 0.0],
+        "parent": 0,
+        "pos": [0.0, 0.8, -1.6],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "model": "models/crate.obj",
+          "size": [1.6, 1.6, 1.6],
+          "texture": "",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 5,
+      "name": "Crate_C",
+      "tag": "model",
+      "transform": {
+        "euler": [0.0, 0.8, 0.0],
+        "parent": 0,
+        "pos": [3.2, 0.8, 0.9],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "model": "models/cube.glb",
+          "size": [1.2, 1.2, 1.2],
+          "texture": "",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 6,
+      "name": "GlbCube_A",
+      "tag": "model",
+      "transform": {
+        "euler": [0.0, 0.4, 0.0],
+        "parent": 0,
+        "pos": [-1.6, 0.6, 2.2],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "model": "models/cube.glb",
+          "size": [1.2, 1.2, 1.2],
+          "texture": "",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 7,
+      "name": "GlbCube_B",
+      "tag": "model",
+      "transform": {
+        "euler": [0.0, -0.3, 0.0],
+        "parent": 0,
+        "pos": [1.7, 0.6, 2.6],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    }
+  ],
+  "version": 2
+}

@@ -418,13 +418,24 @@ void VKVertexArray::AddAttribute(u32 location, ShaderDataType type, bool normali
         GS_LOG_ERROR("VertexArray::AddAttribute: 尚未设置顶点缓冲");
         return;
     }
-    VKVertexAttribute attribute;
-    attribute.location = location;
-    attribute.type = type;
-    attribute.normalized = normalized;
-    attribute.stride = stride;
-    attribute.offset = offset;
-    m_Attributes.push_back(attribute);
+    m_Attributes.push_back(VertexAttribute{location, type, normalized, stride, offset});
+}
+
+void VKVertexArray::SetInstanceBuffer(std::shared_ptr<IVertexBuffer> buffer) {
+    if (!buffer) {
+        GS_LOG_WARN("VertexArray::SetInstanceBuffer: 空指针");
+        return;
+    }
+    m_InstanceBuffer = std::move(buffer);
+}
+
+void VKVertexArray::AddInstanceAttribute(u32 location, ShaderDataType type, bool normalized,
+                                         u32 stride, std::size_t offset) {
+    if (!m_InstanceBuffer) {
+        GS_LOG_ERROR("VertexArray::AddInstanceAttribute: 尚未设置实例缓冲");
+        return;
+    }
+    m_InstanceAttributes.push_back(VertexAttribute{location, type, normalized, stride, offset});
 }
 
 VkBuffer VKVertexArray::CurrentVertexBuffer() const noexcept {
@@ -434,6 +445,11 @@ VkBuffer VKVertexArray::CurrentVertexBuffer() const noexcept {
 
 VkBuffer VKVertexArray::CurrentIndexBuffer() const noexcept {
     const auto* buffer = dynamic_cast<const VKIndexBuffer*>(m_IndexBuffer.get());
+    return buffer != nullptr ? buffer->CurrentBuffer() : VK_NULL_HANDLE;
+}
+
+VkBuffer VKVertexArray::CurrentInstanceBuffer() const noexcept {
+    const auto* buffer = dynamic_cast<const VKVertexBuffer*>(m_InstanceBuffer.get());
     return buffer != nullptr ? buffer->CurrentBuffer() : VK_NULL_HANDLE;
 }
 
@@ -459,6 +475,33 @@ void VKVertexArray::Draw() const {
     vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer, &offset);
     vkCmdBindIndexBuffer(cmd, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(cmd, count, 1, 0, 0, 0);
+}
+
+void VKVertexArray::DrawInstanced(u32 instanceCount, u32 firstInstance) const {
+    if (m_Context == nullptr || instanceCount == 0) {
+        return;
+    }
+    const u32 count = static_cast<u32>(m_IndexBuffer != nullptr ? m_IndexBuffer->Count() : 0);
+    if (count == 0) {
+        GS_LOG_WARN("VertexArray::DrawInstanced: 没有索引缓冲或索引为空");
+        return;
+    }
+    const VkCommandBuffer cmd = m_Context->CommandBuffer();
+    if (cmd == VK_NULL_HANDLE) {
+        return;
+    }
+    const VkBuffer vertexBuffer = CurrentVertexBuffer();
+    const VkBuffer instanceBuffer = CurrentInstanceBuffer();
+    const VkBuffer indexBuffer = CurrentIndexBuffer();
+    if (vertexBuffer == VK_NULL_HANDLE || instanceBuffer == VK_NULL_HANDLE ||
+        indexBuffer == VK_NULL_HANDLE || m_InstanceAttributes.empty()) {
+        return;   // 数据尚未上传 / 未配置实例属性
+    }
+    const VkDeviceSize offsets[2] = {0, 0};
+    const VkBuffer buffers[2] = {vertexBuffer, instanceBuffer};
+    vkCmdBindVertexBuffers(cmd, 0, 2, buffers, offsets);
+    vkCmdBindIndexBuffer(cmd, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(cmd, count, instanceCount, 0, 0, firstInstance);
 }
 
 std::shared_ptr<VKVertexBuffer> CreateVertexBuffer(VKContext& context, BufferUsage usage) {

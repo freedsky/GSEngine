@@ -2,6 +2,7 @@
 
 #include "assets/FontData.h"
 #include "core/Log.h"
+#include "foundation/ModelCache.h"
 #include "foundation/PrimitiveMeshCache.h"
 #include "foundation/ResourceManager.h"
 #include "framework/Components.h"
@@ -36,11 +37,22 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
 
     // 3D 网格（M8.2）：网格指针由进程级缓存回填，纹理与 SpriteRenderer 同路径同规则。
     if (auto* mesh = entity.Get<gs::MeshRenderer>()) {
-        mesh->mesh = (mesh->primitive == gs::MeshRenderer::Primitive::Plane)
-                         ? gs::PrimitiveMeshCache::Plane()
-                         : gs::PrimitiveMeshCache::Box();
+        if (!mesh->modelPath.empty()) {
+            // 模型实体（M10）：解析/取缓存 → 回填借用指针；失败时 model=nullptr（Scene 跳过绘制）。
+            mesh->model = gs::ModelCache::Load(mesh->modelPath, resources);
+            mesh->mesh = nullptr;
+            if (mesh->model == nullptr) {
+                GS_LOG_WARN("模型回填失败: 实体 '{}' 的 modelPath '{}' 无法加载，该实体不渲染",
+                            entity.name, mesh->modelPath);
+            }
+        } else {
+            mesh->model = nullptr;
+            mesh->mesh = (mesh->primitive == gs::MeshRenderer::Primitive::Plane)
+                             ? gs::PrimitiveMeshCache::Plane()
+                             : gs::PrimitiveMeshCache::Box();
+        }
         if (mesh->texturePath.empty()) {
-            mesh->texture = nullptr; // 无纹理：渲染层用 1×1 白纹理 × color
+            mesh->texture = nullptr; // 无纹理：渲染层用 1×1 白纹理 × color（模型则由材质贴图决定）
         } else {
             const gs::ITexture* texture = resources.LoadTexture(mesh->texturePath);
             if (texture == nullptr) {

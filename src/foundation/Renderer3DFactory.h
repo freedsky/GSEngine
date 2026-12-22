@@ -30,7 +30,12 @@ namespace gs {
         return nullptr;
     }
 
-    auto renderer = CreateRenderer3D(*source);
+    // 实例化着色器可选：加载失败只关闭自动合批，不阻塞 3D 渲染器创建（逐物体路径仍可用）。
+    const auto instanced = ShaderLibrary::LoadMeshInstancedShader();
+    auto renderer = instanced ? CreateRenderer3D(*source, *instanced) : [&] {
+        GS_LOG_WARN("Renderer3DFactory: 实例化着色器加载失败，3D 自动合批关闭（逐物体绘制）");
+        return CreateRenderer3D(*source);
+    }();
     if (!renderer) {
         GS_LOG_ERROR("Renderer3DFactory: Renderer3D 创建失败（着色器编译错误见上面的日志）");
         return nullptr;

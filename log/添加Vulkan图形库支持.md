@@ -1651,3 +1651,190 @@ GSEngine 现在是一套**只有 2D 渲染**的引擎骨架：
 - 3D 直接渲染到窗口（默认交换链 pass 带深度）：当前仅支持带深度离屏 FBO；`VKRenderer3D` 在无深度 pass 上拒绝绘制并 WARN 一次（因此 `Scene3DLayer` 必须在 `--scene=3d` 的配置下运行）。
 - 非等比缩放法线修正（需逆转置矩阵，MVP 按模型矩阵 3×3 变换并注释说明）。
 - 收尾：`.tmpbuild/`（构建脚本、探针、截图与日志）全部删除，不提交；正式改动仅保留 `src/`、`shell/`、`assets/shaders/`、`tools/compile_shaders.bat`、两个 `.vcxproj` 及 `.filters`、`README.md`、本日志与 `.workbuddy/memory/`。
+
+---
+
+## 29. M10 / M11 实施记录：模型加载器 + 自动合批（2026-12-22）
+
+目标：在 §28 的 3D MVP 基线上补齐「从磁盘导入模型」与「同状态自动合批」两块，同时**保持原工程架构一致性**——上层只依赖 `src/render/*.h` 公共抽象、公共工厂经 `BackendRegistry` 转发、glad 只在 `backend/gl/`、volk/Vulkan 只在 `backend/vk/`、日志统一 `GS_LOG_*`、失败返回 false/nullptr 不抛异常；新增能力按「接口 → 注册表 → 后端实现」分层，高扩展低耦合。
+
+本期范围由用户拍板：**① OBJ + glTF/GLB（引 cgltf 单头）**；**② 独立 `ModelCache`（不并入 `ResourceManager`）**；**③ 扩展 `MeshRenderer`（不新增 `ModelRenderer`）**；**④ 保留旁置导入设置 `<model>.import.json`**；**⑤ 合批只做自动合批（GPU Instancing），显式批量提交/动态合批（M12）与静态合批（M13）暂不做**。设计前对照了 Unity 的 Model Importer / GPU Instancing / SRP Batcher / Static-Dynamic Batching，取舍见 29.2。
+
+### 29.1 新增 / 修改文件
+
+**三方依赖与资产**
+
+| 文件 | 内容 |
+| --- | --- |
+| `third_party/include/cgltf/cgltf.h`（新） | glTF 2.0 单头解析库（MIT，约 205 KB）；`CGLTF_IMPLEMENTATION` 只在 `GltfModelLoader.cpp` 一处展开，头文件不进 vcxproj ClInclude（与其它单头三方库一致） |
+| `assets/models/crate.obj` / `.mtl` / `crate.png`（新） | 单位箱子（24 顶点 / 36 索引 / 每面独立法线 UV）+ 外部 `map_Kd` 贴图；贴图左上角带红色三角，用来核对 UV 方向 |
+| `assets/models/cube.glb`（新） | glTF 2.0 二进制，同上几何 + **内嵌 PNG** 贴图 + `baseColorFactor` 暖色 |
+| `assets/scenes/demo_models.scene`（新） | v2 场景，7 实体：相机 + 棋盘格地面 + 3×`crate.obj` + 2×`cube.glb`，用于编辑器/合批验收 |
+
+**模型导入层 `src/assets/`（不依赖任何 GL/VK 头）**
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/assets/ModelData.h`（新） | `ModelImportSettings{ scale=1, NormalMode normals=Auto, flipV=false }`（`Auto\|Calculate\|None`）、`NormalModeName()`；`ModelMaterial{name, texturePath, embeddedTexture, tint}`；`ModelSubMesh{MeshData mesh, u32 materialIndex, glm::mat4 localTransform}`；`ModelData{subMeshes, materials, boundsMin/Max, IsValid()}` |
+| `src/assets/loaders/ModelLoader.h/.cpp`（新） | `IModelLoader{Name, CanLoad(absPath), Load(absPath, assetsRoot, settings)}` + 注册表（`RegisterModelLoader` / `RegisterBuiltinModelLoaders` / `ClearModelLoaders`）；门面 `IsModelExtensionSupported` / `LoadModelImportSettings` / `LoadModelFile(path[, settings])`；`model_util::{IsAbsolutePath, NormalizePath, DirectoryOf, ExtensionOf, ResolveAbsolute, ResolveTextureReference}`。注册表是显式函数（静态库全局自注册会被链接器裁剪） |
+| `src/assets/loaders/ObjModelLoader.h/.cpp`（新） | `CreateObjModelLoader()`；`v/vt/vn/f`、正负索引（`ResolveIndex` 处理 OBJ 相对负索引）、`usemtl`/`mtllib`、`Kd`/`d`/`Tr`/`map_Kd`、扇形三角化；`(position, texcoord, normal, material)` 四元组去重并按材质拆子网格；`v = 1 - raw.y` 把 OBJ 左下原点转到引擎左上原点，`flipV` 再翻一次；`Auto` 时缺法线走 60° 平滑角（cos=0.5）面积加权 `ComputeSmoothNormal`；`ParseFloats` 用 `std::istringstream`（规避 `sscanf` C4996） |
+| `src/assets/loaders/GltfModelLoader.h/.cpp`（新） | `CreateGltfModelLoader()`；`#pragma warning(push,0)` + `disable:4996` 包 `cgltf.h`；自定义 `cgltf_file_options` 的 `read/release` 回调走 `FileSystem::ReadBinary`（不直接碰 stdio）；三角形/带/扇、`POSITION`/`NORMAL`/`TEXCOORD_0`、节点世界矩阵烘焙进 `localTransform`；`baseColorFactor` 与 `baseColorTexture`（bufferView 内嵌 → `LoadImageFromMemory`、data URI → `DecodeBase64`、外部 → `ResolveTextureReference`）；蒙皮/动画/morph/Draco 告警一次并忽略 |
+| `src/assets/loaders/StbImageLoader.h/.cpp` | 新增 `LoadImageFromMemory(const u8*, size, desiredChannels, label)`；`LoadImage` 改为复用之，供 glTF 内嵌贴图走同一解码路径 |
+
+**GPU 聚合与缓存**
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/render/Model.h/.cpp`（新） | `ModelPart{shared_ptr<Mesh>, materialIndex, localTransform}`、`ModelMaterialSlot{const ITexture*, tint, name}`；`Model::Create(parts, materials, boundsMin, boundsMax)`，暴露 `Parts() / Materials() / BoundsMin() / BoundsMax()`；析构清空 parts |
+| `src/foundation/ModelCache.h/.cpp`（新） | 静态门面 `Load(path, ResourceManager&)` / `Has` / `Clear` / `Count`；路径 → `shared_ptr<Model>`（稳定非拥有指针）；失败不缓存且日志去重；外部贴图 `resources.LoadTexture(texturePath)`，内嵌贴图 `resources.LoadTextureFromImage("embedded://" + key + "#" + i, image)` |
+| `src/foundation/ResourceManager.h/.cpp` | 新增 `LoadTextureFromImage(cacheKey, const Image&)`；前向声明 `class Image` → `struct Image`（修复 C4099） |
+| `src/app/Application.cpp`、`editor/EditorLayer.cpp` | 关闭顺序固定为 `ModelCache::Clear()` → `ResourceManager::Clear()`（/ `PrimitiveMeshCache::Clear()`）→ 图形后端销毁 |
+
+**场景、编辑器**
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/framework/MeshRenderer.h/.cpp` | 新增 `std::string modelPath`（进存档，`ToJson` 仅在非空时写 `"model"`）+ `const Model* model`（运行时借用）；与 `primitive` 二选一，`size` 仍作为整体缩放乘进模型矩阵 |
+| `src/framework/Scene.cpp` | `CollectDrawables` 在 `modelPath` 非空时按 `model->Parts()` 展开多条 `MeshDrawItem`（`model = baseModel * part.localTransform`、贴图优先材质槽否则组件 `texture`、`tint = color * materialTint`）；`model == nullptr` 直接跳过，**不回退成图元**（避免"加载失败却画出方块"） |
+| `editor/core/SceneTextureBinder.cpp` | `BindEntity` 时 `modelPath` 非空 → `ModelCache::Load` 回填 `mesh->model` 并清空 `mesh->mesh`；失败 WARN 一次 |
+| `editor/core/ScenePicking.h` | 新增 `RaySlabBox(origin, dir, boxMin, boxMax, outT)`，`RaySlabUnitCube` 委托之；模型实体改用 `model->BoundsMin()/Max()`，未加载跳过 |
+| `editor/ui/SceneViewPanel.cpp` | `DrawMeshSelectionBox3D` 的 8 角改取模型 AABB，未加载返回 |
+| `editor/ui/PropertyRegistry.cpp` | `DrawMeshRenderer` 增加「模型」路径 `InputText`（本地缓冲 + 回车/失焦提交 + `TrackEdit` +「使用所选」），显示"运行时模型: 已绑定（N 个子网格…）" |
+
+**自动合批公共层 `src/render/`**
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/render/InstanceBatch.h/.cpp`（新） | `MeshInstance{glm::mat4 model; glm::vec4 tint}`（80 字节 `static_assert`）、`kMeshInstanceModelLocation=3` / `kMeshInstanceTintLocation=7`；`PendingMeshDraw{mesh, texture, model, tint, order, sequence}`、`MeshBatch`、`BatchBuildResult`、`InstanceUploadPlan`；纯 CPU `MeshBatchBuilder::Build(vector<PendingMeshDraw>, maxInstancesPerBatch=4096)`：按 `(mesh*, texture*)` 分组、保持首次出现顺序、每 4096 拆批，`count>=2` 计为可实例化批；`BuildUploadPlan(built)` 生成扁平实例数组 + 每批首实例偏移（GL/VK 共用，避免后端各写一份漂移） |
+| `src/render/Buffer.h` | 新增 `VertexAttribute{location, type, normalized, stride, offset}`；`IVertexArray` 增加 `VertexBuffer() / IndexBuffer() / Attributes() / SetInstanceBuffer(shared_ptr<IVertexBuffer>) / AddInstanceAttribute(...) / DrawInstanced(instanceCount, firstInstance=0)` |
+| `src/render/Renderer3D.h` | `Renderer3DStats` 追加 `submittedDraws / instancedDraws / instancesDrawn / savedDraws`（`drawCalls` 语义保持"实际 GPU draw 次数"）；`IRenderer3D` 新增 `SetBatching(bool)` / `BatchingEnabled()`；新增 `CreateRenderer3D(meshShader, instancedShader)` 重载 |
+| `src/render/GraphicsBackend.h`、`backend/BackendRegistry.cpp` | `IGraphicsBackend::CreateRenderer3D(meshShader, const ShaderSource* instancedShader)` 单入口；两个公共重载都经 `ActiveBackend()` 转发 |
+| `src/assets/ShaderLibrary.h/.cpp` | 新增 `LoadMeshInstancedShader()`（复用 `LoadShader("mesh_instanced")`） |
+| `src/foundation/Renderer3DFactory.h` | `CreateMeshRenderer()` 尝试加载实例化着色器；失败只 WARN 并回落单参数 `CreateRenderer3D`（老场景零回归） |
+
+**两后端实现**
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/render/backend/gl/GLBuffer.cpp` | `GLVertexArray` 实现新接口：`m_Attributes` / `m_InstanceAttributes` / `m_InstanceBuffer`；`AddInstanceAttribute` 在 `glVertexAttribPointer` 后 `glVertexAttribDivisor(location, 1)`；`DrawInstanced` 按 `firstInstance * stride + offset` 重设实例属性指针再 `glDrawElementsInstanced`（GL 3.3 Core 无 baseInstance 的等价做法） |
+| `src/render/backend/gl/GLBackend.*`、`GLInternal.h` | `gl::CreateRenderer3D(meshShader, const ShaderSource* instancedShader)` |
+| `src/render/backend/gl/GLRenderer3D.cpp` | 完整重写：可选 `m_InstancedShader` + Dynamic `m_InstanceBuffer` + `m_InstancedArrays`（key = Mesh 自带 VAO → 复制顶点属性并挂实例属性的变体）；`DrawMesh` 只入队 `m_Pending`，`EndScene` → `FlushPending()` 调 `MeshBatchBuilder::Build`，拼成一块 `flat` 一次 `SetData`，按批 `DrawInstancedBatch` 或单实例走 `DrawSingle`；实例化管线失败（变体/上传失败）整批回落逐物体；`Restore2DState()` 原样保留 |
+| `src/render/backend/vk/VKBuffer.h/.cpp` | `using VKVertexAttribute = VertexAttribute`；`VKVertexArray` 实现新接口与 `CurrentInstanceBuffer()`；`DrawInstanced` 一次绑两个顶点缓冲（binding 0 顶点 / 1 实例）、`vkCmdDrawIndexed(count, instanceCount, 0, 0, firstInstance)` |
+| `src/render/backend/vk/VKShader.h/.cpp` | `VKShaderKind` 增加 `MeshInstanced`；`kMeshInstancedPushConstantBytes = sizeof(glm::mat4)` = 64，仅 `VK_SHADER_STAGE_VERTEX_BIT`；`PushConstants` 对 MeshInstanced 写 `m_ViewProjection`（含 §28 的 `m_ClipCorrection`） |
+| `src/render/backend/vk/VKRenderer3D.h/.cpp`、`VKBackend.h/.cpp` | 构造改 `(meshShader, instancedShader)`；`VKRenderer3D.cpp` 完整重写：建实例化 `VKShader` + Dynamic 实例缓冲 + 按 `(renderPass, format)` 缓存的实例化管线（binding 1 = `VK_VERTEX_INPUT_RATE_INSTANCE`，location 3..7）；`DrawMesh` 入队、`EndScene` 统一规划批次 → 上传实例数据 → 每批 push 64 字节 + 绑纹理描述符集 + `DrawInstanced`；统计与 GL 完全对齐 |
+
+**着色器、工程文件与工具**
+
+| 文件 | 内容 |
+| --- | --- |
+| `assets/shaders/gl/mesh_instanced.vert` / `.frag`（新） | GLSL 330；`layout(location=3..6) in vec4 a_Model0..3`（GLM 列主序 mat4 拆 4 个 vec4）+ `location=7 in vec4 a_Tint`；`uniform mat4 u_ViewProjection`，`mat4 model = mat4(a_Model0, …, a_Model3)`；片元光照/tint 与 `mesh` 完全一致 |
+| `assets/shaders/vk/mesh_instanced.vert` / `.frag` + 同名 `.spv`（新） | GLSL 450；`layout(push_constant) uniform InstancedPush { mat4 u_ViewProjection; } pc;`；`glslc --target-env=vulkan1.1 -O` 生成 vert 1628 B / frag 1040 B |
+| `tools/compile_shaders.bat` | 追加 `mesh_instanced.vert/.frag` 两条 `glslc`，完成文案同步 |
+| `GSEngine.vcxproj` / `.filters` | 新增 6 个 ClCompile（`ModelLoader.cpp`、`ObjModelLoader.cpp`、`GltfModelLoader.cpp`、`ModelCache.cpp`、`Model.cpp`、`InstanceBatch.cpp`）、对应 ClInclude 与 6 个着色器 `None`（`资源文件`）；filters 分组 `assets` / `foundation` / `render` 一致 | |
+| `README.md` | 边界表、目录树、3D 章节（模型导入 + 自动合批 + 两段代码示例）、稳定性验收记录同步 |
+| `.gitignore` | 新增 `!assets/models/*.obj` 例外：`*.obj` 原会误伤 OBJ **模型资产**（编译产物规则），不加例外则新增模型每次都要 `git add -f`；例外只放行 `assets/models/` 下的模型，编译产物仍被忽略 |
+
+### 29.2 关键设计决定（含 Unity 对照）
+
+| 问题 | 决定 | 与 Unity 的对照 / 理由 |
+| --- | --- | --- |
+| 格式与依赖 | OBJ 自研解析 + glTF 2.0/GLB 走 cgltf 单头（MIT） | 对应 Unity Model Importer 的多格式入口；`IModelLoader` + 注册表是本引擎既有的「接口 → 注册表 → 实现」套路（同 `IGraphicsBackend` / 物理后端），加 FBX 只需新增一个 loader 并注册，上层零改动。cgltf 只在 `GltfModelLoader.cpp` 展开 |
+| 导入设置 | 旁置 `<model>.import.json`（`scale / normals / flipV`），读取失败用默认值 | Unity 的 `.meta` 导入设置与资产分离、不污染源文件；沿用本引擎"旁置 JSON + 静默回落"风格 |
+| 缓存归属 | **独立 `ModelCache`**（静态门面，路径 → `shared_ptr<Model>`） | Unity 的 AssetDatabase 统一管资产，但本引擎 `ResourceManager` 只管"单张纹理/单个 shader"这类原子资源；`Model` 是「多 GPU 子网格 + 材质槽 + AABB」的聚合，塞进 `ResourceManager` 会让它反向依赖 `render/Model.h` 和 loader 层，破坏 `foundation` 现有边界。独立缓存与 `PrimitiveMeshCache` 同构，`Clear()` 顺序可控 |
+| 组件形态 | **扩展 `MeshRenderer`**（`modelPath` + 非拥有 `model`），不新增 `ModelRenderer` | Unity 的 MeshFilter + MeshRenderer 拆分，是为了让同一 Mesh 被多个 Renderer 复用且可替换材质；本引擎 `Scene::CollectDrawables` 已经是「组件 → `MeshDrawItem` 访问器」的收口点，在这里按 `Model::Parts()` 展开即可获得多子网格/多材质，新增组件会让拾取、选中框、属性面板、序列化各多一套分支 |
+| 资源两段式 | `modelPath` 进存档、`model` 由宿主（`SceneTextureBinder`）回填 | 与 `SpriteRenderer.texturePath` / `MeshRenderer.mesh` 完全同构；场景不加载、不销毁 GPU 资源 |
+| 合批范围 | **只做自动合批（GPU Instancing）**；M12 显式批量提交/动态合批、M13 静态合批不做 | 对齐 Unity「GPU Instancing + SRP Batcher 按材质/状态分组」的性价比最高一档；静态合批要预处理顶点并破坏"共享 Mesh"这一缓存前提，显式批量 API 会扩大 `IRenderer3D` 接口面，本轮先不动 |
+| 分组键 | `(mesh*, texture*)`，保持首次出现顺序，单批上限 4096；`count>=2` 才走实例化，单实例仍走原逐物体管线 | 与 `SpriteBatch` 的"按纹理切批"同思路；单实例回落使画面/状态与合批前逐像素一致，也是 `SetBatching(false)` 的对照基线 |
+| 实例数据布局 | `MeshInstance` 80 字节 = mat4(64) + tint(16)；GL location 3..6 + 7，VK binding 1 同 location | 两后端共用同一份 CPU 布局，`MeshBatchBuilder` 产出的数据可直接 `SetData`，避免后端各写一份规划逻辑 |
+| GL/VK 偏移差异 | GL 用 `firstInstance * stride + offset` 重设属性指针；VK 用 `vkCmdDrawIndexed(..., firstInstance)` | GL 3.3 Core 没有 `glDrawElementsInstancedBaseInstance`，而 Vulkan 原生支持 `firstInstance`；差异收口在 `IVertexArray::DrawInstanced` 实现里，上层与 builder 不感知 |
+| 统计语义 | `drawCalls` = 实际 GPU draw；新增 `submittedDraws` / `instancedDraws` / `instancesDrawn` / `savedDraws` | 保证旧 HUD/日志里 `drawCalls` 含义不变，同时能直接看出合批收益（两后端必须用同一套数字验收） |
+| 失败策略 | 实例化着色器/变体/上传失败 → WARN + 整批回落逐物体；模型加载失败 → 跳过不画；全程不抛异常 | 与 §28 的"3D 不可用只跳过 3D 阶段、2D HUD 照常"一致；可观测但不崩 |
+
+### 29.3 构建、工程文件与隔离核对
+
+- **全量构建**（MSVC 14.52，`/std:c++20 /W3 /we4458 /permissive-`，`tools/vcxproj_build.py`）：
+  `GSEngine.vcxproj` Debug `sources=290 compiled=290 failed=0 warnings=0`；Release 同 290/0/0。
+  `GSEngineEditor.vcxproj` 27、`GSEngineShell.vcxproj` 3、`GSEngineManager.vcxproj` 14，Debug/Release 均 `0 error 0 warning`。
+  本轮新增 6 个自有 ClCompile（其中 `InstanceBatch.cpp` 为纯 CPU 规划器），无新增三方编译单元（`cgltf.h` 只在单个 TU 展开）。
+- **工程文件**：脚本按 `ClCompile / ClInclude / None` 三组解析 vcxproj 与 `.filters`，条目集合一致、无重复（`vcxproj` 里有一个 `ItemDefinitionGroup` 下无 `Include` 的 `ClCompile` 配置节点，属既有结构）；新增 6 个着色器资产以 `None + 资源文件` 登记。
+- **SPIR-V**：`glslc --target-env=vulkan1.1 -O` 生成 `mesh_instanced.vert.spv`（1628 B）/ `.frag.spv`（1040 B）并提交；`tools/compile_shaders.bat` 保持 CRLF、两条新命令齐全。
+- **后端隔离**：`src/render/*.h`、`src/assets/**`、`src/foundation/ModelCache.*`、`src/framework/**` 不含任何 GL/VK 类型、不 include `backend/`；glad 仍只在 `backend/gl/`，volk/Vulkan 只在 `backend/vk/`，`cgltf.h` 只在 `GltfModelLoader.cpp`。`IGraphicsBackend` 只增加一个带默认 `nullptr` 的实例化着色器指针参数，公共工厂的两个重载都转发到同一个虚入口。
+
+### 29.4 验证
+
+**29.4.1 纯 CPU 单测与解析探针**（临时 `.tmpbuild/test_batch.cpp` / `probe_obj.cpp`，随 `.tmpbuild` 删除）
+
+- `MeshBatchBuilder` 7 组用例全通过：按 `(mesh, texture)` 分组、首次出现顺序、交错提交归并、4096 上限拆批、单实例不计入实例化批、`submittedDraws` / `instancedBatches` / `instancedInstances` 统计。
+- `probe_obj`（不建窗、不初始化图形后端）：`crate.obj` 与 `cube.glb` 均解析出 `subMeshes=1 materials=1 verts=24 indices=36 bounds=[-0.5,-0.5,-0.5]~[0.5,0.5,0.5]`，**前 4 个顶点的 position / normal / uv 逐项一致**——实测确认 OBJ 的 `v = 1 - raw.y` 与 glTF 的 UV 约定对齐；材质分别为 `tex='models/crate.png'`（外部）与 `embedded=yes`（内嵌），tint 分别 `(0.90,0.85,0.80,1)` / `(0.95,0.85,0.68,1)`；`scale=0.5` 时包围盒缩到 ±0.25；`.fbx` 不支持、文件不存在、路径越界均返回 `nullopt`/false 并只记 ERROR，不抛异常。
+
+**29.4.2 确定性渲染探针 × 四组对照**（临时 `.tmpbuild/probe_ms.cpp`，1280×720 固定机位、无时间项）
+
+提交序列共 13 次 `DrawMesh`：地面（独立贴图，单实例）、白纹理图元立方体 ×5、`crate.obj` ×3、`cube.glb` ×2、另一 mesh + crate 贴图小盒 ×2，故意交错提交制造多个批。
+
+| 配置 | `drawCalls` | `submittedDraws` | `instancedDraws` | `instancesDrawn` | `savedDraws` | `triangles` |
+| --- | --- | --- | --- | --- | --- | --- |
+| OpenGL 合批开 | **5** | 13 | 4 | 13 | 8 | 146 |
+| Vulkan 合批开 | **5** | 13 | 4 | 13 | 8 | 146 |
+| OpenGL 合批关 | 13 | 13 | 0 | 13 | 0 | 146 |
+| Vulkan 合批关 | 13 | 13 | 0 | 13 | 0 | 146 |
+
+| 逐像素对比（921600 像素） | diff 像素 | 最大差值 | diff > 8 |
+| --- | --- | --- | --- |
+| GL 合批开 ↔ GL 合批关 | **0** | 0 | 0 |
+| VK 合批开 ↔ VK 合批关 | **0** | 0 | 0 |
+| GL ↔ VK（合批开） | 2 | 124 | 2 |
+| GL ↔ VK（合批关） | 2 | 124 | 2 |
+
+> GL↔VK 的 2 个像素落在 `(413,304)` / `(437,430)` 的三角形边缘，**合批开与关完全同样存在**，属 §28 已记录的既有光栅化差异，与本轮无关；两后端贴图、UV 红角标记、`baseColorFactor` tint、深度遮挡均一致。
+
+`Shell` 原有 `--scene=3d` 冒烟在 GL / VK 下均 0 ERROR / 0 WARN / 0 校验消息，3D 与 HUD 画面正常（旧场景零回归）；`GSEngineEditor` 亦在 OpenGL 下加载 `demo_mixed.scene` 等旧场景无异常。
+
+**29.4.3 编辑器走查**
+
+`GSEngineEditor.exe --open=scenes/demo_models.scene`：日志 `场景已加载: 7 个实体` → `模型导入器已注册: OBJ / glTF` → `模型已加载: models/crate.obj`（24 顶点 36 索引）与 `models/cube.glb`（同规格），0 ERROR / 0 WARN；截图中 5 个模型箱子与地面纹理、红色 UV 角标均正确。选中 `Crate_A` 后属性面板显示「模型 `models/crate.obj`」「运行时模型: 已绑定（1 个子网格…）」、尺寸 1.60、Rotator 20.0；选中 `Ground` 则「模型」字段为空、仍走 `PrimitiveMeshCache`。运行前后备份并还原 `editor.settings.json` / `imgui.ini`。
+
+**29.4.4 长跑与退出**
+
+Debug + Vulkan 校验层，`--api=vulkan --batch=on` 连续 302 s：149 条 `fps≈60` 心跳、`PROBE_STATS` 与短跑一致、`[VK validation]` 0 条 / `[ERROR]` 0 条 / `[WARN]` 0 条，末尾 `主循环结束` → `PROBE: 已干净退出`。GL / VK 四组短跑与编辑器走查同样 0/0/0，无残留进程。
+
+### 29.5 本轮踩坑与修正
+
+| 问题（实测） | 根因 | 处理 |
+| --- | --- | --- |
+| cgltf 单头触发 MSVC C4996（`strcpy/strncpy`），warning 视为失败 | 三方库用了 CRT 不安全函数 | `#pragma warning(push,0)` + `disable:4996` 只包 `cgltf.h`，不全局降警告等级 |
+| `cgltf_result_invalid_parameters` 不存在（C2065）、`std::istringstream stream(std::string(text))` 触发 C2296 | 枚举名应为 `invalid_options`；后者是 most vexing parse | 改 `invalid_options`；用大括号初始化 `std::istringstream stream{std::string(text)}`；OBJ 全部 `sscanf` 换 `ParseFloats` |
+| `ResourceManager.h` 前向声明 `class Image` 与 `struct Image` 冲突（C4099） | 新增 `LoadTextureFromImage` 把 `Image` 从 cpp 提到头 | 前向声明改 `struct Image;` |
+| `Scene.cpp` 用 `part.mesh->IsValid()` 却只前向声明 `Mesh`（C2027/C2039） | 头依赖不完整 | 补 `#include "render/Mesh.h"` |
+| `ModelCache.cpp` 里 `std::move(model)` 后又用被移走的 `model->...` 记日志 | 移动后使用 | 改用 `it->second` / `stored` 引用 |
+| 静态库里"全局对象自注册"式 loader 注册表不生效 | 链接器会裁剪未引用的 TU 全局对象 | 沿用 `IGraphicsBackend` 的显式注册思路：`RegisterBuiltinModelLoaders()` 幂等，由 `ModelCache::Load` / `LoadModelFile` 懒注册，宿主无需新增初始化步骤，测试中也可 `ClearModelLoaders()` 后自定义注册 |
+| GL 3.3 Core 没有 `glDrawElementsInstancedBaseInstance` | 硬件/版本能力差异 | GL 侧 `DrawInstanced` 按 `firstInstance × stride + offset` 重设 `glVertexAttribPointer`；VK 侧直接用 `firstInstance` 参数，差异局限在后端 |
+| 生成的测试 OBJ 只解出 6 顶点、UV 全 `(0,1)`，一度怀疑 loader 去重错 | **验收资产生成脚本** `idx.append(vi + 1)` 漏了 `c`，导致每个面的三个角都指向同一 `v` | 修为 `idx.append(vi + c + 1)` 重新生成；loader 本身正确（去重后 24 顶点，与 GLB 逐项一致）。教训：先做纯 CPU 解析探针，再怀疑 GPU 路径 |
+| `probe_ms.exe` 独立运行时找不到 `SDL3.dll` / `assets` | 探针放在 `.tmpbuild/`，与 exe 目录/工作目录不同 | 复制 `SDL3.dll` 到探针目录，`Start-Process -WorkingDirectory D:\GSEngine`；`AssetPaths` 仍按工程根解析 |
+
+### 29.6 架构复查（2026-12-22，提交前）
+
+提交前对 M10/M11 做独立架构审查，结论：**依赖边界干净、分层合理、无实质冗余**，一处可收敛项已修。
+
+| 审查维度 | 结论 |
+| --- | --- |
+| 公共层不依赖后端 | `src/render/*.h`（`Model.h`/`InstanceBatch.h`/`Renderer3D.h`）、`ModelCache`、`MeshRenderer`、`ModelData` 均不含 glad / volk / vulkan / `backend/` include；仅注释提及 |
+| 后端互不污染 | `backend/gl/` 无 volk/vulkan 引用，`backend/vk/` 无 glad 引用（实测 grep 0 命中） |
+| 第三方隔离 | `cgltf.h` 只在 `GltfModelLoader.cpp` 一个 TU 以 `CGLTF_IMPLEMENTATION` 展开，公共头只前向声明；MIT 单头，不改变引擎依赖图 |
+| 扩展点 | `IModelLoader` 注册表与既有 `IGraphicsBackend`/`BackendRegistry` 同构（显式注册避免静态库裁剪）；新增格式 = 新 loader + 一次注册，上层零改动。`PendingMeshDraw::order` / `BatchBuildResult::instancedBatches` 为预留统计锚点，注释已说明 |
+| 失败约定 | 全程不抛异常：加载失败返回 `nullopt`、缓存失败返回 `nullptr`、渲染器失败返回 `nullptr`；`GS_LOG_*` 统一日志、重复告警去重 |
+| 生命周期 | `ModelCache::Clear()` 早于 `ResourceManager::Clear()`（Application/EditorLayer 均已核对顺序）；实例化 VAO 变体持有 vertex/index/instance 缓冲 `shared_ptr`，Mesh 释放后仍安全 |
+| 着色器口径 | `mesh_instanced` 与 `mesh` 的光照公式逐行一致（环境 0.28 + 漫反射 0.72、同方向光），tint 走逐实例插值，是"合批前后逐像素一致"的前提 |
+
+**收敛项**：GL / VK 的 `FlushPending` 原各有约 13 行完全相同的"批次扁平化 + 首实例偏移表"计算（纯 CPU、后端无关）。抽取为公共 `MeshBatchBuilder::BuildUploadPlan(built)` → `InstanceUploadPlan{instances, firstInstanceByBatch}`，两后端共用；GL 用偏移改实例属性指针、VK 用作 `firstInstance`，差异只保留在各自绘制调用处。这样上传布局只有一份实现，杜绝两后端日后修改时漂移。
+
+**回归**：抽取后全量重建 Debug + Release 四工程（`GSEngine` 290 / Editor 27 / Shell 3 / Manager 14 TU）均 0 error 0 warning；`BuildUploadPlan` 纯 CPU 单测通过（多组扁平化 + 偏移正确、单实例批不进 flat）；确定性探针（固定机位、6 实例合批）GL/VK stats 完全一致（`drawCalls=1 submitted=6 instanced=1 instances=6 saved=5 tri=72`）、921600 像素仅 1 个既有边缘差异、0 ERROR / 0 WARN / 0 validation。
+
+### 29.7 遗留与后续
+
+- **M12（未做）**：显式批量提交 API / 动态合批（Unity `Graphics.DrawMeshInstanced`、Dynamic Batching 对应面）；当前只有 `EndScene` 自动规划一条路径。
+- **M13（未做）**：静态合批（顶点预变换合并），会破坏「共享 `Mesh`」这一缓存前提，需要单独的静态标记与合并资产流程。
+- 模型能力边界：无 PBR / 法线切线、骨骼动画、morph、Draco / KTX2 压缩贴图、glTF 多 primitive 之外的节点动画；蒙皮/动画/morph/Draco 已告警一次并忽略。OBJ 凹 n-gon 只做扇形三角化。
+- 合批边界：分组键只有 `(mesh, texture)`，未纳入材质参数（粗糙度、双面等，当前材质槽只有 tint + 贴图）；`maxInstancesPerBatch=4096` 硬上限；无遮挡剔除 / LOD；Vulkan 每批仍绑一次纹理描述符集（未做跨批去重）。
+- 生命周期：`ModelCache::Clear()` 必须在 `ResourceManager::Clear()` 与图形后端销毁之前；若新增宿主需自行遵守该顺序（已在 README 代码示例注明）。
+- 收尾：`.tmpbuild/`（构建/截图/探针脚本与日志）全部删除不提交；正式改动仅保留 `src/`、`editor/`、`assets/`、`third_party/include/cgltf/`、`tools/compile_shaders.bat`、两个 `.vcxproj`/`.filters`、`README.md`、本日志与 `.workbuddy/memory/`。
+

@@ -109,7 +109,13 @@ std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader) 
 
 std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader) {
     IGraphicsBackend* backend = RequireActive("CreateRenderer3D");
-    return backend != nullptr ? backend->CreateRenderer3D(meshShader) : nullptr;
+    return backend != nullptr ? backend->CreateRenderer3D(meshShader, nullptr) : nullptr;
+}
+
+std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader,
+                                              const ShaderSource& instancedShader) {
+    IGraphicsBackend* backend = RequireActive("CreateRenderer3D");
+    return backend != nullptr ? backend->CreateRenderer3D(meshShader, &instancedShader) : nullptr;
 }
 
 std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) {

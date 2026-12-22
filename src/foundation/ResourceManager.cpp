@@ -45,6 +45,41 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
     return LoadTextureInternal(relativePath, relativePath, false);
 }
 
+const ITexture* ResourceManager::LoadTextureFromImage(std::string_view cacheKey,
+                                                     const Image& image) {
+    if (cacheKey.empty()) {
+        GS_LOG_WARN("ResourceManager::LoadTextureFromImage: 缓存键为空");
+        return nullptr;
+    }
+    const std::string key(cacheKey);
+    if (const auto it = m_Textures.find(key); it != m_Textures.end()) {
+        return it->second.get();
+    }
+    if (image.Empty()) {
+        GS_LOG_WARN("ResourceManager::LoadTextureFromImage: 图像数据为空: {}", key);
+        return nullptr;
+    }
+
+    // 与 LoadTexture 相同的默认采样约定：2D 像素图最近邻 + 边缘钳制。
+    TextureDesc desc;
+    auto texture = CreateTexture(image, desc);
+    if (!texture) {
+        if (LogOnceForFailure(key)) {
+            GS_LOG_ERROR("ResourceManager: 内嵌纹理上传失败: {}", key);
+        }
+        return nullptr;
+    }
+
+    const int width = texture->Width();
+    const int height = texture->Height();
+    const auto [it, inserted] = m_Textures.emplace(key, std::move(texture));
+    if (!inserted) {
+        return it->second.get();
+    }
+    GS_LOG_INFO("内嵌纹理已加载: {} ({}x{})", key, width, height);
+    return it->second.get();
+}
+
 const ITexture* ResourceManager::LoadFontAtlas(const FontData& font) {
     const std::string_view pagePath = font.PagePath();
     if (pagePath.empty()) {

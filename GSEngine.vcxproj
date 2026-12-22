@@ -92,6 +92,12 @@
     <None Include="assets\shaders\vk\mesh.frag" />
     <None Include="assets\shaders\vk\mesh.vert.spv" />
     <None Include="assets\shaders\vk\mesh.frag.spv" />
+    <None Include="assets\shaders\gl\mesh_instanced.vert" />
+    <None Include="assets\shaders\gl\mesh_instanced.frag" />
+    <None Include="assets\shaders\vk\mesh_instanced.vert" />
+    <None Include="assets\shaders\vk\mesh_instanced.frag" />
+    <None Include="assets\shaders\vk\mesh_instanced.vert.spv" />
+    <None Include="assets\shaders\vk\mesh_instanced.frag.spv" />
     <None Include="assets\textures\ui_atlas.png" />
     <None Include="assets\fonts\yahei16.fnt" />
     <None Include="assets\fonts\yahei16.png" />
@@ -113,6 +119,9 @@
     <ClCompile Include="src\app\ConsoleLayer.cpp" />
     <ClCompile Include="src\app\Layer.cpp" />
     <ClCompile Include="src\assets\AssetPaths.cpp" />
+    <ClCompile Include="src\assets\loaders\ModelLoader.cpp" />
+    <ClCompile Include="src\assets\loaders\ObjModelLoader.cpp" />
+    <ClCompile Include="src\assets\loaders\GltfModelLoader.cpp" />
     <ClCompile Include="src\assets\FontData.cpp" />
     <ClCompile Include="src\assets\ShaderLibrary.cpp" />
     <ClCompile Include="src\assets\TextureAtlas.cpp" />
@@ -129,6 +138,7 @@
     <ClCompile Include="src\foundation\DebugOverlay.cpp" />
     <ClCompile Include="src\foundation\InputAction.cpp" />
     <ClCompile Include="src\foundation\PrimitiveMeshCache.cpp" />
+    <ClCompile Include="src\foundation\ModelCache.cpp" />
     <ClCompile Include="src\foundation\ProfilerCommands.cpp" />
     <ClCompile Include="src\foundation\ResourceManager.cpp" />
     <ClCompile Include="src\foundation\TextRenderer.cpp" />
@@ -180,6 +190,8 @@
     <ClCompile Include="src\render\Camera3D.cpp" />
     <ClCompile Include="src\render\SpriteBatch.cpp" />
     <ClCompile Include="src\render\Mesh.cpp" />
+    <ClCompile Include="src\render\Model.cpp" />
+    <ClCompile Include="src\render\InstanceBatch.cpp" />
     <ClCompile Include="src\render\backend\BackendRegistry.cpp" />
     <ClCompile Include="src\render\backend\gl\GLBackend.cpp" />
     <ClCompile Include="src\render\backend\gl\GLBuffer.cpp" />
@@ -209,6 +221,10 @@
     <ClInclude Include="src\app\EngineContext.h" />
     <ClInclude Include="src\app\Layer.h" />
     <ClInclude Include="src\assets\AssetPaths.h" />
+    <ClInclude Include="src\assets\ModelData.h" />
+    <ClInclude Include="src\assets\loaders\ModelLoader.h" />
+    <ClInclude Include="src\assets\loaders\ObjModelLoader.h" />
+    <ClInclude Include="src\assets\loaders\GltfModelLoader.h" />
     <ClInclude Include="src\assets\FontData.h" />
     <ClInclude Include="src\assets\Image.h" />
     <ClInclude Include="src\assets\ShaderLibrary.h" />
@@ -233,6 +249,7 @@
     <ClInclude Include="src\foundation\InputAction.h" />
     <ClInclude Include="src\foundation\PhysicsFactory.h" />
     <ClInclude Include="src\foundation\PrimitiveMeshCache.h" />
+    <ClInclude Include="src\foundation\ModelCache.h" />
     <ClInclude Include="src\foundation\ProfilerCommands.h" />
     <ClInclude Include="src\foundation\Renderer2DFactory.h" />
     <ClInclude Include="src\foundation\Renderer3DFactory.h" />
@@ -302,6 +319,8 @@
     <ClInclude Include="src\render\Renderer2D.h" />
     <ClInclude Include="src\render\Renderer3D.h" />
     <ClInclude Include="src\render\Mesh.h" />
+    <ClInclude Include="src\render\Model.h" />
+    <ClInclude Include="src\render\InstanceBatch.h" />
     <ClInclude Include="src\render\Shader.h" />
     <ClInclude Include="src\render\Sprite.h" />
     <ClInclude Include="src\render\SpriteBatch.h" />

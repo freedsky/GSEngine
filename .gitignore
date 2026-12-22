@@ -24,6 +24,8 @@ obj/
 *.ipdb
 *.res
 *.exe
+# 例外：assets/models/ 下的 .obj 是模型资产（非编译产物），随导入器一起入库
+!assets/models/*.obj
 
 # ---- 运行产物 ----
 *.log

@@ -41,6 +41,11 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 "%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\mesh.frag" -o "%ROOT%\assets\shaders\vk\mesh.frag.spv"
 if errorlevel 1 exit /b 1
+
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\mesh_instanced.vert" -o "%ROOT%\assets\shaders\vk\mesh_instanced.vert.spv"
+if errorlevel 1 exit /b 1
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\mesh_instanced.frag" -o "%ROOT%\assets\shaders\vk\mesh_instanced.frag.spv"
+if errorlevel 1 exit /b 1
 echo.
-echo 完成：已更新 assets\shaders\vk\sprite 与 mesh 的 .spv
+echo 完成：已更新 assets\shaders\vk\sprite、mesh 与 mesh_instanced 的 .spv
 endlocal

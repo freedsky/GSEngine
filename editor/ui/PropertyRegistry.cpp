@@ -17,6 +17,7 @@
 #include "framework/Entity.h"
 #include "framework/MeshRenderer.h"
 #include "framework/Rotator.h"
+#include "render/Model.h"
 
 namespace gs::editor {
 namespace {
@@ -132,6 +133,60 @@ void DrawSpriteRenderer(SpriteRenderer& sprite, PropertyMode mode, PropertyDrawC
 }
 
 void DrawMeshRenderer(MeshRenderer& renderer, PropertyMode mode, PropertyDrawContext& ctx) {
+    // 模型路径（M10）：与纹理路径同样的"本地缓冲 + 回车/失焦提交"编辑方式；
+    // 提交后 Inspector 的 TrackEdit 会话会触发 NeedsRebind → SceneTextureBinder 回填模型。
+    static TexturePathEditState s_ModelPathState;
+    if (s_ModelPathState.entity != ctx.entity) {
+        s_ModelPathState.entity = ctx.entity;
+        s_ModelPathState.editing = false;
+    }
+    if (!s_ModelPathState.editing) {
+        std::snprintf(s_ModelPathState.buffer, sizeof(s_ModelPathState.buffer), "%s",
+                      renderer.modelPath.c_str());
+    }
+    if (mode == PropertyMode::Edit) {
+        ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - 92.0f));
+        const bool enter = ImGui::InputText("模型", s_ModelPathState.buffer,
+                                            sizeof(s_ModelPathState.buffer),
+                                            ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool active = ImGui::IsItemActive();
+        const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
+        const bool deactivated = ImGui::IsItemDeactivated();
+        if (enter || (deactivated && deactivatedAfterEdit)) {
+            renderer.modelPath = s_ModelPathState.buffer;
+            s_ModelPathState.editing = false;
+        } else {
+            s_ModelPathState.editing = active;
+        }
+        widgets::TrackEdit(ctx.edit);
+        ImGui::SameLine();
+        const bool canPick = ctx.pickedAsset != nullptr && !ctx.pickedAsset->empty();
+        ImGui::BeginDisabled(!canPick);
+        const bool pickClicked = ImGui::Button("使用所选##model");
+        ImGui::EndDisabled();
+        if (pickClicked && canPick) {
+            renderer.modelPath = *ctx.pickedAsset;
+            std::snprintf(s_ModelPathState.buffer, sizeof(s_ModelPathState.buffer), "%s",
+                          renderer.modelPath.c_str());
+            s_ModelPathState.editing = false;
+        }
+        widgets::TrackEdit(ctx.edit);
+    } else {
+        ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - 92.0f));
+        ImGui::InputText("模型", s_ModelPathState.buffer, sizeof(s_ModelPathState.buffer),
+                         ImGuiInputTextFlags_ReadOnly);
+    }
+    if (!renderer.modelPath.empty()) {
+        if (renderer.model != nullptr) {
+            const std::string hint =
+                "运行时模型: 已绑定（" + std::to_string(renderer.model->Parts().size()) +
+                " 个子网格，模型路径优先于下方图元）";
+            widgets::HintText(hint.c_str());
+        } else {
+            widgets::HintText("运行时模型: 未绑定（加载失败或尚未回填）");
+        }
+    }
+
     // 图元：字符串枚举 box / plane（未识别值由 FromJson 回落 box + 告警一次）。
     int primitiveIndex = renderer.primitive == MeshRenderer::Primitive::Plane ? 1 : 0;
     const char* primitiveItems[] = {"box（立方体）", "plane（平面）"};
@@ -155,7 +210,7 @@ void DrawMeshRenderer(MeshRenderer& renderer, PropertyMode mode, PropertyDrawCon
     DrawTexturePathWidget(s_TexturePathState, renderer.texturePath, renderer.texture, mode, ctx,
                           "运行时纹理: 未绑定（按纯色 × 颜色显示）");
     widgets::HintText(renderer.mesh != nullptr ? "运行时网格: 已绑定（PrimitiveMeshCache）"
-                                               : "运行时网格: 未绑定（不渲染；检查图形后端）");
+                                               : "运行时网格: 未绑定（模型实体或图形后端未就绪）");
 
     float color[4] = {renderer.color.r, renderer.color.g, renderer.color.b, renderer.color.a};
     if (ImGui::ColorEdit4("颜色", color) && mode == PropertyMode::Edit) {

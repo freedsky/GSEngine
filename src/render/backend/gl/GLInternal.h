@@ -36,7 +36,8 @@ namespace gl {
 [[nodiscard]] std::unique_ptr<IFramebuffer> CreateFramebuffer(const FramebufferDesc& desc);
 [[nodiscard]] std::unique_ptr<IPresenter> CreatePresenter();
 [[nodiscard]] std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader);
-[[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader);
+[[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader,
+                                                            const ShaderSource* instancedShader);
 [[nodiscard]] std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage);
 [[nodiscard]] std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage);
 [[nodiscard]] std::shared_ptr<IVertexArray> CreateVertexArray();

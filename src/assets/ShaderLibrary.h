@@ -23,6 +23,8 @@ public:
     [[nodiscard]] static std::optional<ShaderSource> LoadSpriteShader();
     // 3D 网格着色器（shaders/<gl|vk>/mesh.{vert,frag} 及 vk 版 .spv）。
     [[nodiscard]] static std::optional<ShaderSource> LoadMeshShader();
+    // 3D 实例化网格着色器（shaders/<gl|vk>/mesh_instanced.{vert,frag} 及 vk 版 .spv）。
+    [[nodiscard]] static std::optional<ShaderSource> LoadMeshInstancedShader();
     [[nodiscard]] static std::optional<ShaderSource> LoadShader(std::string_view name);
 };
 

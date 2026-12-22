@@ -72,8 +72,9 @@ std::unique_ptr<IRenderer2D> GLBackend::CreateRenderer2D(const ShaderSource& spr
     return gl::CreateRenderer2D(spriteShader);
 }
 
-std::unique_ptr<IRenderer3D> GLBackend::CreateRenderer3D(const ShaderSource& meshShader) {
-    return gl::CreateRenderer3D(meshShader);
+std::unique_ptr<IRenderer3D> GLBackend::CreateRenderer3D(const ShaderSource& meshShader,
+                                                         const ShaderSource* instancedShader) {
+    return gl::CreateRenderer3D(meshShader, instancedShader);
 }
 
 std::shared_ptr<IVertexBuffer> GLBackend::CreateVertexBuffer(BufferUsage usage) {

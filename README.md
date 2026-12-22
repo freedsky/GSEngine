@@ -14,9 +14,9 @@
 |---|---|---|
 | `core/` | 类型、日志、断言、时间、事件、RNG、SlotMap、UTF-8 | `Log.h` `Event.h` `Utf8.h` |
 | `platform/` | 窗口、输入、文件、音频设备、高精度睡眠（SDL 只在这里） | `backend/SDLWindow.cpp` |
-| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 / Camera3D / Renderer3D / Mesh | `SpriteBatch.cpp` `Mesh.cpp` `backend/gl/GLRenderer2D.cpp` `backend/gl/GLRenderer3D.cpp` `backend/vk/VKBackend.cpp` `backend/vk/VKRenderer3D.cpp` |
-| `assets/` | 资源根寻址、图片解码、BMFont、图集 | `AssetPaths.h` `TextureAtlas.h` |
-| `foundation/` | 资源管理、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` |
+| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 / Camera3D / Renderer3D / Mesh / Model / 自动合批规划 | `SpriteBatch.cpp` `Mesh.cpp` `Model.cpp` `InstanceBatch.cpp` `backend/gl/GLRenderer3D.cpp` `backend/vk/VKRenderer3D.cpp` |
+| `assets/` | 资源根寻址、图片解码、BMFont、图集、模型导入器（OBJ / glTF·GLB） | `AssetPaths.h` `TextureAtlas.h` `loaders/ModelLoader.cpp` `loaders/GltfModelLoader.cpp` |
+| `foundation/` | 资源管理、模型缓存、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
 | `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、UI 组件 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UIElement.h` |
 
@@ -48,13 +48,18 @@ GSEngine/
 ├── assets/                  引擎运行时需要的最小资源
 │   ├── shaders/gl/sprite.vert|frag   OpenGL 副本（GLSL 330）；Renderer2DFactory / ConsoleLayer 经 ShaderLibrary 读它
 │   ├── shaders/gl/mesh.vert|frag     3D 网格着色器 OpenGL 副本（GLSL 330）
+│   ├── shaders/gl/mesh_instanced.vert|frag  实例化 3D 网格着色器 OpenGL 副本（GLSL 330）
 │   ├── shaders/vk/sprite.vert|frag   Vulkan 副本（GLSL 450，诊断用）；*.spv 为预编译 SPIR-V（提交进仓库）
 │   ├── shaders/vk/mesh.vert|frag     3D 网格着色器 Vulkan 副本（GLSL 450）+ mesh.vert.spv / mesh.frag.spv
+│   ├── shaders/vk/mesh_instanced.vert|frag  实例化 3D 网格着色器 Vulkan 副本 + 同名 .spv
+│   ├── models/crate.obj|mtl|png     模型验收资产（OBJ + 外部贴图）
+│   ├── models/cube.glb              glTF 2.0 二进制验收资产（内嵌贴图）
 │   ├── textures/ui_atlas.png        UITheme 的九宫格图集
 │   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
 │   ├── fonts/NotoSansSC-Regular.otf 编辑器 ImGui 界面中文字体（OFL 1.1，见同目录 LICENSE）
 │   ├── scenes/demo.scene            编辑器验收用的最小样例场景（8 个实体，v1 格式）
 │   ├── scenes/demo_mixed.scene      2D/3D/UI 混合验收场景（5 个实体，v2：带静态物理碰撞体的旋转精灵 + 贴图立方体 + 相机 + UI 按钮）
+│   ├── scenes/demo_models.scene     模型 + 自动合批验收场景（7 个实体：相机 + 地面 + 3×OBJ 箱子 + 2×GLB 立方体）
 │   ├── scenes/demo_stack.scene      2D 积木堆回滚验收场景（7 个实体：地面 + 5 块积木堆 + 角色推块者）
 │   ├── scenes/demo_physics2d.scene  2D 物理验收场景（地面/斜坡、箱/球/胶囊/凸多边形/复合形状、trigger）
 │   ├── scenes/demo_physics3d.scene  3D 物理验收场景（地面/斜坡、箱/球/胶囊/圆柱、mesh/plane、触发与过滤）
@@ -74,7 +79,7 @@ GSEngine/
 ├── log/添加Vulkan图形库支持.md      双后端的方案、里程碑与每轮实施记录
 ├── log/添加引擎编辑器.md            编辑器的方案评审、里程碑与每轮实施记录
 ├── log/添加物理引擎.md              物理引擎（Box2D/Jolt）的方案、里程碑与每轮实施记录
-└── third_party/             SDL3 / glad / glm / stb / nlohmann / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）/ **Box2D v3.2 + Jolt Physics 5.7.0**（2D/3D 物理，已编进库）
+└── third_party/             SDL3 / glad / glm / stb / nlohmann / cgltf / Vulkan-Headers + volk + VMA / **imgui 1.93**（编辑器用，已编进库）/ **Box2D v3.2 + Jolt Physics 5.7.0**（2D/3D 物理，已编进库）
 ```
 
 > **Shell 已移出解决方案（2026-12-20）**：`GSEngineShell.vcxproj` / `.filters` 与 `shell/` 全部保留在磁盘，
@@ -262,11 +267,19 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
 3D 与 2D 是两套**互相独立**的接口与实现，但共享同一套基础设施（着色器双轨库、纹理、缓冲、离屏 FBO、Presenter、后端切换）。
 上层只依赖 `src/render/` 的公共抽象，不感知当前是 OpenGL 还是 Vulkan：
 
-- 接口：`Camera3D`（透视相机，GL 约定，Vulkan 的坐标修正集中在 `VKRenderer3D` 一处）、`IRenderer3D`（`BeginScene / DrawMesh / EndScene / Stats / IsValid`）、
-  `Mesh`（顶点 `position + normal + uv` 32 字节，程序化 `MakeBoxMeshData` / `MakePlaneMeshData`）、`CreateRenderer3D(source)` 公共工厂，
-  以及 `src/foundation/Renderer3DFactory.h` 的 `CreateMeshRenderer()`（自动加载 `mesh` 着色器）。
+- 接口：`Camera3D`（透视相机，GL 约定，Vulkan 的坐标修正集中在 `VKRenderer3D` 一处）、`IRenderer3D`（`BeginScene / DrawMesh / EndScene / Stats / IsValid` / `SetBatching`）、
+  `Mesh`（顶点 `position + normal + uv` 32 字节，程序化 `MakeBoxMeshData` / `MakePlaneMeshData`）、`CreateRenderer3D(source[, instancedSource])` 公共工厂，
+  以及 `src/foundation/Renderer3DFactory.h` 的 `CreateMeshRenderer()`（自动加载 `mesh` / `mesh_instanced` 着色器）。
 - MVP 能力：深度测试（`FramebufferDesc::depth = true` + `IFramebuffer::ClearDepth()`）、单方向光 Lambert（环境光 0.28 + 漫反射 0.72，顶点法线）、
-  贴图 × 颜色 tint；两个后端（`GLRenderer3D` / `VKRenderer3D`）行为一致。暂不含模型加载器、PBR、骨骼、阴影。
+  贴图 × 颜色 tint；两个后端（`GLRenderer3D` / `VKRenderer3D`）行为一致。仍不含 PBR、骨骼、阴影。
+- **模型导入（M10）**：`src/assets/loaders/` 下 `IModelLoader` + 注册表（OBJ 自研解析、glTF 2.0 / GLB 走 `third_party/include/cgltf/cgltf.h` 单头），
+  统一产出 `ModelData`（多子网格 / 材质 / AABB）；旁置 `<model>.import.json` 控制 `scale / normals / flipV`（对齐 Unity Model Importer 的"导入设置与资产分离"）。
+  `foundation::ModelCache` 按路径缓存 GPU 聚合 `render::Model`（外部贴图走 `ResourceManager`、内嵌贴图走 `LoadTextureFromImage`），返回稳定非拥有指针；
+  `MeshRenderer.modelPath` 进存档，宿主回填 `model`，`Scene::CollectDrawables` 按子网格展开 `MeshDrawItem`，3D 拾取与选中框改用模型 AABB。
+- **自动合批（M11）**：`DrawMesh` 只入队，`EndScene` 时 `MeshBatchBuilder` 按 `(mesh*, texture*)` 分组（保持首次出现顺序、单批上限 4096），
+  ≥2 实例走实例化管线（GL `glDrawElementsInstanced` + `glVertexAttribDivisor`；VK binding 1 `VK_VERTEX_INPUT_RATE_INSTANCE` + `firstInstance`），
+  单实例仍走原逐物体管线；`SetBatching(false)` 可整关用于对照。统计新增 `submittedDraws / instancedDraws / instancesDrawn / savedDraws`，
+  `drawCalls` 语义保持"实际 GPU draw 次数"。对齐 Unity 的 GPU Instancing / SRP Batcher 思路（相同材质→按状态分组），本期不含显式批量提交与静态合批。
 - 3D 需要带深度的离屏目标：`AppConfig{ .virtualWidth = 1280, .virtualHeight = 720, .depthBuffer = true }`；
   同一个 FBO 里先 3D 后 2D（HUD/文字）时，2D 管线不参与深度测试，状态互不污染。
 - 示例层：历史示例 `shell/Scene3DLayer`（旋转立方体 + 棋盘格地面 + 漂浮块 + 2D HUD，原由 `GSEngineShell.exe --scene=3d` 启动）
@@ -285,6 +298,20 @@ renderer3d->DrawMesh(*box, model, /*texture=*/nullptr, /*tint=*/{1.0f, 0.9f, 0.7
 renderer3d->EndScene();   // 之后照常 BeginScene(Camera2D) 画 2D HUD
 ```
 
+导入模型与自动合批（默认开启，上层无需改动）：
+
+```cpp
+gs::RegisterBuiltinModelLoaders();                       // 只需一次；重复调用幂等
+const gs::Model* model = gs::ModelCache::Load("models/cube.glb", ctx.resources);
+for (const gs::ModelPart& part : model->Parts()) {
+    renderer3d->DrawMesh(*part.mesh, world * part.localTransform,
+                         model->Materials()[part.materialIndex].texture, tint);
+}
+renderer3d->EndScene();                                  // 此处统一规划批次并一次性上传实例数据
+// renderer3d->SetBatching(false);                      // 对照基线：逐物体提交
+// 退出顺序：ModelCache::Clear() → ResourceManager::Clear() → 图形后端销毁
+```
+
 ## 稳定性与验证
 
 > 以下为历史验收记录（当时使用 `GSEngineShell` 作为运行宿主；该宿主已于 2026-12-20 移出解决方案，记录在案不代表当前仍可直接复跑）。
@@ -298,6 +325,12 @@ renderer3d->EndScene();   // 之后照常 BeginScene(Camera2D) 画 2D HUD
   921600 像素中仅 56 个像素相差 1 LSB（最大差值 1），`Renderer3DStats` 两后端相同（`drawCalls=5 triangles=50`）；
   乱序提交（地面最后画）验证深度测试近盖远正确；`--scene=3d` 下 resize / 最小化恢复 / F1 / 网格重建 / 纹理热重载
   与 5 分钟 Debug + 校验层长跑均 0 校验消息 / 0 ERROR / 0 WARN，退出干净。
+- 3D 验收（M10/M11）：确定性探针（固定机位、13 次交错 `DrawMesh`：OBJ ×3 / GLB ×2 / 图元与地面）在
+  GL / VK × 合批开 / 关四组下 `Renderer3DStats` 完全一致（合批开 `drawCalls=5 instancedDraws=4 instancesDrawn=13 savedDraws=8`，
+  合批关 `drawCalls=13`；`triangles=146` 两组一致）；同后端合批开/关逐像素 0 差异（921600 像素），
+  GL↔VK 仅 2 个像素的三角边缘差异（合批开/关均存在，属既有光栅化差异）。OBJ 与 GLB 解析出相同的 24 顶点 / 36 索引 / UV / 法线，
+  验证 OBJ 的 v 翻转与 glTF 约定对齐；`assets/scenes/demo_models.scene` 在编辑器 OpenGL 下加载 7 实体、属性面板显示"模型"路径与"运行时模型: 已绑定"。
+  Vulkan + 校验层 5 分钟长跑 `0 ERROR / 0 WARN / 0 validation`，退出干净。
 - 方案、里程碑与每轮实施记录见 `log/添加Vulkan图形库支持.md`。
 
 ---

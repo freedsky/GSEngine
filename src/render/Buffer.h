@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 #include "core/Types.h"
 
@@ -49,6 +50,15 @@ enum class ShaderDataType : u8 {
     }
     return 0;
 }
+
+// 顶点/实例属性描述（与具体图形 API 无关，供渲染器构建实例化 VAO 变体与 Vulkan 管线输入）。
+struct VertexAttribute {
+    u32 location = 0;
+    ShaderDataType type = ShaderDataType::Float;
+    bool normalized = false;
+    u32 stride = 0;
+    std::size_t offset = 0;
+};
 
 enum class BufferUsage : u8 {
     Static,    // 上传一次，之后只读
@@ -117,6 +127,25 @@ public:
     // 用索引缓冲画三角形列表。要求已 SetIndexBuffer。
     // M1.7 的四边形、M2 的精灵批处理都走这一条路径。
     virtual void Draw() const = 0;
+
+    // ---- 布局只读查询（M11）----
+    // 渲染器用它为某个 Mesh 构建"带实例属性的 VAO 变体"（不污染 Mesh 自带的 VAO），
+    // 并把顶点/实例属性翻译成 Vulkan 管线输入描述。
+    [[nodiscard]] virtual std::shared_ptr<IVertexBuffer> VertexBuffer() const = 0;
+    [[nodiscard]] virtual std::shared_ptr<IIndexBuffer> IndexBuffer() const = 0;
+    [[nodiscard]] virtual const std::vector<VertexAttribute>& Attributes() const = 0;
+
+    // ---- 实例化绘制（M11，自动合批用）----
+    // 实例缓冲是一个 Dynamic IVertexBuffer（布局由 AddInstanceAttribute 描述，
+    // 属性步进频率为每实例一次：GL 用 glVertexAttribDivisor(…,1)，
+    // Vulkan 用 binding 1 的 VK_VERTEX_INPUT_RATE_INSTANCE）。
+    // SetInstanceBuffer 只记录引用；GL 在 DrawInstanced 时按 firstInstance 重设属性指针
+    // （GL 3.3 Core 无 glDrawElementsInstancedBaseInstance），Vulkan 用 vkCmdDrawIndexed 的
+    // firstInstance 参数。firstInstance 是实例下标（不是字节偏移）。
+    virtual void SetInstanceBuffer(std::shared_ptr<IVertexBuffer> buffer) = 0;
+    virtual void AddInstanceAttribute(u32 location, ShaderDataType type, bool normalized,
+                                      u32 stride, std::size_t offset) = 0;
+    virtual void DrawInstanced(u32 instanceCount, u32 firstInstance = 0) const = 0;
 
 protected:
     IVertexArray() = default;
