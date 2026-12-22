@@ -102,10 +102,12 @@ void SanitizeIniFile(const std::string& path) {
     }
 }
 
-// imgui.ini 放在 exe 同目录：避免"VS 里跑（cwd=工程根）"与"双击 exe（cwd=exe 目录）"
+// imgui.ini 默认放 exe 同目录：避免"VS 里跑（cwd=工程根）"与"双击 exe（cwd=exe 目录）"
 // 两种启动方式读写到不同的布局文件（方案书 M1.3）。
-std::string ResolveIniPath() {
-    return ImGuiBackend::ExeDirectory() + "/imgui.ini";
+// stateDir 非空（M4 项目模式）时写到 <项目>/.editor，两个项目的布局互不串目录。
+std::string ResolveIniPath(const std::string& stateDir) {
+    const std::string dir = stateDir.empty() ? ImGuiBackend::ExeDirectory() : stateDir;
+    return dir + "/imgui.ini";
 }
 
 } // namespace
@@ -132,13 +134,13 @@ std::string ImGuiBackend::ExeDirectory() {
     return ".";
 }
 
-bool ImGuiBackend::Init(gs::EngineContext& ctx) {
+bool ImGuiBackend::Init(gs::EngineContext& ctx, const std::string& stateDir) {
     if (m_Ready) {
         return true;
     }
 
     // 先校验/清理 ini，再创建上下文：ImGui 首次 NewFrame 时会读它。
-    m_IniPath = ResolveIniPath();
+    m_IniPath = ResolveIniPath(stateDir);
     SanitizeIniFile(m_IniPath);
 
     IMGUI_CHECKVERSION();

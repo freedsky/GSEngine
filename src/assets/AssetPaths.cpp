@@ -9,6 +9,16 @@
 #include <system_error>
 #include <utility>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
+
 namespace gs {
 namespace {
 
@@ -16,19 +26,31 @@ namespace fs = std::filesystem;
 
 constexpr int kMaxUpLevels = 5;
 
-// 读取环境变量。与 Log.cpp 里的同名逻辑重复了一份，但只有十几行；
-// 等第三处需要时再抽到 platform/Env.h。
+// 读取环境变量。Win32 侧直接走 GetEnvironmentVariableW：
+// CRT 的 _dupenv_s / getenv 读的是进程启动时的环境缓存，进程内用
+// SetEnvironmentVariableW 改过的值（如编辑器 --project 设置的 GS_ASSETS）它看不到。
 std::optional<std::string> GetEnv(std::string_view name) {
 #if defined(_WIN32)
-    char* buffer = nullptr;
-    std::size_t size = 0;
-    const std::string key{name};
-    if (_dupenv_s(&buffer, &size, key.c_str()) != 0 || buffer == nullptr) {
-        std::free(buffer);
+    const std::wstring wname(name.begin(), name.end());
+    const DWORD needed = GetEnvironmentVariableW(wname.c_str(), nullptr, 0);
+    if (needed == 0) {
+        return std::nullopt;   // 不存在或空值：两者都按未设置处理
+    }
+    std::wstring wvalue(needed, L'\0');
+    const DWORD written = GetEnvironmentVariableW(wname.c_str(), wvalue.data(), needed);
+    if (written == 0 || written >= needed) {
         return std::nullopt;
     }
-    std::string value{buffer};
-    std::free(buffer);
+    wvalue.resize(written);
+    const int utf8Length = WideCharToMultiByte(CP_UTF8, 0, wvalue.data(),
+                                               static_cast<int>(wvalue.size()), nullptr, 0,
+                                               nullptr, nullptr);
+    if (utf8Length <= 0) {
+        return std::nullopt;
+    }
+    std::string value(static_cast<std::size_t>(utf8Length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wvalue.data(), static_cast<int>(wvalue.size()), value.data(),
+                        utf8Length, nullptr, nullptr);
     return value;
 #else
     const std::string key{name};

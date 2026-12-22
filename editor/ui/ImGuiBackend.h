@@ -27,8 +27,9 @@ public:
     ImGuiBackend& operator=(const ImGuiBackend&) = delete;
 
     // 在当前 GL 上下文下初始化 ImGui 上下文 + SDL3 后端 + OpenGL3 后端 + 字体。
-    // 成功返回 true；失败写日志、逆序清理并保持可安全析构。
-    [[nodiscard]] bool Init(gs::EngineContext& ctx);
+    // stateDir 非空（M4 项目模式：<项目>/.editor）时 imgui.ini 写到该目录；
+    // 为空时保持旧行为写 exe 同目录。成功返回 true；失败写日志、逆序清理并保持可安全析构。
+    [[nodiscard]] bool Init(gs::EngineContext& ctx, const std::string& stateDir = {});
 
     // 对称销毁：OpenGL3 → SDL3 → DestroyContext。可重复调用。
     void Shutdown();
@@ -50,7 +51,8 @@ public:
     [[nodiscard]] static ImTextureRef ToTexture(const gs::ITexture* texture);
 
     // 可执行文件所在目录（UTF-8，'/' 结尾不带分隔符）；取不到时返回 "."。
-    // imgui.ini 与 editor.settings.json 都写在这里（M4.4），避免 cwd 不同导致读写分叉。
+    // 无项目模式时 imgui.ini 与 editor.settings.json 写在这里（M4.4）；
+    // 带 --project 时改为写 <项目>/.editor（见 ProjectMode.h）。
     [[nodiscard]] static std::string ExeDirectory();
 
 private:

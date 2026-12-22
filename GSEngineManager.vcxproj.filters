@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="manager">
+      <UniqueIdentifier>{B1C2D3E4-1111-4A1B-9C2D-000000000001}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="manager\core">
+      <UniqueIdentifier>{B1C2D3E4-1111-4A1B-9C2D-000000000002}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="manager\ui">
+      <UniqueIdentifier>{B1C2D3E4-1111-4A1B-9C2D-000000000003}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="manager\main.cpp">
+      <Filter>manager</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ManagerLayer.cpp">
+      <Filter>manager</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\core\PathUtil.cpp">
+      <Filter>manager\core</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\core\SettingsStore.cpp">
+      <Filter>manager\core</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\core\ProjectService.cpp">
+      <Filter>manager\core</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\core\SdkService.cpp">
+      <Filter>manager\core</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\core\Launcher.cpp">
+      <Filter>manager\core</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\ImGuiBackend.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\MainMenuBar.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\ProjectsTab.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\NewProjectTab.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\SdkTab.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\SettingsTab.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="manager\ui\Widgets.cpp">
+      <Filter>manager\ui</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="manager\ManagerLayer.h">
+      <Filter>manager</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\core\PathUtil.h">
+      <Filter>manager\core</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\core\SettingsStore.h">
+      <Filter>manager\core</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\core\ProjectService.h">
+      <Filter>manager\core</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\core\SdkService.h">
+      <Filter>manager\core</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\core\Launcher.h">
+      <Filter>manager\core</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\ImGuiBackend.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\ManagerState.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\MainMenuBar.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\ProjectsTab.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\NewProjectTab.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\SdkTab.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\SettingsTab.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\ui\Widgets.h">
+      <Filter>manager\ui</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

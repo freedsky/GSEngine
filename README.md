@@ -35,9 +35,10 @@
 
 ```
 GSEngine/
-├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，两个工程）
+├── GSEngine.slnx            解决方案（VS 2022 17.10+ 的新格式，三个工程：引擎 / 编辑器 / 管理器）
 ├── GSEngine.vcxproj         ① 静态库工程（Debug/Release · x64）
-├── GSEngineEditor.vcxproj   ② 编辑器 exe（ImGui 基础版，M4 体验已落地；当前唯一可直接运行的工程）
+├── GSEngineEditor.vcxproj   ② 编辑器 exe（ImGui 基础版，M4 体验已落地）
+├── GSEngineManager.vcxproj  ③ 项目管理器 exe（游戏工程隔离流水线的可视化入口）
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
 │   ├── physics/             物理抽象层：IPhysicsWorld2D/3D、设置、查询、碰撞事件；backend/{box2d,jolt} 是唯一接触第三方物理库的地方
@@ -61,7 +62,15 @@ GSEngine/
 │   ├── scenes/demo_char3d.scene     3D 角色控制器验收场景（台阶/斜坡/低顶/移动平台）
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
+├── manager/                 项目管理器源码（core 纯文件/进程逻辑不依赖 imgui；ui 只在这里 include imgui）
+├── template/                游戏项目模板（project.json.tmpl、vcxproj/slnx、GameLayer、物理门面、README）
+├── tools/export_sdk.ps1     SDK 快照发布唯一通道（调用 sdk_pack.py 打包 + include 边界自检 + SHA256 + registry）
+├── tools/sdk_pack.py        SDK 打包/边界扫描/SHA256/registry 写入（Python 3 标准库）
+├── tools/create_project.ps1 从模板创建独立游戏项目（替换占位符、复制资源基线，支持 -Embed / -GitInit）
+├── tools/vcxproj_build.py   无 MSBuild 的 vcxproj 直编（解析 ProjectReference / 生成后事件，供发布脚本与 CI）
 ├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）
+├── docs/游戏工程隔离方案计划书.md   引擎 → SDK 快照 → 游戏工程单向流水与项目管理器方案（M0–M4）
+├── log/项目管理器.md                项目管理器 M0–M4 开发记录、验收证据与偏离项
 ├── log/添加Vulkan图形库支持.md      双后端的方案、里程碑与每轮实施记录
 ├── log/添加引擎编辑器.md            编辑器的方案评审、里程碑与每轮实施记录
 ├── log/添加物理引擎.md              物理引擎（Box2D/Jolt）的方案、里程碑与每轮实施记录
@@ -81,7 +90,8 @@ GSEngine/
 | 工程 | 类型 | 产物 | 怎么用 |
 |---|---|---|---|
 | `GSEngine` | 静态库 | `x64/<Config>/GSEngine.lib` | 给下游游戏/编辑器链接，**不能直接运行** |
-| `GSEngineEditor` | 控制台 exe | `x64/<Config>/GSEngineEditor.exe` | 编辑器基础版（当前 M4 体验），也是当前唯一可直接运行的工程；方案见 `docs/编辑器基础版方案计划书.md`，过程见 `log/添加引擎编辑器.md` |
+| `GSEngineEditor` | 控制台 exe | `x64/<Config>/GSEngineEditor.exe` | 编辑器基础版（当前 M4 体验）；方案见 `docs/编辑器基础版方案计划书.md`，过程见 `log/添加引擎编辑器.md` |
+| `GSEngineManager` | 控制台 exe | `x64/<Config>/GSEngineManager.exe` | 项目管理器：新建/浏览项目、发布与校验 SDK 版本、锁定到项目（embed）、启动游戏/编辑器 |
 
 > **`.lib` 按 F5 会报「不是有效的 Win32 应用程序」** —— 静态库是零件箱，不是车。
 > 想验证引擎装好了没，把 `GSEngineEditor` 设为启动项目再按 F5。
@@ -152,6 +162,7 @@ third_party/include/imgui/
 
 - 独立 exe，仅支持 `--api=opengl`（其它值记一条 WARN 并强制 OpenGL）；`virtualWidth=0` 直接画窗口默认帧缓冲；
 - 支持 `--open=<path>`（相对 `assets/` 或绝对路径）；未指定时按 `editor.settings.json` 的 `lastScene` → `assets/scenes/` 首个 `.scene` → 空场景；
+- 支持 `--project=<项目根>`（M4 项目模式）：进程内把资源根切到 `<项目>/assets`，`editor.settings.json` 与 `imgui.ini` 落 `<项目>/.editor/`，打开/保存/最近场景全在项目内，多项目互不串目录；路径无效时告警并回退传统模式，无 `--project` 行为不变；
 - `ImGuiBackend` 收口初始化/帧序/销毁（Docking 开、多视口关，`imgui.ini` 写在 exe 同目录；启动时校验 `imgui.ini`，损坏/乱码自动删除并重建默认布局 + WARN）；
 - 默认停靠布局：左「层级」/ 右「检视」/ 中「场景视图」/ 下「项目 + 控制台」双 Tab + 顶部主菜单（文件/编辑/播放/视图/帮助）+ 工具栏（新建/打开/保存 | 播放/暂停/单步/停止 | 场景名[*] | 状态 | 缩放）+ 底部状态栏（fps / 后端 / 渲染目标 / 场景路径与未保存 `*` / 编辑·播放中·已暂停 / 缩放）；
 - **动作表** `EditorActionTable`（`editor/core/EditorActions.*`）一处定义，菜单 / 工具栏 / 快捷键共用：Ctrl+N/O/S/Shift+S、Ctrl+Z/Y（Ctrl+Shift+Z 重做）、Ctrl+D、Delete、F5/F6/F10/Shift+F5、F 聚焦；快捷键在 `OnEvent` 处理，`WantCaptureKeyboard/WantTextInput` 或模态框打开时不触发；
@@ -162,7 +173,7 @@ third_party/include/imgui/
   - **场景视图**：网格（自适应细分）+ 相机平移/缩放/`F` 聚焦/重置、顶部播放控制条、左键旋转 OBB 拾取 + 拖动 + 选中框、空白清选中；
   - **项目**：懒加载目录树、递归搜索框、右键「引用到选中实体」（写入选中实体的 `SpriteRenderer.texturePath`，可撤销）、双击 `.scene` 打开、另存为后自动刷新；
   - **控制台**：实时日志 Sink 4096 条 + 级别过滤/清空/自动滚动 + 命令输入（`help`、`edit.*`、`scene`、`play/pause/resume/step/stop`、`prof`、`quit` 等）；
-- **状态持久化**（M4.4）：`imgui.ini`（布局）+ exe 同目录 `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 五项），退出时写出、启动时恢复；两者已在 `.gitignore`；
+- **状态持久化**（M4.4）：`imgui.ini`（布局）+ `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 五项），退出时写出、启动时恢复；默认写 exe 同目录，带 `--project` 时写 `<项目>/.editor/`；两者已在 `.gitignore`；
 - 撤销栈：`UndoStack`（`Execute`/`Push` 双入口、`Revision` 驱动 Dirty、深度 256）+ 命令（`ComponentFieldCommand`、`SceneStructureCommand`、`EntityNameCommand`、`EntityActiveCommand`、`TransformCommand`）；
 - 文件：保存（Ctrl+S）、另存为（Ctrl+Shift+S，内置模态框）、打开（Ctrl+O，内置场景列表模态框）、新建（Ctrl+N，脏态确认）、重新加载；中文 UTF-8 路径可读写；
 - 播放模式：`PlayModeController` 进入播放时 `SaveToString` 快照，仅 `Playing` 时调 `Scene::Update`，停止用快照回滚并清选中/撤销栈（保留播放前 Dirty）；播放期面板「允许看、禁止改」；
@@ -182,6 +193,28 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 
 > 注意：引擎游戏主渲染走虚拟分辨率 + 整数倍呈现；编辑器用 `virtualWidth=virtualHeight=0` 直接画窗口默认帧缓冲，
 > 场景视图另建一张离屏 FBO 贴进面板（`ImGui::Image` 翻 V 后显示），互不干扰。
+
+---
+
+## 游戏工程隔离与项目管理器（M0–M4）
+
+**单向流水：引擎仓库 → 不可变 SDK 快照 → 游戏工程**，不存在从项目反向写入引擎的通道。
+
+```
+D:/GSEngine/            引擎仓库（本仓；含 template/、tools/；不进快照的源码之外内容）
+   └─ tools/export_sdk.ps1 -EngineDir D:/GSEngine -SdkRepo D:/GSEngine/gs-sdk
+          └→ gs-sdk/<commit7>/    只读语义的快照（public 头/白名单 third_party/lib/DLL/assets + sdk.json SHA256 表）
+                                    + registry.json（版本表，不进 git）
+D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / src / assets / build）
+   └─ project.json.sdk = "gs-sdk://<commit7>"（共享）或 "local://engine-sdk"（embed 快照随项目）
+```
+
+- **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。
+- **创建项目**：`tools/create_project.ps1 -Name <名> -Location <目录> [-SdkVersion <版本>] [-Embed] [-GitInit]`；也可用管理器「新建项目」页。默认位置 `D:/games`，可任意改；生成物中 SDK 引用只出现在 vcxproj 的 `<GSSDK_DIR>` 一行（同盘相对、跨盘绝对）与 project.json 的 `sdk`。
+- **项目管理器**：启动 `x64/<Config>/GSEngineManager.exe`（四页签：项目 / 新建项目 / 引擎版本 / 设置）；全局状态写 exe 同目录 `manager.settings.json`、`recent_projects.json`、`manager.imgui.ini`，绝对路径只集中在这份设置里。启动编辑器时传 `"<编辑器exe>" "--project=<项目根>" "--open=<启动场景>" --api=opengl`，**不再注入 `GS_ASSETS`**。
+- **编辑器项目模式**：`GSEngineEditor.exe --project=<项目根> [--open=<scene>] --api=opengl`；资源根与保存路径落在项目内，状态写 `<项目>/.editor/`（已由模板 `.gitignore.tmpl` 忽略）。无 `--project` 启动行为与旧版一致。
+- **依赖边界**：`manager/core/` 只依赖引擎 `core/Log`、`platform/FileSystem`、nlohmann 与标准库（不 include imgui，可脱离窗口单测）；`manager/ui/` 才接触 ImGui；`editor/core/` 同样不依赖 imgui/SDL/GL；`src/` 仅在 `assets/AssetPaths.cpp` 的 `GetEnv` 改用 Win32 `GetEnvironmentVariableW`（使进程内 `SetEnvironmentVariableW` 的 `GS_ASSETS` 生效）。
+- 方案与验收记录：`docs/游戏工程隔离方案计划书.md`、`log/项目管理器.md`（M0–M4 逐阶段构建/探针/界面走查证据与偏离项）、关键截图 `log/shots_manager/`。
 
 ---
 

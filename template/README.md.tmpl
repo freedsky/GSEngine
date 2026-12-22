@@ -1,0 +1,73 @@
+# {{PROJECT_NAME}}
+
+由游戏项目模板创建的独立游戏工程。只依赖全局 SDK 快照，不包含任何引擎源码。
+
+| 项 | 值 |
+| --- | --- |
+| 项目名 | {{PROJECT_NAME}} |
+| SDK 引用 | `{{SDK_REF}}`（见 `project.json`） |
+| SDK 版本 | `{{SDK_VERSION}}` |
+| 项目模板 | `{{TEMPLATE_ID}}` v{{TEMPLATE_VERSION}} |
+| 默认启动场景 | `assets/scenes/main.scene` |
+
+## 编译与运行
+
+- 用 Visual Studio 打开 `{{PROJECT_NAME}}.slnx`，选择 `x64` + `Debug` 或 `Release`，F5 运行。
+- 调试时工作目录 = 项目根（vcxproj 已配置），`assets/` 由 `AssetPaths` 自动向上命中，无需环境变量。
+- 输出在 `build/<Config>/{{PROJECT_NAME}}.exe`；`SDL3.dll` 由生成后事件从 SDK 拷到输出目录。
+
+## 目录结构
+
+```
+project.json               项目身份 + SDK 版本引用 + 启动场景
+{{PROJECT_NAME}}.slnx      解决方案
+{{PROJECT_NAME}}.vcxproj   x64 工程（Debug/Release，C++20，/utf-8）
+src/
+  main.cpp                 入口：Application + GameLayer + 调试控制台 overlay
+  GameLayer.h/.cpp         第一个 Layer：一个 SpriteRenderer 实体在场景里巡游
+  physics/GamePhysics.*    物理门面（项目代码唯一允许接触物理的地方）
+assets/
+  scenes/main.scene        默认场景（v2，1 个 SpriteRenderer 实体）
+  shaders/ textures/ fonts/ data/
+```
+
+## 资源自检表（缺一样少一块画面）
+
+| 资源 | 缺失后果 |
+| --- | --- |
+| `assets/shaders/gl/sprite.vert` + `.frag` | OpenGL 2D 渲染器创建失败，画面全黑 |
+| `assets/shaders/gl/mesh.vert` + `.frag` | 3D 网格渲染不可用（2D 不受影响） |
+| `assets/shaders/vk/sprite.vert.spv` + `.frag.spv` | Vulkan 后端 2D 渲染不可用 |
+| `assets/shaders/vk/mesh.vert.spv` + `.frag.spv` | Vulkan 后端 3D 渲染不可用 |
+| `assets/textures/ui_atlas.png` | UI 面板/光标/九宫格画不出来（模板精灵默认贴图） |
+| `assets/fonts/yahei16.fnt` + `.png` | 调试控制台文字不可见 |
+| `assets/fonts/NotoSansSC-Regular.otf` | 文本排版无后备字体 |
+| `assets/data/input.json` | 输入映射为空（引擎有默认值，行为可能不符合预期） |
+| `assets/data/audio.json` | 音频登记表为空即可，由项目按需替换 |
+
+## SDK 引用与升级
+
+- 版本引用在 `project.json` 的 `sdk` 字段；构建路径只在 `{{PROJECT_NAME}}.vcxproj` 的 `GSSDK_DIR` 一行。
+- **切换 SDK 版本**：用项目管理器改，或手工改 `GSSDK_DIR` 后**删除 `build/` 与 `.vs/` 重编**（VS 会缓存旧的头文件/库路径）。
+- 升级 SDK 后若出现链接错误/运行时崩溃，先确认 `GSSDK_DIR` 指到了与当前 VS 工具集匹配的快照（报错信息里带工具集版本）。
+- 不要修改 SDK 快照目录里的任何文件；要改引擎请回引擎仓库发布新版本。
+
+## 用编辑器打开项目（项目模式）
+
+- 项目管理器点「启动编辑器」会以项目模式启动：`GSEngineEditor.exe --project=<项目根> --open=<startupScene> --api=opengl`。
+- 也可手工启动：`GSEngineEditor.exe --project=<项目根> --open=scenes/main.scene`。
+- 项目模式下资源根 = `<项目>/assets`，编辑器的运行态（`editor.settings.json`、`imgui.ini`）写在 `<项目>/.editor/`（已进 `.gitignore`）；场景打开/保存/另存为的相对路径都相对 `<项目>/assets/`，多个项目互不串目录。
+- 不带 `--project` 启动时行为与旧版一致：资源按工作目录向上找 `assets/`，运行态写编辑器 exe 同目录。
+
+## 物理门面
+
+- 项目代码只 `#include "physics/GamePhysics.h"`，用 `Vec3 / BodyId / RayHit` 值类型与句柄；
+  不直接包含引擎物理头，也不使用 Box2D/Jolt 的任何类型（SDK 里也没有它们的头）。
+- 引擎物理重构时，只需要改 `src/physics/GamePhysics.cpp` 里的转调实现。
+
+## 约定
+
+- 命名空间沿用 `gs`；每个 Layer 从 `OnAttach(EngineContext&)` 取服务，`OnDetach` 里按逆序释放。
+- 日志统一走 `GS_LOG_INFO/WARN/ERROR`（`core/Log.h`）；`EnableUtf8Console` 必须先于任何日志输出。
+- 模板起步关闭了 `SceneManager` 的场景物理挂接（`SetPhysicsEnabled(false)`）：需要组件式物理时再打开。
+- 按 F1 打开/关闭调试控制台（overlay）。

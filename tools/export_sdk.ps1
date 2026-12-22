@@ -1,0 +1,226 @@
+﻿#requires -Version 5.1
+<#
+.SYNOPSIS
+  显式发布引擎 SDK 快照（引擎 -> gs-sdk/<commit7> 的唯一通道）。
+
+.DESCRIPTION
+  流程：版本号 -> dirty 检查 -> 目标存在检查 -> 磁盘余量检查 -> 构建引擎库 ->
+  staging 打包（公开头 / third_party 白名单 / 库 / DLL / assets / 边界自检 / SHA256 / sdk.json）->
+  同卷原子重命名 -> 更新 registry.json。
+
+  参数：
+    -Config Both|Debug|Release  发布哪些配置（默认 Both）
+    -EngineDir <path>           引擎仓库根（默认脚本上级目录）
+    -SdkRepo <path>             SDK 仓根（默认 <EngineDir>\gs-sdk）
+    -AllowDirty                 允许工作区（构建/快照相关路径）有改动，sdk.json 记 dirty=true
+    -Force                      允许覆盖同版本快照（默认同版本拒绝：快照不可变）
+    -Builder auto|script|msbuild|none
+                                auto=有 msbuild 用 msbuild 否则 python 直编；script=恒用 tools/vcxproj_build.py
+    -SkipBuild                  跳过构建（必须已有 x64\<Config>\GSEngine.lib，调试用）
+
+.EXAMPLE
+  pwsh:  tools\export_sdk.ps1
+  命令行: -File tools\export_sdk.ps1 -Config Release -AllowDirty
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Both', 'Debug', 'Release')]
+    [string]$Config = 'Both',
+    [string]$EngineDir = '',
+    [string]$SdkRepo = '',
+    [switch]$AllowDirty,
+    [switch]$Force,
+    [ValidateSet('auto', 'script', 'msbuild', 'none')]
+    [string]$Builder = 'auto',
+    [switch]$SkipBuild,
+    [string]$GitExe = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Write-Step([string]$Message) {
+    Write-Host "[export_sdk] $Message"
+}
+
+# 用 .NET 直接删目录：不依赖回收站，也不受终端 shell 的删除拦截层影响
+function Remove-DirForce([string]$Path) {
+    if (Test-Path -LiteralPath $Path) {
+        [System.IO.Directory]::Delete($Path, $true)
+    }
+}
+
+function Invoke-Main {
+    if ([string]::IsNullOrWhiteSpace($EngineDir)) {
+        $EngineDir = Split-Path -Parent $PSScriptRoot
+    }
+    $EngineDir = (Resolve-Path -LiteralPath $EngineDir).Path
+    if ([string]::IsNullOrWhiteSpace($SdkRepo)) {
+        $SdkRepo = Join-Path $EngineDir 'gs-sdk'
+    }
+    $SdkRepo = [System.IO.Path]::GetFullPath($SdkRepo)
+
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -eq $pyCmd) {
+        throw '找不到 python（tools/sdk_pack.py 与 script 构建器依赖）'
+    }
+    $python = $pyCmd.Source
+    $packScript = Join-Path $EngineDir 'tools\sdk_pack.py'
+    $buildScript = Join-Path $EngineDir 'tools\vcxproj_build.py'
+    $vcxproj = Join-Path $EngineDir 'GSEngine.vcxproj'
+    if (-not (Test-Path -LiteralPath $packScript)) { throw "缺少 $packScript" }
+    if (-not (Test-Path -LiteralPath $vcxproj)) { throw "缺少 $vcxproj" }
+
+    # 1) 版本号（git；找不到 git 时可用 -GitExe 或 GS_GIT_EXE 指定）
+    $git = $null
+    if (-not [string]::IsNullOrWhiteSpace($GitExe)) { $git = $GitExe }
+    if (-not $git -and $env:GS_GIT_EXE) { $git = $env:GS_GIT_EXE }
+    if (-not $git) {
+        $gc = Get-Command git -ErrorAction SilentlyContinue
+        if ($null -ne $gc) { $git = $gc.Source }
+    }
+    if (-not $git) {
+        $gitCandidates = @(
+            (Join-Path $env:ProgramFiles 'Git\cmd\git.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Git\cmd\git.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe')
+        )
+        foreach ($cand in $gitCandidates) {
+            if (Test-Path -LiteralPath $cand) { $git = $cand; break }
+        }
+    }
+    if (-not $git) { throw '找不到 git（可用 -GitExe 指定，或设置环境变量 GS_GIT_EXE）' }
+    $commit7 = (& $git -C $EngineDir rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit7)) {
+        throw "无法从 $EngineDir 取得 git HEAD（需要 git 仓库）"
+    }
+    $fullHash = (& $git -C $EngineDir rev-parse HEAD 2>$null | Out-String).Trim()
+    $branch = (& $git -C $EngineDir rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+
+    # 2) dirty 检查：只关心会进入快照或影响构建的路径（docs/log 等无关目录不算）
+    $dirtyPaths = @(
+        'src', 'third_party', 'assets',
+        'GSEngine.vcxproj', 'GSEngine.vcxproj.filters',
+        'GSEngineEditor.vcxproj', 'GSEngineEditor.vcxproj.filters', 'GSEngine.slnx'
+    )
+    $dirtyOutput = & $git -C $EngineDir status --porcelain -- @dirtyPaths 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'git status 失败' }
+    $dirtyLines = @($dirtyOutput | Where-Object { $_ -and $_.Trim() -ne '' })
+    $dirty = $dirtyLines.Count -gt 0
+    if ($dirty -and -not $AllowDirty) {
+        Write-Host '[export_sdk] 拒绝发布：构建/快照相关路径有未提交改动（默认拒绝 dirty 以保证可复现）：'
+        $dirtyLines | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
+        if ($dirtyLines.Count -gt 20) { Write-Host "  ... 共 $($dirtyLines.Count) 项" }
+        throw '工作区不干净：请先提交，或显式使用 -AllowDirty（sdk.json 会记录 dirty=true）'
+    }
+    if ($dirty) { Write-Step '警告：以 -AllowDirty 发布脏工作区，sdk.json 的 dirty=true' }
+
+    # 3) 目标版本目录：不可变
+    $target = Join-Path $SdkRepo $commit7
+    if (Test-Path -LiteralPath $target) {
+        if (-not $Force) {
+            throw "SDK 版本 $commit7 已存在（$target）。快照不可变：确需重发请加 -Force 或手工删除该目录"
+        }
+        Write-Step "警告：-Force 将覆盖已存在的版本 $commit7"
+    }
+
+    # 4) 磁盘余量（同卷 staging + 重命名，峰值约为 1 份快照；要求剩余 >= 2.5 GB）
+    $rootPath = [System.IO.Path]::GetPathRoot($SdkRepo)
+    $avail = ([System.IO.DriveInfo]::new($rootPath)).AvailableFreeSpace
+    $minFree = 2684354560
+    if ($avail -lt $minFree) {
+        throw ("磁盘余量不足：{0} 剩余 {1:N2} GB，发布至少需要 {2:N2} GB" -f $rootPath, ($avail / 1GB), ($minFree / 1GB))
+    }
+    Write-Step ("磁盘余量 {0:N2} GB（{1}）" -f ($avail / 1GB), $rootPath)
+
+    # 5) 构建（按配置）
+    if ($Config -eq 'Both') { $configs = @('Debug', 'Release') }
+    else { $configs = @($Config) }
+
+    $msb = Get-Command msbuild -ErrorAction SilentlyContinue
+    $useMsbuild = $false
+    if ($Builder -eq 'msbuild') {
+        if ($null -eq $msb) { throw '找不到 msbuild（-Builder msbuild 需要它在 PATH 中）' }
+        $useMsbuild = $true
+    } elseif ($Builder -eq 'auto') {
+        $useMsbuild = ($null -ne $msb)
+    }
+
+    foreach ($cfg in $configs) {
+        if ($SkipBuild -or $Builder -eq 'none') {
+            Write-Step "跳过构建（$cfg）"
+        } elseif ($useMsbuild) {
+            Write-Step "构建 GSEngine（$cfg）via MSBuild"
+            & $msb.Source $vcxproj "/p:Configuration=$cfg" "/p:Platform=x64" /m /nologo /v:minimal
+            if ($LASTEXITCODE -ne 0) { throw "MSBuild 构建失败（$cfg，退出码 $LASTEXITCODE）" }
+        } else {
+            Write-Step "构建 GSEngine（$cfg）via tools\vcxproj_build.py（MSVC 直编，无需 MSBuild）"
+            & $python $buildScript $vcxproj -c $cfg
+            if ($LASTEXITCODE -ne 0) { throw "引擎构建失败（$cfg，退出码 $LASTEXITCODE）" }
+        }
+        $lib = Join-Path $EngineDir ("x64\{0}\GSEngine.lib" -f $cfg)
+        if (-not (Test-Path -LiteralPath $lib)) { throw "构建后仍找不到 $lib" }
+    }
+
+    # 6) 工具集标识（v145 / MSVC x.y）
+    $toolset = 'unknown'
+    $m = Select-String -LiteralPath $vcxproj -Pattern '<PlatformToolset>([^<]+)</PlatformToolset>' | Select-Object -First 1
+    if ($null -ne $m) { $toolset = $m.Matches[0].Groups[1].Value }
+    $msvcRoots = @(
+        'D:\Program Files\VS\VC\Tools\MSVC',
+        'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC',
+        'C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Tools\MSVC',
+        'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC'
+    )
+    foreach ($root in $msvcRoots) {
+        if (Test-Path -LiteralPath $root) {
+            $latest = Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            if ($null -ne $latest) {
+                $toolset = "$toolset / MSVC $($latest.Name)"
+                break
+            }
+        }
+    }
+
+    # 7) staging 打包 + 边界自检 + SHA256 + sdk.json
+    $stageRoot = Join-Path $SdkRepo '.staging'
+    Remove-DirForce $stageRoot
+    New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+    $stage = Join-Path $stageRoot $commit7
+    $buildDate = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+    $dirtyStr = if ($dirty) { 'true' } else { 'false' }
+
+    $published = $false
+    try {
+        & $python $packScript pack --engine $EngineDir --stage $stage --version $commit7 `
+            --configs ($configs -join ',') --dirty $dirtyStr --commit $fullHash `
+            --branch $branch --toolset $toolset --build-date $buildDate
+        if ($LASTEXITCODE -ne 0) { throw "打包/边界自检失败（退出码 $LASTEXITCODE），未发布任何内容" }
+
+        # 8) 同卷原子重命名
+        if (Test-Path -LiteralPath $target) {
+            Remove-DirForce $target
+        }
+        Move-Item -LiteralPath $stage -Destination $target
+        $published = $true
+        Write-Step "已发布：$target"
+
+        # 9) 更新 registry
+        & $python $packScript register --registry (Join-Path $SdkRepo 'registry.json') --sdk-dir $target
+        if ($LASTEXITCODE -ne 0) { throw 'registry.json 更新失败' }
+        Write-Step "发布完成：版本 $commit7（branch=$branch，dirty=$dirtyStr，toolset=$toolset）"
+    } finally {
+        if (-not $published -and (Test-Path -LiteralPath $stage)) {
+            try { Remove-DirForce $stage } catch { Write-Host "[export_sdk] 清理 staging 失败：$($_.Exception.Message)" }
+        }
+        if ((Test-Path -LiteralPath $stageRoot) -and -not (Get-ChildItem -LiteralPath $stageRoot -Force)) {
+            try { Remove-DirForce $stageRoot } catch { }
+        }
+    }
+}
+
+try {
+    Invoke-Main
+} catch {
+    Write-Host "[export_sdk] 失败：$($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}

@@ -93,6 +93,9 @@
     <ClCompile Include="editor\core\EditorSettings.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
+    <ClCompile Include="editor\core\ProjectMode.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="editor\EditorLayer.h">
@@ -174,6 +177,9 @@
       <Filter>editor\ui</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\EditorSettings.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\ProjectMode.h">
       <Filter>editor\core</Filter>
     </ClInclude>
   </ItemGroup>

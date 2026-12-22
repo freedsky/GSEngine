@@ -149,8 +149,9 @@ void DrainScenePhysicsEvents(EditorContext& ctx) {
 
 } // namespace
 
-EditorLayer::EditorLayer(std::string initialScenePath)
-    : m_InitialScenePath(std::move(initialScenePath)) {}
+EditorLayer::EditorLayer(std::string initialScenePath, EditorProjectMode projectMode)
+    : m_InitialScenePath(std::move(initialScenePath)),
+      m_ProjectMode(std::move(projectMode)) {}
 
 EditorLayer::~EditorLayer() = default;
 
@@ -158,7 +159,9 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     Layer::OnAttach(ctx);
 
     // ① ImGui 后端（GL 上下文此时已由 Application 建好；失败则本层保持非就绪）
-    if (!m_ImGui.Init(ctx)) {
+    //    M4 项目模式：imgui.ini 落 <项目>/.editor（stateDir 为空 = 旧行为 exe 同目录）。
+    const std::string stateDir = m_ProjectMode.active ? m_ProjectMode.stateDir : std::string{};
+    if (!m_ImGui.Init(ctx, stateDir)) {
         GS_LOG_ERROR("编辑器: ImGui 后端初始化失败，编辑器界面不可用");
         return;
     }
@@ -176,10 +179,11 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     // ⑤ 属性绘制器（内置 4 组件；插件组件在此之后再追加自己的 RegisterDrawer）
     PropertyRegistry::RegisterBuiltinDrawers();
 
-    // ⑥ 初始场景（M4.4）：
+    // ⑥ 初始场景（M4.4；M4 项目模式沿用同一套规则，仅路径解析根与状态目录换成项目内）：
     //    --open 优先；否则上次会话的 lastScene（若还能打开）；否则 assets/scenes 下第一个
     //    .scene；都没有 → 空场景（OpenInitial 的既有兜底）。
-    m_SettingsPath = ImGuiBackend::ExeDirectory() + "/editor.settings.json";
+    m_SettingsPath = (stateDir.empty() ? ImGuiBackend::ExeDirectory() : stateDir) +
+                     "/editor.settings.json";
     m_Settings = EditorSettings::Load(m_SettingsPath);
     m_Editor->showHierarchy = m_Settings.showHierarchy;
     m_Editor->showInspector = m_Settings.showInspector;
@@ -212,9 +216,15 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     ctx.window.SetRawEventListener(&ImGuiBackend::OnRawEvent, nullptr);
 
     m_Ready = true;
-    GS_LOG_INFO("编辑器就绪 | 后端 {} | 窗口 {}x{} | 设置 {}",
+    GS_LOG_INFO("编辑器就绪 | 后端 {} | 窗口 {}x{} | 设置 {} | 项目 {}",
                 ToString(ctx.api), ctx.windowSize.width, ctx.windowSize.height,
-                m_Settings.lastScene.empty() ? "(无)" : m_Settings.lastScene);
+                m_SettingsPath,
+                m_ProjectMode.active ? (m_ProjectMode.projectDir + "（状态目录 " +
+                                        (m_ProjectMode.stateDir.empty()
+                                             ? std::string{"exe 同目录"}
+                                             : m_ProjectMode.stateDir) +
+                                        "）")
+                                     : std::string{"(无，传统模式)"});
 }
 
 void EditorLayer::OnDetach() {

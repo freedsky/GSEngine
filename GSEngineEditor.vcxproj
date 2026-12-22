@@ -114,6 +114,7 @@
     <ClCompile Include="editor\ui\EditorModals.cpp" />
     <ClCompile Include="editor\ui\Toolbar.cpp" />
     <ClCompile Include="editor\core\EditorSettings.cpp" />
+    <ClCompile Include="editor\core\ProjectMode.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="editor\EditorLayer.h" />
@@ -143,6 +144,7 @@
     <ClInclude Include="editor\ui\EditorModals.h" />
     <ClInclude Include="editor\ui\Toolbar.h" />
     <ClInclude Include="editor\core\EditorSettings.h" />
+    <ClInclude Include="editor\core\ProjectMode.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="assets\fonts\NotoSansSC-Regular.otf" />

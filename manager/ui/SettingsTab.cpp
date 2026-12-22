@@ -1,0 +1,49 @@
+#include "manager/ui/SettingsTab.h"
+
+#include "imgui.h"
+#include "manager/ui/Widgets.h"
+
+namespace gs::manager {
+
+void DrawSettingsTab(UiState& ui, const ManagerActions& actions) {
+    ImGui::TextUnformatted("全局路径设置");
+    widgets::HintText("绝对路径只集中保存在 exe 同目录的 manager.settings.json；生成的项目目录树内不写引擎源码路径。");
+    ImGui::Separator();
+
+    const float labelWidth = 140.0f;
+    const float inputWidth = ImGui::GetContentRegionAvail().x - labelWidth - 24.0f;
+    widgets::PathInput("引擎仓库目录", ui.editEngineDir, sizeof(ui.editEngineDir), inputWidth);
+    widgets::HintText("模板 template/、工具 tools/、编辑器 exe 的基准（默认 D:/GSEngine）。");
+    widgets::PathInput("SDK 仓库目录", ui.editSdkRepo, sizeof(ui.editSdkRepo), inputWidth);
+    widgets::HintText("registry.json 与 <版本>/ 快照所在位置（默认 <引擎目录>/gs-sdk）。");
+    widgets::PathInput("默认项目位置", ui.editProjectsDir, sizeof(ui.editProjectsDir), inputWidth);
+    widgets::HintText("「新建项目」页的默认位置，也是「项目」页自动扫描的目录（默认 D:/games）。");
+    widgets::PathInput("编辑器可执行文件", ui.editEditorExe, sizeof(ui.editEditorExe), inputWidth);
+    widgets::HintText("「启动编辑器」使用的 GSEngineEditor.exe（默认 <引擎目录>/x64/Debug/GSEngineEditor.exe）。");
+
+    ImGui::Spacing();
+    if (ImGui::Button("保存设置", ImVec2(140.0f, 32.0f))) {
+        if (actions.applySettings) {
+            actions.applySettings();
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("恢复默认", ImVec2(140.0f, 32.0f))) {
+        if (actions.resetSettings) {
+            actions.resetSettings();
+        }
+    }
+    ImGui::SameLine();
+    widgets::HintText("保存后立即重新扫描项目与 SDK 版本；恢复默认只填入输入框，需再点「保存设置」生效。");
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Text("设置文件: %s", ui.settingsPath.c_str());
+    ImGui::Text("最近项目: %s", ui.recentPath.c_str());
+    ImGui::Text("当前生效: engineDir=%s", ui.settings.engineDir.c_str());
+    ImGui::Text("          sdkRepo=%s", ui.settings.sdkRepo.c_str());
+    ImGui::Text("          projectsDir=%s", ui.settings.projectsDir.c_str());
+    ImGui::Text("          editorExe=%s", ui.settings.editorExe.c_str());
+}
+
+} // namespace gs::manager

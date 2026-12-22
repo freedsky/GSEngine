@@ -3,6 +3,8 @@
 // 参数：
 //   --api=opengl   仅接受 opengl（编辑器一期强制 OpenGL：imgui_impl_vulkan 尚未编入）
 //   --open=<path>  启动后打开的场景路径（相对 assets/ 或绝对路径）
+//   --project=<dir> 项目模式（M4）：资源根=<dir>/assets（进程内 GS_ASSETS），
+//                  editor.settings.json 与 imgui.ini 落 <dir>/.editor，场景保存全在项目内
 //   --fixeddt=<秒> 覆盖固定步长（默认 1/60）
 //   --maxfixedsteps=<n> 覆盖单帧最大固定步数（默认 5）
 //
@@ -16,10 +18,12 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "app/Application.h"
 #include "core/Log.h"
 #include "editor/EditorLayer.h"
+#include "editor/core/ProjectMode.h"
 #include "editor/ui/ConsolePanel.h"
 #include "platform/Console.h"
 #include "render/GraphicsApi.h"
@@ -32,6 +36,7 @@ int main(int argc, char** argv) {
     gs::editor::ConsolePanel::InstallLogCapture();
 
     std::string sceneToOpen;
+    std::string rawProjectPath;
     bool hasFixedDt = false;
     double fixedDt = 1.0 / 60.0;
     bool hasMaxFixedSteps = false;
@@ -40,6 +45,7 @@ int main(int argc, char** argv) {
         const std::string_view arg = argv[i];
         constexpr std::string_view kApiPrefix = "--api=";
         constexpr std::string_view kOpenPrefix = "--open=";
+        constexpr std::string_view kProjectPrefix = "--project=";
         constexpr std::string_view kFixedDtPrefix = "--fixeddt=";
         constexpr std::string_view kMaxStepsPrefix = "--maxfixedsteps=";
 
@@ -53,6 +59,8 @@ int main(int argc, char** argv) {
             }
         } else if (arg.starts_with(kOpenPrefix)) {
             sceneToOpen = std::string{arg.substr(kOpenPrefix.size())};
+        } else if (arg.starts_with(kProjectPrefix)) {
+            rawProjectPath = std::string{arg.substr(kProjectPrefix.size())};
         } else if (arg.starts_with(kFixedDtPrefix)) {
             const std::string_view value = arg.substr(kFixedDtPrefix.size());
             double parsed = 0.0;
@@ -73,6 +81,28 @@ int main(int argc, char** argv) {
             } else {
                 GS_LOG_WARN("无法解析 --maxfixedsteps 参数: {}（应为整数）", arg);
             }
+        }
+    }
+
+    // M4 项目模式：必须在创建 Application 之前完成（AssetPaths 首次解析会读 GS_ASSETS，
+    // 且 Application 初始化阶段就会打「资源根目录」日志）。
+    gs::editor::EditorProjectMode projectMode;
+    if (!rawProjectPath.empty()) {
+        projectMode = gs::editor::ResolveProjectMode(rawProjectPath);
+        if (!projectMode.active) {
+            GS_LOG_WARN("编辑器: --project={} 未生效（{}），按传统模式启动",
+                        rawProjectPath, projectMode.error);
+        } else {
+            if (!gs::editor::ApplyProjectModeEnvironment(projectMode)) {
+                GS_LOG_WARN("编辑器: 设置 GS_ASSETS 环境变量失败，资源根可能回退自动探测");
+            }
+            if (!gs::editor::EnsureProjectStateDir(projectMode)) {
+                GS_LOG_WARN("编辑器: 项目状态目录不可用，editor.settings.json/imgui.ini 回退 exe 同目录");
+            }
+            GS_LOG_INFO("编辑器项目模式: 项目={}（{}） | 资源根={} | 状态目录={}", projectMode.projectName,
+                        projectMode.projectDir, projectMode.assetsDir,
+                        projectMode.stateDir.empty() ? std::string{"(exe 同目录)"}
+                                                     : projectMode.stateDir);
         }
     }
 
@@ -99,7 +129,8 @@ int main(int argc, char** argv) {
             GS_LOG_ERROR("编辑器: Application 初始化失败，退出");
             exitCode = 1;
         } else {
-            app.PushLayer(std::make_unique<gs::editor::EditorLayer>(std::move(sceneToOpen)));
+            app.PushLayer(std::make_unique<gs::editor::EditorLayer>(std::move(sceneToOpen),
+                                                                    std::move(projectMode)));
             app.Run();
         }
     }

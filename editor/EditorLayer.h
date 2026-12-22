@@ -7,6 +7,7 @@
 
 #include "app/Layer.h"
 #include "editor/core/EditorSettings.h"
+#include "editor/core/ProjectMode.h"
 #include "editor/ui/ConsolePanel.h"
 #include "editor/ui/HierarchyPanel.h"
 #include "editor/ui/ImGuiBackend.h"
@@ -26,7 +27,8 @@ struct EditorContext;
 class EditorLayer final : public Layer {
 public:
     // initialScenePath 来自命令行 --open=<path>（为空则打开 assets/scenes 第一个场景）。
-    explicit EditorLayer(std::string initialScenePath = {});
+    // projectMode 来自 --project=<项目根>（M4；active=false 时行为与无项目模式完全一致）。
+    explicit EditorLayer(std::string initialScenePath = {}, EditorProjectMode projectMode = {});
     ~EditorLayer() override;
 
     void OnAttach(EngineContext& ctx) override;
@@ -43,6 +45,7 @@ private:
     ImGuiBackend m_ImGui;
     std::unique_ptr<EditorContext> m_Editor;
     std::string m_InitialScenePath;
+    EditorProjectMode m_ProjectMode;
     std::string m_SettingsPath;
     EditorSettings m_Settings;
     bool m_Ready = false;

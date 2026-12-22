@@ -1,0 +1,253 @@
+#include "manager/core/ProjectService.h"
+
+#include <algorithm>
+#include <cctype>
+#include <ctime>
+#include <set>
+#include <string_view>
+
+#include <nlohmann/json.hpp>
+
+#include "core/Log.h"
+#include "manager/core/PathUtil.h"
+#include "manager/core/SdkService.h"
+#include "platform/FileSystem.h"
+
+namespace gs::manager {
+namespace {
+
+std::string ReadJsonString(const nlohmann::json& object, const char* key) {
+    if (!object.is_object()) {
+        return {};
+    }
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_string()) {
+        return {};
+    }
+    return it->get<std::string>();
+}
+
+std::string BaseName(const std::string& path) {
+    const std::string normalized = NormalizePath(path);
+    const std::size_t slash = normalized.find_last_of('/');
+    return slash == std::string::npos ? normalized : normalized.substr(slash + 1);
+}
+
+std::string UpperAscii(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return text;
+}
+
+} // namespace
+
+bool ProjectService::ValidateName(const std::string& name, std::string& error) {
+    if (name.empty() ||
+        std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isspace(c) != 0; })) {
+        error = "项目名不能为空";
+        return false;
+    }
+    for (const char c : name) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 0x20 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' ||
+            c == '|' || c == '?' || c == '*') {
+            error = "项目名含非法字符（不能含 < > : \" / \\ | ? * 或控制字符）: " + name;
+            return false;
+        }
+    }
+    if (name.back() == '.' || name.back() == ' ') {
+        error = "项目名不能以点或空格结尾: " + name;
+        return false;
+    }
+    const std::string upper = UpperAscii(name);
+    if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL" ||
+        (upper.size() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")) &&
+         upper[3] >= '1' && upper[3] <= '9')) {
+        error = "项目名是系统保留名: " + name;
+        return false;
+    }
+    return true;
+}
+
+ProjectInfo ProjectService::Load(const std::string& projectDir, const ManagerSettings& settings) {
+    ProjectInfo info;
+    info.dir = AbsolutePath(projectDir);
+    if (info.dir.empty()) {
+        info.dir = NormalizePath(projectDir);
+    }
+    info.name = BaseName(info.dir);
+    const std::string projectJsonPath = JoinPath(info.dir, "project.json");
+    if (!IsDirectory(info.dir)) {
+        info.error = "目录不存在: " + info.dir;
+        return info;
+    }
+    if (!IsRegularFile(projectJsonPath)) {
+        info.error = "缺少 project.json: " + projectJsonPath;
+        return info;
+    }
+    const auto text = gs::FileSystem::ReadText(projectJsonPath);
+    if (!text) {
+        info.error = "无法读取 project.json";
+        return info;
+    }
+    const nlohmann::json root = nlohmann::json::parse(*text, nullptr, false);
+    if (root.is_discarded() || !root.is_object()) {
+        info.error = "project.json 解析失败（JSON 非法）";
+        return info;
+    }
+    const std::string name = ReadJsonString(root, "name");
+    if (!name.empty()) {
+        info.name = name;
+    }
+    info.sdkRef = ReadJsonString(root, "sdk");
+    info.startupScene = ReadJsonString(root, "startupScene");
+    if (info.startupScene.empty()) {
+        info.startupScene = "scenes/main.scene";
+    }
+    info.valid = true;
+
+    const SdkRef resolved = SdkService::ResolveRef(info.dir, info.sdkRef, settings.sdkRepo);
+    info.sdkOk = resolved.ok;
+    info.embedded = resolved.embedded;
+    info.sdkVersion = resolved.version;
+    info.sdkPath = resolved.dir;
+    info.sdkError = resolved.error;
+    return info;
+}
+
+std::vector<ProjectInfo> ProjectService::Scan(const ManagerSettings& settings,
+                                             const std::vector<RecentProject>& recent) {
+    std::vector<ProjectInfo> result;
+    std::set<std::string> seen;
+
+    // 最近列表优先（保持顺序）
+    for (const RecentProject& entry : recent) {
+        const std::string normalized = NormalizePath(entry.path);
+        if (normalized.empty() || seen.count(normalized) != 0) {
+            continue;
+        }
+        seen.insert(normalized);
+        result.push_back(Load(normalized, settings));
+    }
+
+    // projectsDir 下的其它项目（按目录名排序）
+    const std::string projectsDir = NormalizePath(settings.projectsDir);
+    for (const std::string& sub : ListSubdirectories(projectsDir)) {
+        const std::string dir = JoinPath(projectsDir, sub);
+        if (!IsRegularFile(JoinPath(dir, "project.json"))) {
+            continue;
+        }
+        const std::string normalized = NormalizePath(dir);
+        if (seen.count(normalized) != 0) {
+            continue;
+        }
+        seen.insert(normalized);
+        result.push_back(Load(normalized, settings));
+    }
+    return result;
+}
+
+std::vector<std::string> ProjectService::FindReferencing(const ManagerSettings& settings,
+                                                         const std::vector<RecentProject>& recent,
+                                                         const std::string& version) {
+    std::vector<std::string> hits;
+    for (const ProjectInfo& info : Scan(settings, recent)) {
+        if (!info.valid || info.embedded) {
+            continue;
+        }
+        if (info.sdkRef == ("gs-sdk://" + version)) {
+            hits.push_back(info.dir);
+        }
+    }
+    return hits;
+}
+
+bool ProjectService::Create(const ManagerSettings& settings, const std::string& name,
+                            const std::string& location, const std::string& sdkVersion,
+                            bool embed, bool gitInit,
+                            const std::function<void(const std::string&)>& onLine,
+                            std::string* createdDir) {
+    std::string nameError;
+    if (!ValidateName(name, nameError)) {
+        if (onLine) {
+            onLine("创建失败: " + nameError);
+        }
+        GS_LOG_WARN("项目服务: 创建被拒绝: {}", nameError);
+        return false;
+    }
+    const std::string normalizedLocation = AbsolutePath(location);
+    if (normalizedLocation.empty()) {
+        if (onLine) {
+            onLine("创建失败: 项目位置不能为空");
+        }
+        return false;
+    }
+    if (PathExists(JoinPath(normalizedLocation, name))) {
+        const std::string message = "创建失败: 目标目录已存在: " +
+                                    JoinPath(normalizedLocation, name);
+        if (onLine) {
+            onLine(message);
+        }
+        GS_LOG_WARN("项目服务: {}", message);
+        return false;
+    }
+    const std::string script = JoinPath(settings.engineDir, "tools/create_project.ps1");
+    std::vector<std::string> args = {"-Name", name, "-Location", normalizedLocation,
+                                     "-EngineDir", settings.engineDir,
+                                     "-SdkRepo", settings.sdkRepo};
+    if (!sdkVersion.empty()) {
+        args.push_back("-SdkVersion");
+        args.push_back(sdkVersion);
+    }
+    if (embed) {
+        args.push_back("-Embed");
+    }
+    if (gitInit) {
+        args.push_back("-GitInit");
+    }
+    int exitCode = -1;
+    std::string captured;
+    const bool started = SdkService::RunScript(
+        script, args,
+        [&](const std::string& line) {
+            captured += line;
+            captured.push_back('\n');
+            if (onLine) {
+                onLine(line);
+            }
+        },
+        &exitCode);
+    const bool ok = started && exitCode == 0;
+    if (ok) {
+        const std::string dir = JoinPath(normalizedLocation, name);
+        GS_LOG_INFO("项目服务: 项目已创建: {}（sdk={} embed={} gitInit={}）", dir, sdkVersion,
+                    embed, gitInit);
+        if (createdDir != nullptr) {
+            *createdDir = dir;
+        }
+    } else {
+        GS_LOG_ERROR("项目服务: 创建项目失败（exitCode={}）: {}", exitCode, name);
+    }
+    return ok;
+}
+
+std::string ProjectService::NowIso8601() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char buffer[64] = {};
+    std::strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%S%z", &local);
+    std::string text = buffer;
+    // %z 形如 +0800 → 规范成 +08:00
+    if (text.size() >= 5) {
+        const std::size_t n = text.size();
+        text.insert(n - 2, ":");
+    }
+    return text;
+}
+
+} // namespace gs::manager
