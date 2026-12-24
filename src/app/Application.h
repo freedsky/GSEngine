@@ -18,6 +18,7 @@ class IFramebuffer;
 class IPresenter;
 class AudioSystem;
 class ResourceManager;
+class AssetServices;
 struct EngineContext;
 
 // 启动配置。和 WindowDesc 分开：以后会有和窗口无关的应用级配置
@@ -147,6 +148,10 @@ private:
     // 资源缓存。同样是"EngineContext 存引用"的服务，所以必须声明在它之前。
     // 必须在 Device 之后创建（纹理上传要活着的 GL 上下文）、在 Device 销毁之前 Clear。
     std::unique_ptr<ResourceManager> m_Resources;
+
+    // 资产服务实例（模型/图元缓存 + 资产账本）。声明在 m_Resources 之后：
+    // 它引用 m_Resources，必须比 m_Resources 先析构；且其 Clear 早于 ResourceManager::Clear。
+    std::unique_ptr<AssetServices> m_Assets;
 
     // 虚拟分辨率的目标与呈现器。都为空表示直接渲染到窗口。
     // 声明在 m_Device 之后、m_Context 之前：Shutdown 里会在销毁设备前显式 reset，

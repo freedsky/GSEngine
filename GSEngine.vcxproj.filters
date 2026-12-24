@@ -135,6 +135,9 @@
     <ClCompile Include="src\foundation\AssetManager.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
+    <ClCompile Include="src\foundation\AssetServices.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
     <ClCompile Include="src\foundation\AsyncLoader.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
@@ -489,6 +492,9 @@
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\AssetManager.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\AssetServices.h">
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\AsyncLoader.h">

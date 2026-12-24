@@ -12,6 +12,7 @@ class IDevice;
 class IFramebuffer;
 class AudioSystem;
 class ResourceManager;
+class AssetServices;
 
 // 服务集合：Application 构造它，按引用交给每个 Layer。
 //
@@ -45,6 +46,10 @@ struct EngineContext {
     //   2. 层不许缓存 `ITexture*` 到本层生命周期之外。热重载是**原地更新**，
     //      指针不变；但 Clear 之后全部失效。
     ResourceManager& resources;
+
+    // 资产服务实例入口（模型/图元缓存 + 资产账本）。由 Application 持有。
+    // 新代码优先经此使用；ModelCache/PrimitiveMeshCache 的静态 API 仍保持兼容。
+    AssetServices& assets;
 
     // 当前激活的图形后端（OpenGL / Vulkan）。只读信息，供 HUD / 调试 / 日志展示；
     // Layer 不需要根据它分支——所有绘制仍然只走 IRenderer2D 等公共接口。

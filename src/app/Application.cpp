@@ -4,6 +4,7 @@
 #include "core/Event.h"
 #include "core/Log.h"
 #include "core/Profiler.h"
+#include "foundation/AssetServices.h"
 #include "foundation/ModelCache.h"
 #include "foundation/AudioSystem.h"
 #include "foundation/ResourceManager.h"
@@ -220,9 +221,12 @@ bool Application::Initialize() {
     // 构造本身不碰 GL，真正加载发生在各层 OnAttach 里。
     m_Resources = std::make_unique<ResourceManager>();
 
+    // 资产服务实例（模型/图元缓存 + 资产账本）。必须在 ResourceManager 之后创建。
+    m_Assets = std::make_unique<AssetServices>(*m_Resources);
+
     // 构造服务集合。引用绑定到这里创建的服务，生命周期由成员声明顺序保证。
     m_Context = std::make_unique<EngineContext>(EngineContext{
-        *m_Window, *m_Input, *m_Device, *m_Audio, *m_Resources, m_Backend->Api()});
+        *m_Window, *m_Input, *m_Device, *m_Audio, *m_Resources, *m_Assets, m_Backend->Api()});
     m_Context->fixedDt = static_cast<float>(m_Time.fixedDeltaSeconds);
     m_Context->maxFixedSteps = m_Time.maxFixedStepsPerFrame;
     m_Context->time = m_Time;
@@ -279,12 +283,15 @@ void Application::Shutdown() {
     // 这条顺序反过来的表现是"退出时崩溃"或"纹理泄漏"，两种都很难联想到是顺序问题。
     // 模型缓存先清：其 Model 持有 GPU Mesh（VAO/VBO/IBO），且材质槽借用 ResourceManager
     // 的 ITexture*——必须在资源缓存清空与图形后端关闭之前销毁。
-    ModelCache::Clear();
+    if (m_Assets) {
+        m_Assets->Clear(); // ModelCache + PrimitiveMeshCache（顺序早于 ResourceManager::Clear）
+    }
     if (m_Resources) {
         m_Resources->Clear();
     }
 
     m_Context.reset();
+    m_Assets.reset();
     m_Resources.reset();
 
     // 音频先关：它要在 SDL_Quit 之前停掉设备（SDL_Quit 在窗口析构里）。

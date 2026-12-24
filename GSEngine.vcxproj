@@ -133,6 +133,7 @@
     <ClCompile Include="src\foundation\AudioSystem.cpp" />
     <ClCompile Include="src\foundation\AssetRegistry.cpp" />
     <ClCompile Include="src\foundation\AssetManager.cpp" />
+    <ClCompile Include="src\foundation\AssetServices.cpp" />
     <ClCompile Include="src\foundation\AsyncLoader.cpp" />
     <ClCompile Include="src\foundation\Console.cpp" />
     <ClCompile Include="src\foundation\ConsoleRenderer.cpp" />
@@ -243,6 +244,7 @@
     <ClInclude Include="src\foundation\AudioSystem.h" />
     <ClInclude Include="src\foundation\AssetRegistry.h" />
     <ClInclude Include="src\foundation\AssetManager.h" />
+    <ClInclude Include="src\foundation\AssetServices.h" />
     <ClInclude Include="src\foundation\AsyncLoader.h" />
     <ClInclude Include="src\foundation\Console.h" />
     <ClInclude Include="src\foundation\ConsoleRenderer.h" />
