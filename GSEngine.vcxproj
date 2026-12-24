@@ -248,6 +248,7 @@
     <ClInclude Include="src\foundation\TextRenderer.h" />
     <ClInclude Include="src\framework\Animator.h" />
     <ClInclude Include="src\framework\Component.h" />
+    <ClInclude Include="src\framework\ComponentTypeId.h" />
     <ClInclude Include="src\framework\Components.h" />
     <ClInclude Include="src\framework\Camera.h" />
     <ClInclude Include="src\framework\Entity.h" />

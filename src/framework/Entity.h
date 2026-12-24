@@ -10,6 +10,7 @@
 #include "core/SlotMap.h"
 #include "core/Types.h"
 #include "framework/Component.h"
+#include "framework/ComponentTypeId.h"
 #include "framework/Transform.h"
 
 namespace gs {
@@ -80,6 +81,7 @@ public:
         T& ref = *component;
         ref.OnAttach();
         m_Components.push_back(std::move(component));
+        BumpComponentStructureGeneration();
         return ref;
     }
 
@@ -119,6 +121,7 @@ public:
             if (dynamic_cast<T*>(it->get()) != nullptr) {
                 (*it)->OnDetach();
                 m_Components.erase(it);
+                BumpComponentStructureGeneration();
                 return true;
             }
         }

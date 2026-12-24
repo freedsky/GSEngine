@@ -24,6 +24,7 @@ void Entity::ClearComponents() {
         component->OnDetach();
     }
     m_Components.clear();
+    BumpComponentStructureGeneration();
 }
 
 bool Entity::Add(std::unique_ptr<Component> component) {
@@ -45,6 +46,7 @@ bool Entity::Add(std::unique_ptr<Component> component) {
 
     component->OnAttach();
     m_Components.push_back(std::move(component));
+    BumpComponentStructureGeneration();
     return true;
 }
 

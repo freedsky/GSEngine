@@ -1,15 +1,19 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <typeinfo>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "core/Event.h"
 #include "core/SlotMap.h"
 #include "core/Types.h"
+#include "framework/ComponentTypeId.h"
 #include "framework/Entity.h"
 
 namespace gs {
@@ -80,6 +84,51 @@ public:
         return sum;
     }
 
+    // ---- 按组件类型批量遍历（T2-A）------------------------------------------
+    // 只遍历"持有 T 的实体"，避免对所有实体逐个 Get（线性 dynamic_cast）。
+    // 内部维护按类型（typeid）分组的实体索引，随组件增删惰性重建。
+    // 回调签名：void(Entity&, T&)。
+    template <class T, class F>
+    void ForEach(F&& fn) {
+        EnsureTypeIndex();
+        auto it = m_TypeIndex.find(TypeIdOf<T>());
+        if (it == m_TypeIndex.end()) {
+            return;
+        }
+        const std::vector<EntityId> ids = it->second; // 拷贝：允许回调内延迟销毁实体
+        for (EntityId eid : ids) {
+            Entity* entity = Find(eid);
+            if (entity == nullptr) {
+                continue;
+            }
+            if (T* component = entity->Get<T>()) {
+                fn(*entity, *component);
+            }
+        }
+    }
+
+    // 同时要求持有 T 与 U 的实体（简单的双类型交集）。回调：void(Entity&, T&, U&)。
+    template <class T, class U, class F>
+    void ForEachWith(F&& fn) {
+        EnsureTypeIndex();
+        auto it = m_TypeIndex.find(TypeIdOf<T>());
+        if (it == m_TypeIndex.end()) {
+            return;
+        }
+        const std::vector<EntityId> ids = it->second;
+        for (EntityId eid : ids) {
+            Entity* entity = Find(eid);
+            if (entity == nullptr) {
+                continue;
+            }
+            T* a = entity->Get<T>();
+            U* b = (a != nullptr) ? entity->Get<U>() : nullptr;
+            if (a != nullptr && b != nullptr) {
+                fn(*entity, *a, *b);
+            }
+        }
+    }
+
     // ---- 驱动 ----
 
     // 每帧一次：刷新世界矩阵 → 驱动各实体组件 → 处理延迟销毁。
@@ -124,6 +173,29 @@ public:
 private:
     [[nodiscard]] static Sprite MakeSprite(Entity& entity); // 由 SpriteRenderer + Transform 组装
     void FlushDestroyQueue();
+
+    // T2-A：惰性重建"组件类型 -> 候选实体"索引（组件结构代次变化时重建一次）。
+    void EnsureTypeIndex() const {
+        const unsigned long long gen = ComponentStructureGeneration();
+        if (m_TypeIndexValid && m_TypeIndexGen == gen) {
+            return;
+        }
+        m_TypeIndex.clear();
+        ForEachEntity([this](const Entity& entity) {
+            for (const auto& component : entity.Components()) {
+                if (component) {
+                    m_TypeIndex[typeid(*component).hash_code()].push_back(entity.id);
+                }
+            }
+        });
+        m_TypeIndexGen = gen;
+        m_TypeIndexValid = true;
+    }
+
+    // T2-A：组件类型索引（键 = typeid 的 hash_code），惰性构建、组件增删时失效重建。
+    mutable std::unordered_map<ComponentTypeId, std::vector<EntityId>> m_TypeIndex;
+    mutable unsigned long long m_TypeIndexGen = 0;
+    mutable bool m_TypeIndexValid = false;
 
     std::string m_Name;
     SlotMap<std::unique_ptr<Entity>> m_Entities;

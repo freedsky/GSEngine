@@ -509,6 +509,9 @@
     <ClInclude Include="src\framework\Component.h">
       <Filter>framework</Filter>
     </ClInclude>
+    <ClInclude Include="src\framework\ComponentTypeId.h">
+      <Filter>framework</Filter>
+    </ClInclude>
     <ClInclude Include="src\framework\Components.h">
       <Filter>framework</Filter>
     </ClInclude>
