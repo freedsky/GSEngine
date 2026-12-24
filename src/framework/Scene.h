@@ -72,6 +72,14 @@ public:
         m_Entities.ForEach([&fn](const std::unique_ptr<Entity>& entity) { fn(*entity); });
     }
 
+    // T1-C：汇总所有实体的 Transform 重算次数，供宿主做 HUD 诊断
+    // （静态场景每帧增量应≈0；纯移动场景≈变化实体数）。只读，不改变刷新策略。
+    [[nodiscard]] u64 TotalTransformRecomputeCount() const {
+        u64 sum = 0;
+        ForEachEntity([&sum](const Entity& entity) { sum += entity.transform.RecomputeCount(); });
+        return sum;
+    }
+
     // ---- 驱动 ----
 
     // 每帧一次：刷新世界矩阵 → 驱动各实体组件 → 处理延迟销毁。
