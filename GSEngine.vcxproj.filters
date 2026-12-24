@@ -180,6 +180,9 @@
     <ClCompile Include="src\framework\Scene.cpp">
       <Filter>framework</Filter>
     </ClCompile>
+    <ClCompile Include="src\framework\ResourceBinder.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
     <ClCompile Include="src\framework\SceneManager.cpp">
       <Filter>framework</Filter>
     </ClCompile>
@@ -528,6 +531,9 @@
       <Filter>framework</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\Scene.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\ResourceBinder.h">
       <Filter>framework</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\SpriteBatchSceneVisitor.h">

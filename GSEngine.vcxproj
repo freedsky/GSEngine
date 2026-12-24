@@ -147,6 +147,7 @@
     <ClCompile Include="src\framework\MeshRenderer.cpp" />
     <ClCompile Include="src\framework\Rotator.cpp" />
     <ClCompile Include="src\framework\Scene.cpp" />
+    <ClCompile Include="src\framework\ResourceBinder.cpp" />
     <ClCompile Include="src\framework\SceneManager.cpp" />
     <ClCompile Include="src\framework\SceneSerializer.cpp" />
     <ClCompile Include="src\framework\Transform.cpp" />

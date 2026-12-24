@@ -60,6 +60,11 @@ public:
     [[nodiscard]] const ITexture* LoadTextureFromImage(std::string_view cacheKey,
                                                        const Image& image);
 
+    // 缺失纹理占位（棋盘格）：资源加载失败时由宿主/ResourceBinder 绑定它，
+    // 保证"可见的缺失"而不是静默不画。结果按固定 cacheKey 缓存；
+    // 无图形设备时（纯逻辑测试）返回 nullptr。
+    [[nodiscard]] const ITexture* GetMissingTexturePlaceholder();
+
     // 加载 BMFont（.fnt 文本 + 图集描述）。relativePath 规则与 LoadTexture 相同
     // （通常形如 "fonts/gui/noto16.fnt"）。返回的 FontData 由本管理器持有，
     // 生命周期同纹理；图集纹理本身仍通过 LoadFontAtlas(font) 单独加载

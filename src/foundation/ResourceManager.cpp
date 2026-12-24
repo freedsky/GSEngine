@@ -314,4 +314,25 @@ bool ResourceManager::HasTexture(std::string_view relativePath) const {
     return m_Textures.find(smoothKey) != m_Textures.end();
 }
 
+const ITexture* ResourceManager::GetMissingTexturePlaceholder() {
+    // 8x8 双色棋盘格（洋红/深灰），放大采样时醒目，便于一眼定位"这里贴图丢了"。
+    static constexpr const char* kKey = "placeholder://missing_texture";
+    Image image;
+    image.width = 8;
+    image.height = 8;
+    image.channels = 4;
+    image.pixels.resize(static_cast<std::size_t>(image.width * image.height * 4));
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            const bool odd = (((x / 2) + (y / 2)) & 1) != 0;
+            u8* pixel = image.PixelAt(x, y);
+            pixel[0] = odd ? static_cast<u8>(230) : static_cast<u8>(30); // R
+            pixel[1] = 30;                                               // G
+            pixel[2] = odd ? static_cast<u8>(230) : static_cast<u8>(30); // B
+            pixel[3] = 255;                                              // A
+        }
+    }
+    return LoadTextureFromImage(kKey, image);
+}
+
 } // namespace gs
