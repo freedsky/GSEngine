@@ -147,6 +147,9 @@ void UIText::ToJson(nlohmann::json& out) const {
     UGraphic::ToJson(out);
     out["text"] = text;
     out["font"] = fontPath;
+    if (!fontRef.id.empty()) {
+        out["asset"] = fontRef.id;
+    }
     out["size"] = size;
     out["align"] = AlignToString(align);
 }
@@ -157,6 +160,7 @@ bool UIText::FromJson(const nlohmann::json& in) {
     }
     component_detail::ReadString(in, "text", text);
     component_detail::ReadString(in, "font", fontPath);
+    component_detail::ReadString(in, "asset", fontRef.id);
     component_detail::ReadFloat(in, "size", size);
     if (const auto it = in.find("align"); it != in.end() && it->is_string()) {
         TextAlign parsed = align;

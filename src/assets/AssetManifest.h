@@ -4,18 +4,10 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "assets/AssetRef.h"
 #include "core/Types.h"
 
 namespace gs {
-
-// ---- AssetRef（T1-B+）-------------------------------------------------------
-// 稳定资源引用：优先用 GUID（id），无 id 时回退到路径（兼容旧存档 / 未登记资产）。
-struct AssetRef {
-    std::string id;   // "guid:xxxxxxxx" 或空
-    std::string path; // 回退路径（相对资源根或绝对）
-
-    [[nodiscard]] bool Empty() const noexcept { return id.empty() && path.empty(); }
-};
 
 // ---- AssetManifest（T1-B+）--------------------------------------------------
 // 资源稳定标识表：guid ↔ path 的确定性映射（落 assets/manifest.json）。

@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include "assets/AssetRef.h"
 #include "core/Types.h"
 #include "framework/Component.h"
 
@@ -94,6 +95,7 @@ public:
     // 只存非拥有指针；path 保留是为了让存档能复现，加载后由场景回填指针。
     std::string texturePath;
     const ITexture* texture = nullptr;
+    AssetRef textureRef; // 稳定标识（id 可空；path 与 texturePath 语义一致）
 
     // 图集帧 UV（归一化 0..1）。Animator 逐帧改的就是这个值——
     // 换帧只动 UV 不动纹理，图集化的意义就在这里。
@@ -114,6 +116,9 @@ public:
 
     void ToJson(nlohmann::json& out) const override {
         out["texture"] = texturePath;
+        if (!textureRef.id.empty()) {
+            out["asset"] = textureRef.id;
+        }
         const float uvValues[4] = {uv.x, uv.y, uv.width, uv.height};
         component_detail::WriteFloats(out, "uv", uvValues, 4);
         const float sizeValues[2] = {size.x, size.y};
@@ -128,6 +133,7 @@ public:
             return false;
         }
         component_detail::ReadString(in, "texture", texturePath);
+        component_detail::ReadString(in, "asset", textureRef.id);
         float uvValues[4] = {uv.x, uv.y, uv.width, uv.height};
         if (component_detail::ReadFloats(in, "uv", uvValues, 4)) {
             uv = Rect{uvValues[0], uvValues[1], uvValues[2], uvValues[3]};

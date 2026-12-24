@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "assets/AssetRef.h"
 #include "foundation/TextRenderer.h"
 #include "framework/gui/UGraphic.h"
 
@@ -12,6 +13,7 @@ namespace gs::gui {
 // 字形来自 BMFont（资源路径：fontPath → .fnt，图集纹理由宿主按 PagePath 回填）。
 // 运行时字体/纹理是 ResourceManager 持有的非拥有指针：SceneSerializer 只保存路径，
 // 宿主（编辑器 SceneTextureBinder / 游戏层）负责回填并设置 font/fontTexture。
+// fontRef 额外携带稳定 guid（可选），供按 guid 解析与旧档兼容。
 //
 // 字段语义：
 //   text    UTF-8 文本（支持 '\n'；按矩形宽度自动换行）
@@ -29,6 +31,7 @@ public:
     std::string fontPath;
     float size = 16.0f;
     TextAlign align = TextAlign::Left;
+    AssetRef fontRef; // 稳定标识（id 可空）
 
     // 运行时回填（不序列化）
     const FontData* font = nullptr;

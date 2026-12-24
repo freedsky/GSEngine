@@ -39,6 +39,12 @@ void MeshRenderer::ToJson(nlohmann::json& out) const {
         out["model"] = modelPath;
     }
     out["texture"] = texturePath;
+    if (!textureRef.id.empty()) {
+        out["asset"] = textureRef.id;
+    }
+    if (!modelRef.id.empty()) {
+        out["asset_model"] = modelRef.id;
+    }
     const float colorValues[4] = {color.r, color.g, color.b, color.a};
     component_detail::WriteFloats(out, "color", colorValues, 4);
 }
@@ -79,6 +85,8 @@ bool MeshRenderer::FromJson(const nlohmann::json& in) {
     }
     component_detail::ReadString(in, "model", modelPath);
     component_detail::ReadString(in, "texture", texturePath);
+    component_detail::ReadString(in, "asset", textureRef.id);
+    component_detail::ReadString(in, "asset_model", modelRef.id);
     float colorValues[4] = {color.r, color.g, color.b, color.a};
     if (component_detail::ReadFloats(in, "color", colorValues, 4)) {
         color = glm::vec4{colorValues[0], colorValues[1], colorValues[2], colorValues[3]};

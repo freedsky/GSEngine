@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include "assets/AssetRef.h"
 #include "core/Types.h"
 #include "framework/Component.h"
 
@@ -26,6 +27,7 @@ class ITexture;
 //     同样由宿主回填；一个 MeshRenderer 代表整个模型，Scene 收集时按子网格展开多条 MeshDrawItem；
 //   - size 是模型尺寸，经模型矩阵缩放（WorldMatrix × Scale(size)），不进网格缓存 key——
 //     单位图元 Mesh 全局只有一份。
+//   - textureRef/modelRef 额外携带稳定 guid（可选），供按 guid 解析与旧档兼容。
 class MeshRenderer final : public Component {
 public:
     enum class Primitive : u8 {
@@ -40,6 +42,7 @@ public:
 
     std::string texturePath;
     const ITexture* texture = nullptr; // 非拥有：归 ResourceManager
+    AssetRef textureRef;               // 稳定标识（id 可空）
 
     // 非拥有：归 PrimitiveMeshCache（或宿主网格缓存）；nullptr 表示尚未回填。
     const Mesh* mesh = nullptr;
@@ -48,6 +51,7 @@ public:
     // size 仍作为整体等比/非等比缩放乘进模型矩阵；纹理字段作为材质缺贴图时的回退。
     std::string modelPath;            // 相对资源根（如 "models/hero.glb"）或绝对路径；进存档
     const Model* model = nullptr;     // 非拥有：归 foundation::ModelCache；由宿主回填
+    AssetRef modelRef;                // 稳定标识（id 可空）
 
     glm::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
 

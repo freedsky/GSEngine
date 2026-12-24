@@ -118,6 +118,9 @@ void UIImage::Draw(GuiRenderContext& ctx, const Rect& rect) const {
 void UIImage::ToJson(nlohmann::json& out) const {
     UGraphic::ToJson(out);
     out["texture"] = texturePath;
+    if (!textureRef.id.empty()) {
+        out["asset"] = textureRef.id;
+    }
     out["sliced"] = sliced;
     const float borderValues[4] = {border.x, border.y, border.z, border.w};
     component_detail::WriteFloats(out, "border", borderValues, 4);
@@ -128,6 +131,7 @@ bool UIImage::FromJson(const nlohmann::json& in) {
         return false;
     }
     component_detail::ReadString(in, "texture", texturePath);
+    component_detail::ReadString(in, "asset", textureRef.id);
     component_detail::ReadBool(in, "sliced", sliced);
     float borderValues[4] = {border.x, border.y, border.z, border.w};
     if (component_detail::ReadFloats(in, "border", borderValues, 4)) {

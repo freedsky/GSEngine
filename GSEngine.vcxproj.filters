@@ -419,6 +419,9 @@
     <ClInclude Include="src\assets\AssetManifest.h">
       <Filter>assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\assets\AssetRef.h">
+      <Filter>assets</Filter>
+    </ClInclude>
     <ClInclude Include="src\assets\ModelData.h">
       <Filter>assets</Filter>
     </ClInclude>

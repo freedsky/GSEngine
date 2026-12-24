@@ -1,7 +1,6 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "core/Types.h"
@@ -11,14 +10,15 @@ namespace gs {
 
 class Scene;
 class ResourceManager;
+class AssetManifest;
 
-// 单条资源绑定问题（缺定位信息就无法排查，故记录 实体/组件/字段/路径/原因）。
+// 单条资源绑定问题（含 实体/组件/字段/路径/原因）。
 struct BindingIssue {
     EntityId entity{};
     std::string entityName;
-    std::string component; // "SpriteRenderer" / "MeshRenderer"
-    std::string field;     // "texture" / "model"
-    std::string path;      // 原始相对路径
+    std::string component; // "SpriteRenderer" / "MeshRenderer" / "UIImage" / "UIText"
+    std::string field;     // "texture" / "model" / "font"
+    std::string path;      // 解析后的相对路径
     std::string reason;    // 失败原因 / 处理方式
 };
 
@@ -28,18 +28,17 @@ struct LoadReport {
 
     [[nodiscard]] bool Ok() const noexcept { return issues.empty(); }
     [[nodiscard]] usize IssueCount() const noexcept { return issues.size(); }
-
-    // 人类可读摘要（用于日志/控制台）。
     [[nodiscard]] std::string ToString() const;
 };
 
-// ---- ResourceBinder（T1-B）-------------------------------------------------
-// 场景加载完成后的"统一回填"：遍历场景内组件，把 texturePath/modelPath 解析成
-// 运行时指针；缺失/失败则绑定占位并记入报告，杜绝"漏回填导致静默不画"。
-//
-// 分层：本类属 framework（需要认识 SpriteRenderer/MeshRenderer 等组件），
-// 只借用 foundation::ResourceManager / ModelCache，不拥有资源、不改序列化格式。
-// 宿主在 `SceneSerializer` 载入或自行构建场景后调用一次即可；可重复调用（已回填的跳过）。
-LoadReport BindSceneResources(Scene& scene, ResourceManager& resources);
+// 场景加载后的"统一回填"：遍历组件把 texturePath/modelPath/fontPath 解析成运行时指针；
+// 缺失/失败绑定占位并记入报告。传 manifest 时优先按组件 AssetRef.id（guid）解析路径，
+// id 为空或未命中则回退到组件自带路径（旧存档兼容）。
+LoadReport BindSceneResources(Scene& scene, ResourceManager& resources,
+                              const AssetManifest* manifest = nullptr);
+
+// 保存前调用：把场景内组件引用的路径登记进 manifest，并把生成的 guid 回填到组件
+// 的 AssetRef.id（让存档开始携带稳定标识；不改变运行时路径字段）。
+void PopulateAssetRefs(Scene& scene, AssetManifest& manifest);
 
 } // namespace gs

@@ -219,6 +219,7 @@
     <ClInclude Include="src\app\Layer.h" />
     <ClInclude Include="src\assets\AssetPaths.h" />
     <ClInclude Include="src\assets\AssetManifest.h" />
+    <ClInclude Include="src\assets\AssetRef.h" />
     <ClInclude Include="src\assets\ModelData.h" />
     <ClInclude Include="src\assets\loaders\ModelLoader.h" />
     <ClInclude Include="src\assets\loaders\ObjModelLoader.h" />
