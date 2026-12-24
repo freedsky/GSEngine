@@ -126,6 +126,9 @@
     <ClCompile Include="src\foundation\AudioSystem.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
+    <ClCompile Include="src\foundation\AssetRegistry.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
     <ClCompile Include="src\foundation\Console.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
@@ -462,6 +465,9 @@
       <Filter>core</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\AudioSystem.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\AssetRegistry.h">
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\Console.h">

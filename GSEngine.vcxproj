@@ -130,6 +130,7 @@
     <ClCompile Include="src\core\Time.cpp" />
     <ClCompile Include="src\core\Utf8.cpp" />
     <ClCompile Include="src\foundation\AudioSystem.cpp" />
+    <ClCompile Include="src\foundation\AssetRegistry.cpp" />
     <ClCompile Include="src\foundation\Console.cpp" />
     <ClCompile Include="src\foundation\ConsoleRenderer.cpp" />
     <ClCompile Include="src\foundation\DebugDraw.cpp" />
@@ -234,6 +235,7 @@
     <ClInclude Include="src\core\Types.h" />
     <ClInclude Include="src\core\Utf8.h" />
     <ClInclude Include="src\foundation\AudioSystem.h" />
+    <ClInclude Include="src\foundation\AssetRegistry.h" />
     <ClInclude Include="src\foundation\Console.h" />
     <ClInclude Include="src\foundation\ConsoleRenderer.h" />
     <ClInclude Include="src\foundation\DebugDraw.h" />
