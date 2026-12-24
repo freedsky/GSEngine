@@ -64,6 +64,11 @@ struct AppConfig {
     // 非法值（非有限/<=0、maxFixedSteps<1）启动时 WARN 并回退默认值。
     double fixedDt = 1.0 / 60.0;
     int maxFixedSteps = 5;
+
+    // 物理子步：0 = 跟随 fixedDt（推荐）；>0 则单独指定（与 fixedDt 应成整数比，
+    // 否则启动 WARN）。用于"逻辑 60Hz、物理 120Hz 子步"等场景。
+    double physicsSubStepDt = 0.0;
+    int maxPhysicsSubSteps = 5;
 };
 
 // 组合根：创建并持有平台/渲染服务，驱动 LayerStack。
@@ -99,6 +104,8 @@ public:
     // 校验后的固定步参数（写入 EngineContext.fixedDt / maxFixedSteps）。
     [[nodiscard]] double FixedDt() const noexcept { return m_FixedDt; }
     [[nodiscard]] int MaxFixedSteps() const noexcept { return m_MaxFixedSteps; }
+    // 唯一权威时间配置（供组合根下发给 framework 侧，如 SceneManager::ConfigureTime）。
+    [[nodiscard]] const TimeSettings& Time() const noexcept { return m_Time; }
 
 private:
     struct PendingLayer {
@@ -167,6 +174,8 @@ private:
 
     double m_FixedDt = 1.0 / 60.0;
     int m_MaxFixedSteps = 5;
+    // 唯一权威时间配置（由 AppConfig 构造，派生写入 EngineContext）。
+    TimeSettings m_Time;
 
     double m_Accumulator = 0.0;
     double m_StatsTimer = 0.0;

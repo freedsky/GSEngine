@@ -83,6 +83,30 @@ Application::Application(const AppConfig& config) : m_Config(config) {
     }
     GS_LOG_INFO("固定步长配置: fixedDt={:.5f}s maxFixedSteps={}", m_FixedDt, m_MaxFixedSteps);
 
+    // 组装唯一权威时间配置（T1-A）：逻辑固定步为权威，物理子步从它派生或显式指定。
+    m_Time.fixedDeltaSeconds = m_FixedDt;
+    m_Time.maxFixedStepsPerFrame = m_MaxFixedSteps;
+    m_Time.physicsSubStepSeconds =
+        (std::isfinite(m_Config.physicsSubStepDt) && m_Config.physicsSubStepDt > 0.0)
+            ? m_Config.physicsSubStepDt
+            : 0.0;
+    m_Time.maxPhysicsSubSteps =
+        (m_Config.maxPhysicsSubSteps >= 1) ? m_Config.maxPhysicsSubSteps : kDefaultMaxFixedSteps;
+    // 一致性校验：物理子步与逻辑固定步应成整数比（否则子步累加会缓慢漂移）。
+    {
+        const double sub = m_Time.PhysicsSubStep();
+        const double ratio = (sub > 0.0) ? (m_Time.fixedDeltaSeconds / sub) : 0.0;
+        if (sub > 0.0 && std::fabs(ratio - std::round(ratio)) > 1e-6) {
+            GS_LOG_WARN("物理子步与逻辑固定步不成整数比（fixedDt={:.5f}s, physicsSubStep={:.5f}s），"
+                        "长期可能出现子步漂移",
+                        m_Time.fixedDeltaSeconds, sub);
+        }
+    }
+    GS_LOG_INFO("时间配置: logicFixedDt={:.5f}s maxFixedSteps={}, physicsSubStep={:.5f}s "
+                "maxSubSteps={}",
+                m_Time.fixedDeltaSeconds, m_Time.maxFixedStepsPerFrame, m_Time.PhysicsSubStep(),
+                m_Time.maxPhysicsSubSteps);
+
     if (!Initialize()) {
         GS_LOG_ERROR("Application 初始化失败");
     }
@@ -199,8 +223,11 @@ bool Application::Initialize() {
     // 构造服务集合。引用绑定到这里创建的服务，生命周期由成员声明顺序保证。
     m_Context = std::make_unique<EngineContext>(EngineContext{
         *m_Window, *m_Input, *m_Device, *m_Audio, *m_Resources, m_Backend->Api()});
-    m_Context->fixedDt = static_cast<float>(m_FixedDt);
-    m_Context->maxFixedSteps = m_MaxFixedSteps;
+    m_Context->fixedDt = static_cast<float>(m_Time.fixedDeltaSeconds);
+    m_Context->maxFixedSteps = m_Time.maxFixedStepsPerFrame;
+    m_Context->time = m_Time;
+    m_Context->physicsSubStepDt = m_Time.PhysicsSubStep();
+    m_Context->maxPhysicsSubSteps = m_Time.maxPhysicsSubSteps;
 
     // 默认"渲染目标 = 窗口"；开启虚拟分辨率后再覆盖 renderSize。
     m_Context->renderSize = m_Window->Size();

@@ -65,11 +65,26 @@ struct SceneManager::Entry {
 SceneManager::SceneManager() = default;
 
 void SceneManager::SetPhysicsFixedStep(float fixedDt, int maxSubSteps) noexcept {
-    if (!std::isfinite(fixedDt) || !(fixedDt > 0.0f) || maxSubSteps < 1) {
+    // 兼容入口：等价于"物理子步 = fixedDt"的 ConfigureTime。
+    TimeSettings settings;
+    settings.fixedDeltaSeconds = fixedDt;
+    settings.physicsSubStepSeconds = fixedDt;
+    settings.maxPhysicsSubSteps = maxSubSteps;
+    ConfigureTime(settings);
+}
+
+void SceneManager::ConfigureTime(const TimeSettings& settings) {
+    const double dt = settings.PhysicsSubStep();
+    if (!std::isfinite(dt) || !(dt > 0.0) || settings.maxPhysicsSubSteps < 1) {
+        GS_LOG_WARN("SceneManager::ConfigureTime 收到非法时间配置（physicsSubStep={:.5f}s, "
+                    "maxSubSteps={}），忽略并保持原配置",
+                    dt, settings.maxPhysicsSubSteps);
         return;
     }
-    m_PhysicsFixedDt = fixedDt;
-    m_PhysicsMaxSubSteps = maxSubSteps;
+    m_PhysicsFixedDt = static_cast<float>(dt);
+    m_PhysicsMaxSubSteps = settings.maxPhysicsSubSteps;
+    GS_LOG_INFO("SceneManager: 物理固定步已配置 physicsSubStep={:.5f}s maxSubSteps={}", dt,
+                m_PhysicsMaxSubSteps);
 }
 
 SceneManager::~SceneManager() {

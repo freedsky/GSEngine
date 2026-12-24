@@ -35,4 +35,26 @@ private:
     double m_Start = 0.0;
 };
 
+// ---- 时间配置（唯一权威源） -------------------------------------------------
+// 逻辑固定步与物理子步的统一配置。放在 core（最底层）以便 app 与 framework 共用，
+// 不引入任何上层依赖：Application 从 AppConfig 构造它并写入 EngineContext；
+// framework 侧（如 SceneManager）经组合根显式注入使用，**禁止反向 include app**。
+//
+// 语义：
+//   fixedDeltaSeconds     逻辑固定步（驱动 Layer::OnFixedUpdate），唯一权威。
+//   maxFixedStepsPerFrame 每帧最多补几步（防止追帧卡死）。
+//   physicsSubStepSeconds 物理子步；0 表示跟随 fixedDeltaSeconds。
+//   maxPhysicsSubSteps    每帧物理最多子步入。
+struct TimeSettings {
+    double fixedDeltaSeconds = 1.0 / 60.0;
+    int maxFixedStepsPerFrame = 5;
+    double physicsSubStepSeconds = 0.0; // 0 = 跟随 fixedDeltaSeconds
+    int maxPhysicsSubSteps = 5;
+
+    // 物理子步的实际值：显式值优先，否则跟随逻辑固定步。
+    [[nodiscard]] double PhysicsSubStep() const noexcept {
+        return physicsSubStepSeconds > 0.0 ? physicsSubStepSeconds : fixedDeltaSeconds;
+    }
+};
+
 } // namespace gs

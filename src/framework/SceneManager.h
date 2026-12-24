@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 
+#include "core/Time.h"
 #include "core/Types.h"
 #include "framework/Scene.h"
 
@@ -101,6 +102,10 @@ public:
 
     // 场景挂接物理的固定步长配置（Push 入栈时生效；非法值忽略并保持原配置）。
     void SetPhysicsFixedStep(float fixedDt, int maxSubSteps) noexcept;
+
+    // T1-A：从唯一权威时间配置派生物理固定步（组合根在创建 SceneManager 后调用一次）。
+    // 仅依赖 core::TimeSettings，不依赖 app::EngineContext（保持分层的单向依赖）。
+    void ConfigureTime(const TimeSettings& settings);
     [[nodiscard]] float PhysicsFixedDt() const noexcept { return m_PhysicsFixedDt; }
     [[nodiscard]] int PhysicsMaxSubSteps() const noexcept { return m_PhysicsMaxSubSteps; }
 

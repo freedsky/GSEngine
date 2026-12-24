@@ -74,6 +74,14 @@ struct EngineContext {
     // 编辑器播放期物理/单步共用同一份，避免两套时间线各写各的。
     float fixedDt = 1.0f / 60.0f;
     int maxFixedSteps = 5;
+
+    // 时间配置（权威源）。Application 从 AppConfig 构造并写入；Layer 只读。
+    // fixedDt / maxFixedSteps 是它的便捷镜像，保持既有调用点不变。
+    TimeSettings time;
+
+    // 物理子步实际值（派生自 time.PhysicsSubStep()），供 HUD / 调试展示。
+    double physicsSubStepDt = 1.0 / 60.0;
+    int maxPhysicsSubSteps = 5;
 };
 
 } // namespace gs

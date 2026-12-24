@@ -62,6 +62,8 @@ void GameLayer::OnAttach(EngineContext& ctx) {
     }
 
     m_Scenes = std::make_unique<SceneManager>();
+    // T1-A：物理固定步从 EngineContext 的权威时间配置派生，避免与逻辑固定步分叉。
+    m_Scenes->ConfigureTime(ctx.time);
     // 模板起步只用 SpriteRenderer + 物理门面；需要组件式物理时再打开（会在场景上挂物理世界）。
     m_Scenes->SetPhysicsEnabled(false);
 
