@@ -154,6 +154,34 @@ void SceneManager::Push(std::unique_ptr<Scene> scene) {
     }
 }
 
+void SceneManager::PushAdditive(std::unique_ptr<Scene> scene) {
+    if (scene == nullptr) {
+        return;
+    }
+    // 叠加语义：参与更新与渲染，但不阻断下层场景（不暂停、不遮挡）。
+    scene->blocksUpdate = false;
+    scene->blocksRender = false;
+    GS_LOG_INFO("SceneManager: 以 additive 方式压入场景 '{}'（不阻断下层）", scene->Name());
+    m_Stack.push_back(MakeEntry(std::move(scene)));
+}
+
+bool SceneManager::Remove(Scene* scene) {
+    if (scene == nullptr) {
+        return false;
+    }
+    for (auto it = m_Stack.begin(); it != m_Stack.end(); ++it) {
+        if ((*it)->scene.get() == scene) {
+            // 先取名字再 erase：erase 会析构 Entry（连带场景），之后再解引用是 UAF。
+            const std::string name = scene->Name();
+            m_Stack.erase(it);
+            GS_LOG_INFO("SceneManager: 已卸载场景 '{}'", name);
+            return true;
+        }
+    }
+    GS_LOG_WARN("SceneManager::Remove: 未找到目标场景（可能不属于本管理器）");
+    return false;
+}
+
 void SceneManager::Pop() {
     if (!m_Stack.empty()) {
         m_Stack.pop_back();

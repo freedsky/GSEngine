@@ -45,6 +45,13 @@ public:
     // 压入新场景（成为新的栈顶）。nullptr 被忽略。
     void Push(std::unique_ptr<Scene> scene);
 
+    // T2-C：以 additive（叠加）方式压入——该场景参与更新/渲染但不阻断下层
+    // （把 blocksUpdate/blocksRender 置 false）。用于流式追加场景、HUD/覆盖场景。
+    void PushAdditive(std::unique_ptr<Scene> scene);
+
+    // T2-C：卸载指定场景（从栈中移除，触发物理摘除与场景析构）。不在栈中返回 false。
+    bool Remove(Scene* scene);
+
     // 弹出栈顶。空栈时是空操作。
     void Pop();
 
