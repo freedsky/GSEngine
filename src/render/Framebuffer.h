@@ -28,6 +28,10 @@ struct FramebufferDesc {
     // 是否附带深度附件（GL：GL_DEPTH_COMPONENT24 renderbuffer；VK：D32_SFLOAT 图像）。
     // 默认 false：不分配深度存储；true 时可 ClearDepth() 并开启深度测试做 3D 遮挡。
     bool depth = false;
+
+    // 编辑器/预览用：颜色附件在离屏 pass 结束时转为 SHADER_READ_ONLY，供 ImGui 采样。
+    // GL 后端忽略此标志；VK 后端据此选择 finalLayout 与 SAMPLED 用途。
+    bool sampleable = false;
 };
 
 // 离屏渲染目标接口。上层只依赖它，不认识 GLuint。

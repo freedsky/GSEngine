@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "render/GraphicsBackend.h"
+#include "render/backend/vk/IVulkanInterop.h"
 
 namespace gs {
 
@@ -17,7 +18,7 @@ class VKDevice;
 //
 // 里程碑：M3 完成设备与清屏（Clear / 交换链 / 呈现）；
 // 纹理/着色器/缓冲/渲染器/离屏 FBO 在 M4–M5 接入后由这里的工厂方法返回真实对象。
-class VKBackend final : public IGraphicsBackend {
+class VKBackend final : public IGraphicsBackend, public IVulkanInterop {
 public:
     // 构造/析构必须在 .cpp 里定义：成员 unique_ptr 指向的 VKContext / VKDevice 在本头文件里不完整。
     VKBackend();
@@ -47,6 +48,15 @@ public:
     [[nodiscard]] std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) override;
     [[nodiscard]] std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage) override;
     [[nodiscard]] std::shared_ptr<IVertexArray> CreateVertexArray() override;
+
+    // ---- IVulkanInterop ----
+    [[nodiscard]] bool QueryInitInfo(IVulkanInterop::InitInfo& out) override;
+    [[nodiscard]] unsigned long long SwapchainGeneration() const override;
+    [[nodiscard]] bool WaitIdle() override;
+    [[nodiscard]] void* FrameCommandBuffer() override;
+    [[nodiscard]] void* EnsureDrawPass() override;
+    [[nodiscard]] bool GetTexturePreview(const ITexture* texture, void** imageView,
+                                         int* layout) override;
 
 private:
     // 声明顺序即销毁顺序的逆序：先销毁设备（等 GPU 空闲、销毁默认 pass），

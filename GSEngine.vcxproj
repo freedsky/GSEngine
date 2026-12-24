@@ -112,6 +112,9 @@
     <ClCompile Include="third_party\include\imgui\imgui_demo.cpp" />
     <ClCompile Include="third_party\include\imgui\backends\imgui_impl_sdl3.cpp" />
     <ClCompile Include="third_party\include\imgui\backends\imgui_impl_opengl3.cpp" />
+    <ClCompile Include="third_party\include\imgui\backends\imgui_impl_vulkan.cpp">
+      <PreprocessorDefinitions>IMGUI_IMPL_VULKAN_USE_VOLK;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="src\app\AppCommands.cpp" />
     <ClCompile Include="src\app\Application.cpp" />
     <ClCompile Include="src\app\ConsoleLayer.cpp" />
@@ -329,6 +332,7 @@
     <ClInclude Include="src\render\backend\gl\GLDevice.h" />
     <ClInclude Include="src\render\backend\gl\GLInternal.h" />
     <ClInclude Include="src\render\backend\vk\VKBackend.h" />
+    <ClInclude Include="src\render\backend\vk\IVulkanInterop.h" />
     <ClInclude Include="src\render\backend\vk\VKBuffer.h" />
     <ClInclude Include="src\render\backend\vk\VKCommon.h" />
     <ClInclude Include="src\render\backend\vk\VKDevice.h" />

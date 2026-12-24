@@ -78,4 +78,8 @@ private:
 [[nodiscard]] MeshData MakePlaneMeshData(float width = 1.0f, float depth = 1.0f,
                                          int subdivisions = 1);
 
+// 面向 +Z 的 XY 平面单位四边形（中心原点，宽 width 高 height），法线 +Z、UV (0,0)=左上。
+// 供 3D UI 用：外层用模型矩阵把单位四边形缩放/摆放到世界平面。
+[[nodiscard]] MeshData MakeQuadMeshData(float width = 1.0f, float height = 1.0f);
+
 } // namespace gs

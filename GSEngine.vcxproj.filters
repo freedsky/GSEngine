@@ -399,6 +399,9 @@
     <ClCompile Include="third_party\include\imgui\backends\imgui_impl_opengl3.cpp">
       <Filter>第三方</Filter>
     </ClCompile>
+    <ClCompile Include="third_party\include\imgui\backends\imgui_impl_vulkan.cpp">
+      <Filter>第三方</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\app\AppCommands.h">
@@ -753,6 +756,9 @@
       <Filter>render\backend\gl</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKBackend.h">
+      <Filter>render\backend\vk</Filter>
+    </ClInclude>
+    <ClInclude Include="src\render\backend\vk\IVulkanInterop.h">
       <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKBuffer.h">

@@ -10,10 +10,12 @@
 namespace gs {
 
 class IRenderer2D;
+class IRenderer3D;
 class Scene;
 class TextRenderer;
 class FontData;
 class ITexture;
+class Mesh;
 
 } // namespace gs
 
@@ -70,18 +72,32 @@ struct GuiRenderContext {
 // 按当前 UISystem::Viewport() 自全部 UIRoot 自顶向下重算 UILayout 运行时矩形。
 // 编辑态不跑 Scene::Update，所以这里不依赖组件 Update；节点量级下全量重算足够快，
 // 也没有脏标记漏置的问题。
-void UpdateLayout(Scene& scene);
+void UpdateLayout(Scene& scene, TextRenderer* textRenderer = nullptr);
 
 // 同上，并复用/回填调用方持有的 UiTree，供命中测试等后续步骤复用同一次遍历。
-void UpdateLayout(Scene& scene, UiTree& tree);
+void UpdateLayout(Scene& scene, UiTree& tree, TextRenderer* textRenderer = nullptr);
 
-// 绘制全部 UIRoot 子树（每个 UIRoot 一个独立的屏幕空间 BeginScene/EndScene 段）。
+// 绘制全部 UIRoot 子树。
+//   - Overlay 画布：每个 UIRoot 一个独立屏幕空间 BeginScene/EndScene 段（现状不变）。
+//   - WorldSpace 画布：用调用方传入的 worldCamera 按世界坐标绘制（E5 接入；worldCamera 为空则跳过并告警）。
 // 调用前宿主必须先 UISystem::BeginFrame(viewport)。textRenderer 可为空（此时不画文本）。
 void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer = nullptr,
-              u8 layer = kDefaultUILayer);
+              u8 layer = kDefaultUILayer, const Camera2D* worldCamera = nullptr);
 
 // 按当前布局做精确拾取：返回 viewportPx 下最上层可见 UI 实体（含裁剪判断），
 // 没有命中返回空 EntityId。编辑器场景视图用它优先于世界拾取。
 [[nodiscard]] EntityId PickUIEntity(Scene& scene, const glm::vec2& viewportPx);
+
+// World Space 拾取：worldPoint 为世界坐标，逆变换到各 WorldSpace 画布 UI 空间后命中（最上层优先）。
+[[nodiscard]] EntityId PickUIEntityWorld(Scene& scene, const glm::vec2& worldPoint);
+
+// World Space 拾取（真 3D，E6.5）：世界射线与各 WorldSpace 画布平面求交 → 命中。
+[[nodiscard]] EntityId PickUIEntityWorld3D(Scene& scene, const glm::vec3& rayOrigin,
+                                           const glm::vec3& rayDir);
+
+// 把 WorldSpace 画布的可视元素作为 3D 四边形提交（E6.1：UIImage；E6.2：UIText 逐字形）。
+// 需在渲染目标已清深度、且宿主已绘制完 3D 网格之后再调用（共享深度、可被 3D 遮挡）。
+void RenderUIWorld3D(Scene& scene, IRenderer3D& renderer, const Mesh& unitQuad,
+                     TextRenderer* textRenderer = nullptr);
 
 } // namespace gs::gui

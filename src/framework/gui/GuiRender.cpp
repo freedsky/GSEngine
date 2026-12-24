@@ -2,8 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "core/Log.h"
+#include "assets/FontData.h"
 #include "foundation/TextRenderer.h"
 #include "framework/Entity.h"
 #include "framework/Scene.h"
@@ -18,6 +23,8 @@
 #include "framework/gui/UIText.h"
 #include "framework/gui/UGraphic.h"
 #include "render/Renderer2D.h"
+#include "render/Renderer3D.h"
+#include "render/Mesh.h"
 #include "render/Sprite.h"
 #include "render/Texture.h"
 
@@ -153,6 +160,112 @@ void ArrangeStack(Entity& entity, const Rect& parentRect, const UiTree& tree,
     }
 }
 
+void ArrangeGrid(Entity& entity, const Rect& parentRect, const UiTree& tree, UIGridLayout& grid) {
+    const auto it = tree.children.find(&entity.transform);
+    if (it == tree.children.end()) {
+        return;
+    }
+    std::vector<Entity*> items;
+    for (Entity* child : it->second) {
+        if (!child->active || child->Has<UIRoot>()) {
+            continue;
+        }
+        const auto* childLayout = child->Get<UILayout>();
+        if (childLayout == nullptr || !IsFixedAxis(childLayout->anchorMin, childLayout->anchorMax)) {
+            continue;
+        }
+        items.push_back(child);
+    }
+    if (items.empty()) {
+        return;
+    }
+
+    const glm::vec4 pad = grid.padding;
+    const float contentLeft = parentRect.x + pad.x;
+    const float contentTop = parentRect.y + pad.y;
+    const float contentWidth = std::max(0.0f, parentRect.width - pad.x - pad.z);
+    const float contentHeight = std::max(0.0f, parentRect.height - pad.y - pad.w);
+    const glm::vec2 cell = grid.cellSize;
+    const glm::vec2 sp = grid.spacing;
+
+    const int count = static_cast<int>(items.size());
+    int columns = 1;
+    if (grid.constraint == UIGridConstraint::FixedColumns) {
+        columns = std::max(1, grid.count);
+    } else if (grid.constraint == UIGridConstraint::FixedRows) {
+        const int rows = std::max(1, grid.count);
+        columns = (count + rows - 1) / rows;
+    } else {
+        const float strideX = std::max(1.0f, cell.x + sp.x);
+        columns = static_cast<int>(std::floor((contentWidth + sp.x) / strideX));
+    }
+    columns = std::clamp(columns, 1, count);
+    const int rows = (count + columns - 1) / columns;
+
+    int hAlign = 0;
+    int vAlign = 0;
+    switch (grid.childAlignment) {
+    case UIStackAlignment::UpperCenter:
+        hAlign = 1;
+        break;
+    case UIStackAlignment::UpperRight:
+        hAlign = 2;
+        break;
+    case UIStackAlignment::MiddleLeft:
+        vAlign = 1;
+        break;
+    case UIStackAlignment::MiddleCenter:
+        hAlign = 1;
+        vAlign = 1;
+        break;
+    case UIStackAlignment::MiddleRight:
+        hAlign = 2;
+        vAlign = 1;
+        break;
+    case UIStackAlignment::LowerLeft:
+        vAlign = 2;
+        break;
+    case UIStackAlignment::LowerCenter:
+        hAlign = 1;
+        vAlign = 2;
+        break;
+    case UIStackAlignment::LowerRight:
+        hAlign = 2;
+        vAlign = 2;
+        break;
+    case UIStackAlignment::UpperLeft:
+    default:
+        break;
+    }
+
+    const float gridW = columns * cell.x + (columns - 1) * sp.x;
+    const float gridH = rows * cell.y + (rows - 1) * sp.y;
+    const float blockLeft = contentLeft + (hAlign == 1 ? (contentWidth - gridW) * 0.5f
+                                     : (hAlign == 2 ? contentWidth - gridW : 0.0f));
+    const float blockTop = contentTop + (vAlign == 1 ? (contentHeight - gridH) * 0.5f
+                                    : (vAlign == 2 ? contentHeight - gridH : 0.0f));
+
+    for (int i = 0; i < count; ++i) {
+        Entity* child = items[static_cast<std::size_t>(i)];
+        auto* childLayout = child->Get<UILayout>();
+        childLayout->layoutControlled = true;
+        const int col = i % columns;
+        const int row = i / columns;
+        const float cw = childLayout->offset.z;
+        const float ch = childLayout->offset.w;
+        const float cellLeft = blockLeft + col * (cell.x + sp.x);
+        const float cellTop = blockTop + row * (cell.y + sp.y);
+        const float targetLeft =
+            cellLeft + (hAlign == 1 ? (cell.x - cw) * 0.5f : (hAlign == 2 ? cell.x - cw : 0.0f));
+        const float targetTop =
+            cellTop + (vAlign == 1 ? (cell.y - ch) * 0.5f : (vAlign == 2 ? cell.y - ch : 0.0f));
+        const glm::vec2 amin =
+            NormalizedAnchorMin(childLayout->anchorMin, childLayout->anchorMax);
+        childLayout->offset.x = targetLeft - (parentRect.x + amin.x * parentRect.width);
+        childLayout->offset.y = targetTop - (parentRect.y + amin.y * parentRect.height);
+    }
+}
+
 void GatherDescendantBounds(const Entity& parent, const UiTree& tree, bool& hasBounds,
                             Rect& bounds) {
     const auto it = tree.children.find(&parent.transform);
@@ -246,8 +359,105 @@ void LayoutScroll(Entity& entity, UIScrollRect& scroll, const Rect& parentRect,
 
 // 沿 Transform 子链向下解析布局；非 UI 分组实体（无 UILayout）把父矩形原样透传。
 // 嵌套的 UIRoot 作为独立画布处理：不在这里继续向下走，它自己会作为根被处理。
+glm::vec2 PreferredContentSize(Entity& entity, const UiTree& tree, TextRenderer* textRenderer) {
+    if (const auto* text = entity.Get<UIText>()) {
+        if (textRenderer != nullptr && text->font != nullptr && text->fontTexture != nullptr &&
+            !text->text.empty()) {
+            textRenderer->SetFont(text->font, text->fontTexture);
+            TextStyle style;
+            const int px = text->font->PixelSize();
+            style.scale = (px > 0 && text->size > 0.0f) ? text->size / static_cast<float>(px) : 1.0f;
+            if (!(style.scale > 0.0f)) {
+                style.scale = 1.0f;
+            }
+            style.align = text->align;
+            if (const auto* layout = entity.Get<UILayout>();
+                layout != nullptr && layout->offset.z > 0.0f) {
+                style.wrapWidth = layout->offset.z;
+            }
+            const TextMetrics m = textRenderer->Measure(text->text, style);
+            return glm::vec2{m.size.x, m.size.y};
+        }
+        return glm::vec2{-1.0f, -1.0f};
+    }
+    const auto it = tree.children.find(&entity.transform);
+    if (it == tree.children.end()) {
+        return glm::vec2{-1.0f, -1.0f};
+    }
+    std::vector<Entity*> items;
+    for (Entity* c : it->second) {
+        if (!c->active || c->Has<UIRoot>()) {
+            continue;
+        }
+        if (c->Get<UILayout>() != nullptr) {
+            items.push_back(c);
+        }
+    }
+    if (items.empty()) {
+        return glm::vec2{-1.0f, -1.0f};
+    }
+    if (const auto* grid = entity.Get<UIGridLayout>()) {
+        const int n = static_cast<int>(items.size());
+        int cols = 1;
+        if (grid->constraint == UIGridConstraint::FixedColumns) {
+            cols = std::max(1, grid->count);
+        } else if (grid->constraint == UIGridConstraint::FixedRows) {
+            const int rows = std::max(1, grid->count);
+            cols = (n + rows - 1) / rows;
+        } else {
+            cols = n;
+        }
+        cols = std::clamp(cols, 1, n);
+        const int rows = (n + cols - 1) / cols;
+        const float w =
+            cols * grid->cellSize.x + (cols - 1) * grid->spacing.x + grid->padding.x + grid->padding.z;
+        const float h =
+            rows * grid->cellSize.y + (rows - 1) * grid->spacing.y + grid->padding.y + grid->padding.w;
+        return glm::vec2{w, h};
+    }
+    if (const auto* stack = entity.Get<UIStackLayout>()) {
+        const bool horiz = stack->direction == UIStackDirection::Horizontal;
+        float main = 0.0f;
+        float cross = 0.0f;
+        int cnt = 0;
+        for (Entity* c : items) {
+            const auto* cl = c->Get<UILayout>();
+            const float cw = cl->offset.z;
+            const float ch = cl->offset.w;
+            main += horiz ? cw : ch;
+            cross = std::max(cross, horiz ? ch : cw);
+            ++cnt;
+        }
+        if (cnt > 1) {
+            main += stack->spacing * static_cast<float>(cnt - 1);
+        }
+        const float w = (horiz ? main : cross) + stack->padding.x + stack->padding.z;
+        const float h = (horiz ? cross : main) + stack->padding.y + stack->padding.w;
+        return glm::vec2{w, h};
+    }
+    return glm::vec2{-1.0f, -1.0f};
+}
+
+void ApplyContentFit(Entity& entity, UILayout& layout, const UiTree& tree, TextRenderer* textRenderer) {
+    const auto* fitter = entity.Get<UIContentSizeFitter>();
+    if (fitter == nullptr) {
+        return;
+    }
+    const glm::vec2 pref = PreferredContentSize(entity, tree, textRenderer);
+    const glm::vec2 amin = NormalizedAnchorMin(layout.anchorMin, layout.anchorMax);
+    const glm::vec2 amax = NormalizedAnchorMax(layout.anchorMin, layout.anchorMax);
+    if (amin.x == amax.x && fitter->horizontalFit != UIContentFitMode::Unconstrained &&
+        pref.x >= 0.0f) {
+        layout.offset.z = std::max(0.0f, pref.x);
+    }
+    if (amin.y == amax.y && fitter->verticalFit != UIContentFitMode::Unconstrained &&
+        pref.y >= 0.0f) {
+        layout.offset.w = std::max(0.0f, pref.y);
+    }
+}
+
 void LayoutRecursive(Entity& entity, const Rect& parentRect, float rootScale, const UiTree& tree,
-                     bool canvasRoot) {
+                     bool canvasRoot, TextRenderer* textRenderer) {
     if (!entity.active) {
         return; // 禁用子树不参与布局（运行时字段保持无效）
     }
@@ -257,6 +467,7 @@ void LayoutRecursive(Entity& entity, const Rect& parentRect, float rootScale, co
 
     Rect childParent = parentRect;
     if (auto* layout = entity.Get<UILayout>()) {
+        ApplyContentFit(entity, *layout, tree, textRenderer);
         layout->worldRect =
             ResolveRect(layout->anchorMin, layout->anchorMax, layout->offset, parentRect);
         layout->rootScale = rootScale;
@@ -264,14 +475,16 @@ void LayoutRecursive(Entity& entity, const Rect& parentRect, float rootScale, co
         childParent = layout->worldRect;
     }
 
-    if (auto* stack = entity.Get<UIStackLayout>(); stack != nullptr) {
+    if (auto* grid = entity.Get<UIGridLayout>(); grid != nullptr) {
+        ArrangeGrid(entity, childParent, tree, *grid);
+    } else if (auto* stack = entity.Get<UIStackLayout>(); stack != nullptr) {
         ArrangeStack(entity, childParent, tree, *stack);
     }
 
     const auto it = tree.children.find(&entity.transform);
     if (it != tree.children.end()) {
         for (Entity* child : it->second) {
-            LayoutRecursive(*child, childParent, rootScale, tree, false);
+            LayoutRecursive(*child, childParent, rootScale, tree, false, textRenderer);
         }
     }
 
@@ -280,7 +493,7 @@ void LayoutRecursive(Entity& entity, const Rect& parentRect, float rootScale, co
     }
 }
 
-void ApplyLayout(Scene& scene, const UiTree& tree) {
+void ApplyLayout(Scene& scene, const UiTree& tree, TextRenderer* textRenderer) {
     scene.ForEachEntity([](Entity& entity) {
         if (auto* layout = entity.Get<UILayout>()) {
             layout->layoutValid = false;
@@ -303,11 +516,32 @@ void ApplyLayout(Scene& scene, const UiTree& tree) {
         if (root == nullptr) {
             continue;
         }
-        const float scale = root->ResolveScale(viewport);
-        const Rect canvasRect = root->ResolveCanvasRect(viewport);
-        root->runtimeScale = scale;
-        root->canvasRect = canvasRect;
-        LayoutRecursive(*rootEntity, canvasRect, scale, tree, true);
+        if (root->renderMode == UIRootRenderMode::WorldSpace) {
+            // 世界空间画布：尺寸取参考分辨率（UI 单位），世界变换由所在实体 Transform 解算。
+            const float refX = root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
+            const float refY = root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
+            const Rect canvasRect{0.0f, 0.0f, refX, refY};
+            root->runtimeScale = 1.0f;
+            root->canvasRect = canvasRect;
+            const glm::vec2 worldScaleXY = rootEntity->transform.WorldScale();
+            float perUnit = root->worldScale * (worldScaleXY.x + worldScaleXY.y) * 0.5f;
+            if (!(perUnit > 0.00001f)) {
+                perUnit = 1.0f;
+            }
+            root->worldOrigin = rootEntity->transform.WorldPosition();
+            root->worldPivot = glm::vec2{refX * 0.5f, refY * 0.5f};
+            root->worldPerUnit = perUnit;
+            root->worldRotation = rootEntity->transform.WorldRotation();
+            root->worldPlaneValid = true;
+            LayoutRecursive(*rootEntity, canvasRect, 1.0f, tree, true, textRenderer);
+        } else {
+            root->worldPlaneValid = false;
+            const float scale = root->ResolveScale(viewport);
+            const Rect canvasRect = root->ResolveCanvasRect(viewport);
+            root->runtimeScale = scale;
+            root->canvasRect = canvasRect;
+            LayoutRecursive(*rootEntity, canvasRect, scale, tree, true, textRenderer);
+        }
     }
 }
 
@@ -331,6 +565,14 @@ void AssignClipRecursive(Entity& entity, const UiTree& tree, bool hasInherited,
                                  : scroll->viewportRect;
         childHasClip = true;
     }
+    if (entity.Has<UIRectMask>()) {
+        if (const auto* maskLayout = entity.Get<UILayout>();
+            maskLayout != nullptr && !maskLayout->worldRect.IsEmpty()) {
+            childClip = hasInherited ? IntersectRects(inherited, maskLayout->worldRect)
+                                     : maskLayout->worldRect;
+            childHasClip = true;
+        }
+    }
 
     const auto it = tree.children.find(&entity.transform);
     if (it == tree.children.end()) {
@@ -346,6 +588,73 @@ void ApplyClips(const UiTree& tree) {
         AssignClipRecursive(*rootEntity, tree, false, Rect{}, true);
     }
 }
+
+// World Space 拾取：在世界画布子树内按绘制逆序找最上层命中（uiPoint 为画布 UI 空间坐标）。
+EntityId PickWorldRootRecursive(Entity& entity, const UiTree& tree, const glm::vec2& uiPoint,
+                                bool canvasRoot) {
+    if (!entity.active) {
+        return EntityId{};
+    }
+    if (!canvasRoot && entity.Has<UIRoot>()) {
+        return EntityId{}; // 嵌套 UIRoot 独立成段
+    }
+    if (const auto* children = tree.ChildrenOf(entity)) {
+        for (auto it = children->rbegin(); it != children->rend(); ++it) {
+            if (EntityId hit = PickWorldRootRecursive(**it, tree, uiPoint, false);
+                !hit.IsNull()) {
+                return hit;
+            }
+        }
+    }
+    return HitTestUIEntityUISpace(entity, uiPoint) ? entity.id : EntityId{};
+}
+
+// 世界空间画布变换装饰器：把 UI 单位的精灵/四边形按画布平面（平移 + 等比缩放 + 绕视轴旋转）
+// 映射到世界坐标后转发。与 GuiClipRenderer 组合使用：内层做世界变换、外层按 UI 单位裁剪。
+class GuiCanvasTransformRenderer final : public IRenderer2D {
+public:
+    GuiCanvasTransformRenderer(IRenderer2D& inner, const glm::vec2& origin, const glm::vec2& pivot,
+                               float perUnit, float rotation)
+        : m_Inner(inner),
+          m_Origin(origin),
+          m_Pivot(pivot),
+          m_Per(perUnit > 0.00001f ? perUnit : 1.0f),
+          m_Rotation(rotation) {}
+
+    void BeginScene(const Camera2D& camera) override { m_Inner.BeginScene(camera); }
+
+    void DrawSprite(const Sprite& sprite) override {
+        Sprite out = sprite;
+        const glm::vec2 rel = (sprite.position - m_Pivot) * m_Per;
+        const float c = std::cos(m_Rotation);
+        const float s = std::sin(m_Rotation);
+        out.position = m_Origin + glm::vec2{rel.x * c - rel.y * s, rel.x * s + rel.y * c};
+        out.size = sprite.size * m_Per;
+        out.rotation = sprite.rotation + m_Rotation;
+        m_Inner.DrawSprite(out);
+    }
+
+    void DrawQuad(const glm::vec2& center, const glm::vec2& size, const glm::vec4& color,
+                  u8 layer = 0, u16 order = 0) override {
+        const glm::vec2 rel = (center - m_Pivot) * m_Per;
+        const float c = std::cos(m_Rotation);
+        const float s = std::sin(m_Rotation);
+        const glm::vec2 pos = m_Origin + glm::vec2{rel.x * c - rel.y * s, rel.x * s + rel.y * c};
+        m_Inner.DrawQuad(pos, size * m_Per, color, layer, order);
+    }
+
+    u16 AllocateOrderRange(u16 count) override { return m_Inner.AllocateOrderRange(count); }
+    void EndScene() override { m_Inner.EndScene(); }
+    [[nodiscard]] const Renderer2DStats& Stats() const noexcept override { return m_Inner.Stats(); }
+    [[nodiscard]] bool IsValid() const noexcept override { return m_Inner.IsValid(); }
+
+private:
+    IRenderer2D& m_Inner;
+    glm::vec2 m_Origin;
+    glm::vec2 m_Pivot;
+    float m_Per;
+    float m_Rotation;
+};
 
 } // namespace
 
@@ -480,7 +789,24 @@ void RenderTree(Entity& entity, const UiTree& tree, GuiRenderContext& ctx, bool 
         ctx.hasGraphic = entity.Has<UGraphic>();
         ctx.tint = interactive != nullptr ? interactive->StateTint(entity.id)
                                           : glm::vec4{1.0f, 1.0f, 1.0f, 1.0f};
-        if (const auto* graphic = entity.Get<UGraphic>()) {
+        // P2-E1：SpriteSwap 过渡——按状态切换本实体 UIImage 的运行时贴图。
+        if (interactive != nullptr && interactive->transition == UITransitionMode::SpriteSwap) {
+            if (auto* image = entity.Get<UIImage>()) {
+                const ITexture* picked = interactive->SpriteForState(interactive->State(entity.id));
+                if (picked != nullptr) {
+                    image->texture = picked;
+                }
+            }
+        }
+        if (entity.Has<UIShadow>()) {
+            entity.Get<UIShadow>()->DrawBehind(ctx, entity, layout->worldRect);
+        }
+        if (entity.Has<UIOutline>()) {
+            entity.Get<UIOutline>()->DrawBehind(ctx, entity, layout->worldRect);
+        }
+        const bool maskedOut =
+            entity.Has<UIRectMask>() && !entity.Get<UIRectMask>()->showMaskGraphic;
+        if (const auto* graphic = entity.Get<UGraphic>(); graphic != nullptr && !maskedOut) {
             graphic->Draw(ctx, layout->worldRect);
         }
         if (interactive != nullptr) {
@@ -567,41 +893,61 @@ Camera2D MakeCanvasCamera(const Extent2D& viewport, float scale) {
     return camera;
 }
 
-void UpdateLayout(Scene& scene) {
+void UpdateLayout(Scene& scene, TextRenderer* textRenderer) {
     UiTree tree;
-    UpdateLayout(scene, tree);
+    UpdateLayout(scene, tree, textRenderer);
 }
 
-void UpdateLayout(Scene& scene, UiTree& tree) {
+void UpdateLayout(Scene& scene, UiTree& tree, TextRenderer* textRenderer) {
     tree.Rebuild(scene);
-    ApplyLayout(scene, tree);
+    ApplyLayout(scene, tree, textRenderer);
     ApplyClips(tree);
 }
 
-void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer, u8 layer) {
+void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer, u8 layer,
+              const Camera2D* worldCamera) {
     const Extent2D viewport = UISystem::Viewport();
     if (viewport.IsEmpty() || !renderer.IsValid()) {
         return;
     }
 
     UiTree tree;
-    UpdateLayout(scene, tree);
+    UpdateLayout(scene, tree, textRenderer);
 
-    // 每个 UIRoot 独立成一段（M8.4 起 renderMode 形式化，本期恒 Overlay：屏幕空间叠加，
-    // 永远画在世界段之后；Camera Space / World Space 属扩展位，届时在这里按模式分支）。
     for (Entity* rootEntity : tree.roots) {
         const auto* root = rootEntity->Get<UIRoot>();
         if (root == nullptr || !rootEntity->active) {
             continue;
         }
-        const float scale = root->runtimeScale > 0.0f ? root->runtimeScale : 1.0f;
-        const Camera2D camera = MakeCanvasCamera(viewport, scale);
         const ITexture* fallback = root->defaultTexture;
         if (fallback != nullptr &&
             (!fallback->IsValid() || fallback->Width() <= 0 || fallback->Height() <= 0)) {
             fallback = nullptr;
         }
 
+        if (root->renderMode == UIRootRenderMode::WorldSpace) {
+            // 世界空间：无世界相机时跳过（3D 视图由 RenderUIWorld3D 负责，2D 视图由 E5 路径负责）。
+            if (worldCamera == nullptr || !root->worldPlaneValid) {
+                continue;
+            }
+            GuiCanvasTransformRenderer xform(renderer, root->worldOrigin, root->worldPivot,
+                                             root->worldPerUnit, root->worldRotation);
+            GuiClipRenderer clipRenderer(xform);
+            clipRenderer.BeginScene(*worldCamera);
+            GuiRenderContext ctx;
+            ctx.renderer = &clipRenderer;
+            ctx.textRenderer = textRenderer;
+            ctx.clipper = &clipRenderer;
+            ctx.layer = layer;
+            ctx.rootDefaultTexture = fallback;
+            RenderTree(*rootEntity, tree, ctx, true);
+            clipRenderer.EndScene();
+            continue;
+        }
+
+        // Overlay：独立屏幕空间相机段（现状不变）。
+        const float scale = root->runtimeScale > 0.0f ? root->runtimeScale : 1.0f;
+        const Camera2D camera = MakeCanvasCamera(viewport, scale);
         GuiClipRenderer clipRenderer(renderer);
         clipRenderer.BeginScene(camera);
         GuiRenderContext ctx;
@@ -615,6 +961,120 @@ void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer, u
     }
 }
 
+// 收集器：把 TextRenderer 通过 IRenderer2D 提交的字形 Sprite 记录下来（不真正绘制），
+// 供 3D 文本逐字形转成 3D 四边形。仅 E6.2 内部使用。
+class GuiSpriteCollector final : public IRenderer2D {
+public:
+    std::vector<Sprite> sprites;
+
+    void BeginScene(const Camera2D& camera) override { (void)camera; }
+    void DrawSprite(const Sprite& sprite) override { sprites.push_back(sprite); }
+    void DrawQuad(const glm::vec2& center, const glm::vec2& size, const glm::vec4& color,
+                  u8 layer = 0, u16 order = 0) override {
+        Sprite s;
+        s.position = center;
+        s.size = size;
+        s.tint = color;
+        s.layer = layer;
+        s.order = order;
+        sprites.push_back(s);
+    }
+    u16 AllocateOrderRange(u16 count) override { (void)count; return 0; }
+    void EndScene() override {}
+    [[nodiscard]] const Renderer2DStats& Stats() const noexcept override {
+        static Renderer2DStats stats;
+        return stats;
+    }
+    [[nodiscard]] bool IsValid() const noexcept override { return true; }
+};
+
+void RenderUIWorld3D(Scene& scene, IRenderer3D& renderer, const Mesh& unitQuad,
+                     TextRenderer* textRenderer) {
+    if (!renderer.IsValid() || !unitQuad.IsValid()) {
+        return;
+    }
+    UiTree tree;
+    UpdateLayout(scene, tree, textRenderer);
+
+    for (Entity* rootEntity : tree.roots) {
+        const auto* root = rootEntity->Get<UIRoot>();
+        if (root == nullptr || !rootEntity->active ||
+            root->renderMode != UIRootRenderMode::WorldSpace) {
+            continue;
+        }
+        const float refX = root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
+        const float refY = root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
+        const float ws = root->worldScale > 0.00001f ? root->worldScale : 0.01f;
+        const glm::mat4 canvasWorld = rootEntity->transform.WorldMatrix();
+        const ITexture* rootTex = root->defaultTexture;
+
+        std::function<void(Entity&)> walk = [&](Entity& e) {
+            if (!e.active) {
+                return;
+            }
+            if (&e != rootEntity && e.Has<UIRoot>()) {
+                return; // 嵌套 UIRoot 独立成段
+            }
+            if (const auto* layout = e.Get<UILayout>();
+                layout != nullptr && layout->layoutValid && !layout->worldRect.IsEmpty()) {
+                if (const auto* image = e.Get<UIImage>()) {
+                    const Rect r = layout->worldRect;
+                    const glm::vec2 centerUi{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+                    // UI(左上原点, y 向下) → 画布平面局部(3D y 向上)：x 居中、y 取反。
+                    const glm::vec3 local{(centerUi.x - refX * 0.5f) * ws,
+                                          -(centerUi.y - refY * 0.5f) * ws, 0.0f};
+                    const glm::vec3 scl{r.width * ws, r.height * ws, 1.0f};
+                    const glm::mat4 model = canvasWorld * glm::translate(glm::mat4(1.0f), local) *
+                                            glm::scale(glm::mat4(1.0f), scl);
+                    const ITexture* tex = image->texture != nullptr ? image->texture : rootTex;
+                    renderer.DrawMesh(unitQuad, model, tex, image->color);
+                } else if (const auto* text = e.Get<UIText>()) {
+                    // E6.2：复用 TextRenderer 排版，用 IRenderer2D 收集器抓字形四边形，逐字转 3D。
+                    if (textRenderer != nullptr && text->font != nullptr &&
+                        text->fontTexture != nullptr) {
+                        const Rect r = layout->worldRect;
+                        textRenderer->SetFont(text->font, text->fontTexture);
+                        TextStyle style;
+                        const int pixelSize = text->font->PixelSize();
+                        style.scale = (pixelSize > 0 && text->size > 0.0f)
+                                          ? (text->size / static_cast<float>(pixelSize))
+                                          : 1.0f;
+                        if (!(style.scale > 0.0f)) {
+                            style.scale = 1.0f;
+                        }
+                        style.color = text->color;
+                        style.align = text->align;
+                        style.wrapWidth = r.width > 0.0f ? r.width : 0.0f;
+                        style.layer = 0;
+                        GuiSpriteCollector collector;
+                        textRenderer->Draw(collector, text->text, glm::vec2{r.x, r.y}, style);
+                        for (const Sprite& glyph : collector.sprites) {
+                            if (glyph.texture == nullptr) {
+                                continue;
+                            }
+                            const glm::vec2 centerUi = glyph.position;
+                            const glm::vec3 local{(centerUi.x - refX * 0.5f) * ws,
+                                                  -(centerUi.y - refY * 0.5f) * ws, 0.0f};
+                            const glm::vec3 scl{glyph.size.x * ws, glyph.size.y * ws, 1.0f};
+                            const glm::mat4 gmodel =
+                                canvasWorld * glm::translate(glm::mat4(1.0f), local) *
+                                glm::scale(glm::mat4(1.0f), scl);
+                            renderer.DrawMeshUV(unitQuad, gmodel, glyph.texture, glyph.tint,
+                                                glyph.uv);
+                        }
+                    }
+                }
+            }
+            if (const auto* children = tree.ChildrenOf(e)) {
+                for (Entity* child : *children) {
+                    walk(*child);
+                }
+            }
+        };
+        walk(*rootEntity);
+    }
+}
+
 EntityId PickUIEntity(Scene& scene, const glm::vec2& viewportPx) {
     UiTree tree;
     UpdateLayout(scene, tree);
@@ -622,6 +1082,70 @@ EntityId PickUIEntity(Scene& scene, const glm::vec2& viewportPx) {
     std::vector<EntityId> hits;
     CollectUIHits(tree, viewportPx, hits);
     return hits.empty() ? EntityId{} : hits.front();
+}
+
+EntityId PickUIEntityWorld(Scene& scene, const glm::vec2& worldPoint) {
+    UiTree tree;
+    UpdateLayout(scene, tree);
+
+    for (auto rootIt = tree.roots.rbegin(); rootIt != tree.roots.rend(); ++rootIt) {
+        Entity* rootEntity = *rootIt;
+        const auto* root = rootEntity->Get<UIRoot>();
+        if (root == nullptr || !rootEntity->active ||
+            root->renderMode != UIRootRenderMode::WorldSpace || !root->worldPlaneValid) {
+            continue;
+        }
+        // 世界点 → 画布 UI 空间（逆变换，与 GuiCanvasTransformRenderer 正变换互逆）。
+        const float c = std::cos(-root->worldRotation);
+        const float s = std::sin(-root->worldRotation);
+        const glm::vec2 d = (worldPoint - root->worldOrigin) / root->worldPerUnit;
+        const glm::vec2 uiPoint = glm::vec2{d.x * c - d.y * s, d.x * s + d.y * c} + root->worldPivot;
+        if (EntityId hit = PickWorldRootRecursive(*rootEntity, tree, uiPoint, true); !hit.IsNull()) {
+            return hit;
+        }
+    }
+    return EntityId{};
+}
+
+EntityId PickUIEntityWorld3D(Scene& scene, const glm::vec3& rayOrigin, const glm::vec3& rayDir) {
+    UiTree tree;
+    UpdateLayout(scene, tree);
+
+    for (auto rootIt = tree.roots.rbegin(); rootIt != tree.roots.rend(); ++rootIt) {
+        Entity* rootEntity = *rootIt;
+        const auto* root = rootEntity->Get<UIRoot>();
+        if (root == nullptr || !rootEntity->active ||
+            root->renderMode != UIRootRenderMode::WorldSpace) {
+            continue;
+        }
+        const float refX = root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
+        const float refY = root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
+        const float ws = root->worldScale > 0.00001f ? root->worldScale : 0.01f;
+        const glm::mat4 canvasWorld = rootEntity->transform.WorldMatrix();
+        const glm::vec3 planePoint = glm::vec3(canvasWorld * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        glm::vec3 normal = glm::vec3(canvasWorld * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
+        const float nLen = glm::length(normal);
+        if (!(nLen > 1.0e-8f)) {
+            continue;
+        }
+        normal /= nLen;
+        const float denom = glm::dot(rayDir, normal);
+        if (std::abs(denom) < 1.0e-6f) {
+            continue; // 射线与画布平行
+        }
+        const float tHit = glm::dot(planePoint - rayOrigin, normal) / denom;
+        if (tHit < 0.0f) {
+            continue; // 交点在射线后方
+        }
+        const glm::vec3 hitWorld = rayOrigin + rayDir * tHit;
+        const glm::vec4 localM = glm::inverse(canvasWorld) * glm::vec4(hitWorld, 1.0f);
+        // localM.x=(ui.x-ref/2)*ws；localM.y=-(ui.y-ref/2)*ws
+        const glm::vec2 uiPoint{localM.x / ws + refX * 0.5f, -localM.y / ws + refY * 0.5f};
+        if (EntityId hit = PickWorldRootRecursive(*rootEntity, tree, uiPoint, true); !hit.IsNull()) {
+            return hit;
+        }
+    }
+    return EntityId{};
 }
 
 } // namespace gs::gui

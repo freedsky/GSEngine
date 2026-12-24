@@ -1,12 +1,19 @@
 #include "framework/gui/UIInteractive.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include "framework/Components.h"
 #include "framework/gui/UISystem.h"
 
 namespace gs::gui {
 namespace {
+
+double NowSeconds() {
+    using Clock = std::chrono::steady_clock;
+    static const Clock::time_point start = Clock::now();
+    return std::chrono::duration<double>(Clock::now() - start).count();
+}
 
 glm::vec4 StateTintRatio(const glm::vec4& stateColor, const glm::vec4& baseColor) {
     const auto ratio = [](float numerator, float denominator) {
@@ -35,16 +42,89 @@ UIInteractionState UIInteractive::State(const EntityId& id) const {
 }
 
 glm::vec4 UIInteractive::StateColor(const EntityId& id) const {
-    switch (State(id)) {
+    const UIInteractionState st = State(id);
+    glm::vec4 target;
+    switch (st) {
     case UIInteractionState::Highlighted:
-        return highlightedColor;
+        target = highlightedColor;
+        break;
     case UIInteractionState::Pressed:
-        return pressedColor;
+        target = pressedColor;
+        break;
     case UIInteractionState::Disabled:
-        return disabledColor;
+        target = disabledColor;
+        break;
     case UIInteractionState::Normal:
     default:
-        return normalColor;
+        target = normalColor;
+        break;
+    }
+    if (transition != UITransitionMode::Tween) {
+        return target;
+    }
+    const double now = NowSeconds();
+    if (!tweenInit) {
+        tweenInit = true;
+        tweenLastState = st;
+        tweenLastTarget = target;
+        tweenFromColor = target;
+        tweenEnterSeconds = now;
+        return target;
+    }
+    if (st != tweenLastState) {
+        const double dur0 = tweenDurationSeconds > 0.0001f ? tweenDurationSeconds : 0.0001f;
+        float pu = static_cast<float>(std::clamp((now - tweenEnterSeconds) / dur0, 0.0, 1.0));
+        pu = pu * pu * (3.0f - 2.0f * pu);
+        tweenFromColor = glm::mix(tweenFromColor, tweenLastTarget, pu);
+        tweenLastState = st;
+        tweenLastTarget = target;
+        tweenEnterSeconds = now;
+    }
+    const double dur = tweenDurationSeconds > 0.0001f ? tweenDurationSeconds : 0.0001f;
+    float u = static_cast<float>(std::clamp((now - tweenEnterSeconds) / dur, 0.0, 1.0));
+    u = u * u * (3.0f - 2.0f * u);
+    return glm::mix(tweenFromColor, target, u);
+}
+
+const char* UITransitionModeToString(UITransitionMode mode) noexcept {
+    switch (mode) {
+    case UITransitionMode::SpriteSwap:
+        return "spriteSwap";
+    case UITransitionMode::Tween:
+        return "tween";
+    case UITransitionMode::ColorTint:
+    default:
+        return "colorTint";
+    }
+}
+
+bool ParseUITransitionMode(std::string_view text, UITransitionMode& out) noexcept {
+    if (text == "colorTint" || text == "color") {
+        out = UITransitionMode::ColorTint;
+        return true;
+    }
+    if (text == "spriteSwap" || text == "sprite") {
+        out = UITransitionMode::SpriteSwap;
+        return true;
+    }
+    if (text == "tween") {
+        out = UITransitionMode::Tween;
+        return true;
+    }
+    return false;
+}
+
+const gs::ITexture* UIInteractive::SpriteForState(UIInteractionState state) const {
+    switch (state) {
+    case UIInteractionState::Highlighted:
+        return highlightedTexture != nullptr ? highlightedTexture : normalTexture;
+    case UIInteractionState::Pressed:
+        return pressedTexture != nullptr ? pressedTexture : normalTexture;
+    case UIInteractionState::Disabled:
+        return disabledTexture != nullptr ? disabledTexture : normalTexture;
+    case UIInteractionState::Normal:
+    default:
+        return normalTexture;
     }
 }
 
@@ -58,6 +138,12 @@ void UIInteractive::ToJson(nlohmann::json& out) const {
     component_detail::WriteColor(out, "highlightedColor", highlightedColor);
     component_detail::WriteColor(out, "pressedColor", pressedColor);
     component_detail::WriteColor(out, "disabledColor", disabledColor);
+    out["transition"] = UITransitionModeToString(transition);
+    out["tween"] = tweenDurationSeconds;
+    out["normalSprite"] = normalSprite;
+    out["highlightedSprite"] = highlightedSprite;
+    out["pressedSprite"] = pressedSprite;
+    out["disabledSprite"] = disabledSprite;
 }
 
 bool UIInteractive::FromJson(const nlohmann::json& in) {
@@ -69,6 +155,17 @@ bool UIInteractive::FromJson(const nlohmann::json& in) {
     component_detail::ReadColor(in, "highlightedColor", highlightedColor);
     component_detail::ReadColor(in, "pressedColor", pressedColor);
     component_detail::ReadColor(in, "disabledColor", disabledColor);
+    if (const auto it = in.find("transition"); it != in.end() && it->is_string()) {
+        UITransitionMode parsed = transition;
+        if (ParseUITransitionMode(it->get<std::string>(), parsed)) {
+            transition = parsed;
+        }
+    }
+    component_detail::ReadFloat(in, "tween", tweenDurationSeconds);
+    component_detail::ReadString(in, "normalSprite", normalSprite);
+    component_detail::ReadString(in, "highlightedSprite", highlightedSprite);
+    component_detail::ReadString(in, "pressedSprite", pressedSprite);
+    component_detail::ReadString(in, "disabledSprite", disabledSprite);
     return true;
 }
 

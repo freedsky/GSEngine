@@ -1,7 +1,7 @@
 // GSEngine 编辑器入口：Application + EditorLayer。
 //
 // 参数：
-//   --api=opengl   仅接受 opengl（编辑器一期强制 OpenGL：imgui_impl_vulkan 尚未编入）
+//   --api=gl|vulkan|auto   图形后端（默认 opengl；auto 由引擎按可用性选择）
 //   --open=<path>  启动后打开的场景路径（相对 assets/ 或绝对路径）
 //   --project=<dir> 项目模式（M4）：资源根=<dir>/assets（进程内 GS_ASSETS），
 //                  editor.settings.json 与 imgui.ini 落 <dir>/.editor，场景保存全在项目内
@@ -41,6 +41,7 @@ int main(int argc, char** argv) {
     double fixedDt = 1.0 / 60.0;
     bool hasMaxFixedSteps = false;
     int maxFixedSteps = 5;
+    gs::GraphicsApi requestedApi = gs::GraphicsApi::OpenGL; // 默认 GL（不传 --api 行为不变）
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         constexpr std::string_view kApiPrefix = "--api=";
@@ -51,11 +52,16 @@ int main(int argc, char** argv) {
 
         if (arg.starts_with(kApiPrefix)) {
             const std::string_view value = arg.substr(kApiPrefix.size());
-            // 编辑器一期只有 OpenGL 后端（imgui_impl_vulkan 未编入）：无论传什么，
-            // 宁可启动前给出明确提示，也不让编辑器带着「界面不显示」运行。
-            if (value != "opengl" && value != "gl") {
-                GS_LOG_WARN("编辑器一期仅支持 OpenGL，忽略 --api={} 并强制使用 OpenGL",
+            if (value == "opengl" || value == "gl") {
+                requestedApi = gs::GraphicsApi::OpenGL;
+            } else if (value == "vulkan" || value == "vk") {
+                requestedApi = gs::GraphicsApi::Vulkan;
+            } else if (value == "auto") {
+                requestedApi = gs::GraphicsApi::Auto;
+            } else {
+                GS_LOG_WARN("无法识别的 --api={}（支持 gl/vulkan/auto），回退 OpenGL",
                             std::string{value});
+                requestedApi = gs::GraphicsApi::OpenGL;
             }
         } else if (arg.starts_with(kOpenPrefix)) {
             sceneToOpen = std::string{arg.substr(kOpenPrefix.size())};
@@ -115,7 +121,7 @@ int main(int argc, char** argv) {
             .virtualWidth = 0,
             .virtualHeight = 0,
             .depthBuffer = false,
-            .api = gs::GraphicsApi::OpenGL,
+            .api = requestedApi,
         };
         if (hasFixedDt) {
             config.fixedDt = fixedDt;

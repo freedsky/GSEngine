@@ -55,6 +55,10 @@ public:
     }
     [[nodiscard]] u32 CurrentImageIndex() const noexcept { return m_ImageIndex; }
 
+    // 取（按需创建）交换链默认 render pass 的句柄，供 ImGui VK 后端 Init 使用；
+    // 同时可带出该 pass 的颜色格式。失败返回 VK_NULL_HANDLE。
+    [[nodiscard]] VkRenderPass GetOrCreateDefaultRenderPass(VkFormat* formatOut = nullptr);
+
     // 在当前帧命令缓冲上开启离屏 render pass（loadOp=CLEAR，clearValues 由 FBO 给出：
     // 第 1 项是颜色清屏值，带深度的 FBO 第 2 项是 depthStencil.depth），
     // 并把设备视口设为 FBO 尺寸（对应 GLFramebuffer::Bind 里的 glViewport(0,0,w,h)）。

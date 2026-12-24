@@ -37,6 +37,7 @@ public:
 
     // 供 VKRenderer2D 切换纹理时绑定 set 0。
     [[nodiscard]] VkDescriptorSet DescriptorSet() const noexcept { return m_DescriptorSet; }
+    [[nodiscard]] VkImageView ImageView() const noexcept { return m_ImageView; }
 
 private:
     struct ImageResource {

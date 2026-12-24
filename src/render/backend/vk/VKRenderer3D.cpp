@@ -67,11 +67,18 @@ public:
     void BeginScene(const Camera3D& camera) override;
     void DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
                   const glm::vec4& tint) override;
+    void DrawMeshUV(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
+                    const glm::vec4& tint, const Rect& uvRect) override;
     void EndScene() override;
     void SetBatching(bool enabled) override;
     [[nodiscard]] bool BatchingEnabled() const noexcept override {
         return m_BatchingEnabled && m_InstancedShader != nullptr;
     }
+    // UI 3D 状态（接线自 Renderer3DFactory::CreateUIRenderer3D）：
+    //   alpha 混合开（SRC_ALPHA / ONE_MINUS_SRC_ALPHA）、深度写关、深度比较切 LEQUAL；
+    //   管线状态在 Vulkan 里是烘焙的，变更时清空管线缓存按新状态重建。
+    void SetAlphaBlend(bool enabled) override;
+    void SetDepthWrite(bool enabled) override;
 
     [[nodiscard]] const Renderer3DStats& Stats() const noexcept override { return m_Stats; }
     [[nodiscard]] bool IsValid() const noexcept override { return m_Valid; }
@@ -81,6 +88,8 @@ private:
         VkRenderPass pass = VK_NULL_HANDLE;
         VkFormat format = VK_FORMAT_UNDEFINED;
         bool instanced = false;
+        bool blend = false;
+        bool depthWrite = true;
         VkPipeline pipeline = VK_NULL_HANDLE;
     };
 
@@ -94,8 +103,10 @@ private:
     void DestroyCachedPipelines();
 
     void FlushPending();
+    void Enqueue(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
+                 const glm::vec4& tint, const Rect& uv);
     void DrawSingle(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
-                    const glm::vec4& tint, VkRenderPass pass, VkFormat format,
+                    const glm::vec4& tint, const Rect& uv, VkRenderPass pass, VkFormat format,
                     VkCommandBuffer cmd);
     // 返回 false 表示实例化路径不可用（未配置/变体或管线创建失败），调用方退回逐物体绘制。
     [[nodiscard]] bool DrawInstancedBatch(const Mesh& mesh, const ITexture* texture,
@@ -107,7 +118,7 @@ private:
     VKContext* m_Context = nullptr;
     VKDevice* m_Device = nullptr;
 
-    std::unique_ptr<VKShader> m_Shader;            // Mesh 布局（push constant 144 字节）
+    std::unique_ptr<VKShader> m_Shader;            // Mesh/UI 布局（144 / 160 字节 push constant）
     std::unique_ptr<VKShader> m_InstancedShader;   // 可选：MeshInstanced 布局（64 字节）
     std::shared_ptr<VKTexture> m_WhiteTexture;     // texture == nullptr 时的 1×1 白纹理
     std::shared_ptr<IVertexBuffer> m_InstanceBuffer;   // Dynamic：每帧整块上传实例数据
@@ -130,6 +141,9 @@ private:
     bool m_Valid = false;
     bool m_InScene = false;
     bool m_BatchingEnabled = true;
+    bool m_AlphaBlend = false;
+    bool m_DepthWrite = true;
+    bool m_IsUiShader = false; // ui 着色器才有 u_UvRect；mesh 着色器不写该 uniform
 };
 
 VKRenderer3D::VKRenderer3D(VKContext& context, VKDevice& device, const ShaderSource& meshShader,
@@ -146,10 +160,22 @@ VKRenderer3D::VKRenderer3D(VKContext& context, VKDevice& device, const ShaderSou
         return;
     }
 
-    // Mesh 布局：set 0 纹理 + push constant { u_ViewProjection, u_Model, u_Tint }。
-    m_Shader = std::make_unique<VKShader>(context, meshShader, VKShaderKind::Mesh);
+    m_IsUiShader = (meshShader.name == "ui");
+    if (m_IsUiShader &&
+        context.DeviceProperties().limits.maxPushConstantsSize < kUiPushConstantBytes) {
+        GS_LOG_ERROR("Renderer3D: 设备 maxPushConstantsSize={} 小于 UI 布局所需的 {} 字节",
+                     context.DeviceProperties().limits.maxPushConstantsSize,
+                     kUiPushConstantBytes);
+        return;
+    }
+
+    // Mesh 布局：set 0 纹理 + push constant { u_ViewProjection, u_Model, u_Tint }；
+    // UI 布局：再追加 u_UvRect（逐字形子 UV）。
+    m_Shader = std::make_unique<VKShader>(context, meshShader,
+                                          m_IsUiShader ? VKShaderKind::UI : VKShaderKind::Mesh);
     if (!m_Shader->IsValid()) {
-        GS_LOG_ERROR("Renderer3D: 网格着色器创建失败（Vulkan 需要有效 SPIR-V）");
+        GS_LOG_ERROR("Renderer3D: {}着色器创建失败（Vulkan 需要有效 SPIR-V）",
+                     m_IsUiShader ? "UI " : "网格");
         m_Shader.reset();
         return;
     }
@@ -193,9 +219,10 @@ VKRenderer3D::VKRenderer3D(VKContext& context, VKDevice& device, const ShaderSou
     m_PipelineGeneration = context.SwapchainGeneration();
     m_Valid = true;
     GS_LOG_INFO(
-        "Renderer3D 已就绪 | 深度测试 + 单方向光 Lambert | 顶点 {} 字节 | Vulkan 管线按目标 "
-        "pass/格式缓存 | 自动合批 {}",
-        sizeof(MeshVertex), m_InstancedShader ? "开（实例化管线）" : "关（逐物体绘制）");
+        "Renderer3D 已就绪 | {} | Vulkan 管线按目标 pass/格式/状态缓存 | 自动合批 {}",
+        m_IsUiShader ? "UI 着色器（alpha 混合 / 深度写关 / LEQUAL）"
+                     : "深度测试 + 单方向光 Lambert",
+        m_InstancedShader ? "开（实例化管线）" : "关（逐物体绘制）");
 }
 
 VKRenderer3D::~VKRenderer3D() {
@@ -217,6 +244,22 @@ void VKRenderer3D::SetBatching(bool enabled) {
     m_BatchingEnabled = enabled;
 }
 
+void VKRenderer3D::SetAlphaBlend(bool enabled) {
+    if (m_AlphaBlend == enabled) {
+        return;
+    }
+    m_AlphaBlend = enabled;
+    DestroyCachedPipelines(); // 混合/深度比较状态烘焙在管线里，旧管线作废
+}
+
+void VKRenderer3D::SetDepthWrite(bool enabled) {
+    if (m_DepthWrite == enabled) {
+        return;
+    }
+    m_DepthWrite = enabled;
+    DestroyCachedPipelines();
+}
+
 void VKRenderer3D::BeginScene(const Camera3D& camera) {
     if (!m_Valid) {
         return;
@@ -230,6 +273,16 @@ void VKRenderer3D::BeginScene(const Camera3D& camera) {
 
 void VKRenderer3D::DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
                             const glm::vec4& tint) {
+    Enqueue(mesh, texture, model, tint, Rect{0.0f, 0.0f, 1.0f, 1.0f});
+}
+
+void VKRenderer3D::DrawMeshUV(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
+                              const glm::vec4& tint, const Rect& uvRect) {
+    Enqueue(mesh, texture, model, tint, uvRect);
+}
+
+void VKRenderer3D::Enqueue(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
+                           const glm::vec4& tint, const Rect& uv) {
     if (!m_Valid || m_Context == nullptr || m_Device == nullptr) {
         return;
     }
@@ -276,6 +329,7 @@ void VKRenderer3D::DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITex
     pending.texture = resolvedTexture;
     pending.model = model;
     pending.tint = tint;
+    pending.uv = uv;
     pending.sequence = ++m_NextSequence;
     m_Pending.push_back(pending);
 }
@@ -349,8 +403,8 @@ VKVertexArray* VKRenderer3D::GetInstancedArray(const Mesh& mesh) {
 }
 
 void VKRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
-                              const glm::vec4& tint, VkRenderPass pass, VkFormat format,
-                              VkCommandBuffer cmd) {
+                              const glm::vec4& tint, const Rect& uv, VkRenderPass pass,
+                              VkFormat format, VkCommandBuffer cmd) {
     if (!mesh.IsValid() || texture == nullptr || cmd == VK_NULL_HANDLE) {
         return;
     }
@@ -371,10 +425,13 @@ void VKRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const g
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 
-    // push constant（Mesh 布局）：修正后的 VP + 原样 Model + Tint（一次写入 144 字节）。
+    // push constant：修正后的 VP + 原样 Model + Tint（UI 着色器再追加逐字形 u_UvRect）。
     m_Shader->SetMat4("u_ViewProjection", m_ClipCorrection * m_ViewProjection);
     m_Shader->SetMat4("u_Model", model);
     m_Shader->SetVec4("u_Tint", tint);
+    if (m_IsUiShader) {
+        m_Shader->SetVec4("u_UvRect", glm::vec4{uv.x, uv.y, uv.width, uv.height});
+    }
     m_Shader->PushConstants(cmd);
 
     const VkDeviceSize vertexOffset = 0;
@@ -458,13 +515,13 @@ void VKRenderer3D::FlushPending() {
     }
 
     const bool canBatch = m_BatchingEnabled && m_InstancedShader != nullptr &&
-                          m_InstanceBuffer != nullptr;
+                          m_InstanceBuffer != nullptr && !m_IsUiShader;
     if (!canBatch) {
         for (const PendingMeshDraw& draw : draws) {
             if (draw.mesh == nullptr || draw.texture == nullptr) {
                 continue;
             }
-            DrawSingle(*draw.mesh, draw.texture, draw.model, draw.tint, pass, format, cmd);
+            DrawSingle(*draw.mesh, draw.texture, draw.model, draw.tint, draw.uv, pass, format, cmd);
         }
         m_Stats.savedDraws = m_Stats.submittedDraws > m_Stats.drawCalls
                                  ? m_Stats.submittedDraws - m_Stats.drawCalls
@@ -501,7 +558,8 @@ void VKRenderer3D::FlushPending() {
         }
         // 单实例批或实例化路径不可用：走原逐物体管线（画面与合批前完全一致）。
         for (const MeshInstance& instance : batch.instances) {
-            DrawSingle(*batch.mesh, batch.texture, instance.model, instance.tint, pass, format, cmd);
+            DrawSingle(*batch.mesh, batch.texture, instance.model, instance.tint,
+                       Rect{0.0f, 0.0f, 1.0f, 1.0f}, pass, format, cmd);
         }
     }
     m_Stats.savedDraws = m_Stats.submittedDraws > m_Stats.drawCalls
@@ -528,7 +586,8 @@ VkPipeline VKRenderer3D::GetOrCreatePipeline(VkRenderPass pass, VkFormat format,
     }
 
     for (const PipelineEntry& entry : m_Pipelines) {
-        if (entry.pass == pass && entry.format == format && entry.instanced == instanced) {
+        if (entry.pass == pass && entry.format == format && entry.instanced == instanced &&
+            entry.blend == m_AlphaBlend && entry.depthWrite == m_DepthWrite) {
             return entry.pipeline;
         }
     }
@@ -547,6 +606,8 @@ VkPipeline VKRenderer3D::GetOrCreatePipeline(VkRenderPass pass, VkFormat format,
     entry.pass = pass;
     entry.format = format;
     entry.instanced = instanced;
+    entry.blend = m_AlphaBlend;
+    entry.depthWrite = m_DepthWrite;
     entry.pipeline = pipeline;
     m_Pipelines.push_back(entry);
     return pipeline;
@@ -590,6 +651,12 @@ VkPipeline VKRenderer3D::CreatePipeline(VkRenderPass pass, VkFormat format,
 
         attributes.reserve(vertexAttributes.size());
         for (const VertexAttribute& attribute : vertexAttributes) {
+            // UI 着色器只用位置(0) + UV(2)，不消费法线(1)；Vulkan 校验层会告警
+            // "Vertex attribute at location 1 not consumed by vertex shader"，这里不为 UI
+            // 管线声明该属性（共享的 UI 单位四边形网格仍带法线数据，只是不绑定进管线）。
+            if (m_IsUiShader && attribute.location == 1) {
+                continue;
+            }
             VkVertexInputAttributeDescription description{};
             description.location = attribute.location;
             description.binding = 0;
@@ -662,24 +729,35 @@ VkPipeline VKRenderer3D::CreatePipeline(VkRenderPass pass, VkFormat format,
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     multisample.sampleShadingEnable = VK_FALSE;
 
-    // 3D 核心：深度测试 + 深度写入，LESS（Vulkan NDC z ∈ [0,1]，越小越近）。
+    // 3D 核心：深度测试开；写入/比较按状态（默认写深度 + LESS；UI 透明队列：不写深度 +
+    // LEQUAL，与 GL 的 glDepthMask/glDepthFunc 约定一一对应）。Vulkan NDC z ∈ [0,1]，越小越近。
     VkPipelineDepthStencilStateCreateInfo depthStencil{};
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthStencil.depthTestEnable = VK_TRUE;
-    depthStencil.depthWriteEnable = VK_TRUE;
-    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    depthStencil.depthWriteEnable = m_DepthWrite ? VK_TRUE : VK_FALSE;
+    depthStencil.depthCompareOp = m_AlphaBlend ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
     depthStencil.depthBoundsTestEnable = VK_FALSE;
     depthStencil.stencilTestEnable = VK_FALSE;
 
-    // 不透明阶段：混合关闭（与 GL BeginScene 的 glDisable(GL_BLEND) 对应）。
+    // 颜色混合：不透明阶段关闭（与 GL BeginScene 的 glDisable(GL_BLEND) 对应）；
+    // UI 阶段开启 SRC_ALPHA / ONE_MINUS_SRC_ALPHA（RGBA 同 GL glBlendFunc）。
     VkPipelineColorBlendAttachmentState blendAttachment{};
-    blendAttachment.blendEnable = VK_FALSE;
-    blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-    blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
-    blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
-    blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-    blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    blendAttachment.blendEnable = m_AlphaBlend ? VK_TRUE : VK_FALSE;
+    if (m_AlphaBlend) {
+        blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+        blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    } else {
+        blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+        blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    }
     blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                      VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 

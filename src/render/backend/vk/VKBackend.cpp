@@ -1,4 +1,7 @@
 #include "render/backend/vk/VKBackend.h"
+#include "render/backend/vk/VKSwapchain.h"
+#include "render/backend/vk/VKFramebuffer.h"
+#include "render/backend/vk/VKTexture.h"
 
 #include "core/Log.h"
 #include "platform/Window.h"
@@ -160,6 +163,76 @@ std::shared_ptr<IVertexArray> VKBackend::CreateVertexArray() {
         return nullptr;
     }
     return vk::CreateVertexArray(*m_Context);
+}
+
+bool VKBackend::QueryInitInfo(IVulkanInterop::InitInfo& out) {
+    if (m_Context == nullptr || !m_Context->IsValid() || m_Device == nullptr) {
+        return false;
+    }
+    out.instance = m_Context->Instance();
+    out.physicalDevice = m_Context->PhysicalDevice();
+    out.device = m_Context->Device();
+    out.graphicsQueueFamily = m_Context->GraphicsFamily();
+    out.graphicsQueue = m_Context->GraphicsQueue();
+    vk::VKSwapchain* swapchain = m_Context->Swapchain();
+    out.imageCount = swapchain != nullptr ? swapchain->ImageCount() : 0;
+    out.minImageCount = out.imageCount;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    out.defaultRenderPass = m_Device->GetOrCreateDefaultRenderPass(&format);
+    return out.defaultRenderPass != nullptr && out.imageCount >= 2;
+}
+
+unsigned long long VKBackend::SwapchainGeneration() const {
+    return m_Context != nullptr ? m_Context->SwapchainGeneration() : 0;
+}
+
+bool VKBackend::WaitIdle() {
+    return m_Context != nullptr && m_Context->WaitIdle();
+}
+
+void* VKBackend::FrameCommandBuffer() {
+    return m_Device != nullptr ? m_Device->FrameCommandBuffer() : nullptr;
+}
+
+void* VKBackend::EnsureDrawPass() {
+    return m_Device != nullptr ? m_Device->EnsureDrawPass() : nullptr;
+}
+
+bool VKBackend::GetTexturePreview(const ITexture* texture, void** imageView, int* layout) {
+    if (texture == nullptr) {
+        return false;
+    }
+    if (const auto* attachment = dynamic_cast<const vk::VKColorAttachment*>(texture)) {
+        const vk::VKFramebuffer* framebuffer = attachment->Owner();
+        if (framebuffer == nullptr || framebuffer->ImageView() == VK_NULL_HANDLE) {
+            return false;
+        }
+        // 只有声明 sampleable 的离屏目标才会在 pass 结束转入 SHADER_READ_ONLY；
+        // 其余目标的实际布局是 COLOR_ATTACHMENT，拿来给 ImGui 采样属于布局不匹配。
+        if (!framebuffer->Sampleable()) {
+            return false;
+        }
+        if (imageView != nullptr) {
+            *imageView = reinterpret_cast<void*>(framebuffer->ImageView());
+        }
+        if (layout != nullptr) {
+            *layout = static_cast<int>(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        return true;
+    }
+    if (const auto* vkTexture = dynamic_cast<const vk::VKTexture*>(texture)) {
+        if (vkTexture->ImageView() == VK_NULL_HANDLE) {
+            return false;
+        }
+        if (imageView != nullptr) {
+            *imageView = reinterpret_cast<void*>(vkTexture->ImageView());
+        }
+        if (layout != nullptr) {
+            *layout = static_cast<int>(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        return true;
+    }
+    return false;
 }
 
 } // namespace gs

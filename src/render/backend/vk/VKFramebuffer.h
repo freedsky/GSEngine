@@ -72,6 +72,7 @@ public:
         return m_DepthImage != VK_NULL_HANDLE;
     }
     [[nodiscard]] int Width() const noexcept override { return m_Width; }
+    [[nodiscard]] bool Sampleable() const noexcept { return m_Sampleable; }
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
     [[nodiscard]] bool IsValid() const noexcept override;
 
@@ -98,6 +99,7 @@ private:
     VkFormat m_Format = VK_FORMAT_R8G8B8A8_UNORM;
     VkFormat m_DepthFormat = VK_FORMAT_UNDEFINED;
     bool m_UseDepth = false;
+    bool m_Sampleable = false; // true：颜色附件 pass 结束转 SHADER_READ_ONLY，供 ImGui 采样
 
     VkRenderPass m_RenderPass = VK_NULL_HANDLE;
     VkFramebuffer m_Framebuffer = VK_NULL_HANDLE;

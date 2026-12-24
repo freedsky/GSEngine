@@ -133,10 +133,10 @@ inline bool RaySlabUnitCube(const glm::vec3& origin, const glm::vec3& dir, float
 // 3D 视图点击拾取：FBO 像素（左上原点、y 向下）→ 世界射线 → 最近命中的 MeshRenderer 实体。
 // 反投影用 Camera3D 的 GL 约定 ViewProjection（不含 VK 修正矩阵）：NDC y = +1 是画面顶部，
 // 对应像素 y 越小 → ndcY = 1 - 2 * (py / height)。
-inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera,
-                                    const glm::vec2& pixel, const gs::Extent2D& fbSize) {
+inline bool MakeCameraRay(const gs::Camera3D& camera, const glm::vec2& pixel,
+                          const gs::Extent2D& fbSize, glm::vec3& outOrigin, glm::vec3& outDir) {
     if (fbSize.width <= 0 || fbSize.height <= 0) {
-        return nullptr;
+        return false;
     }
     const float ndcX = (pixel.x / static_cast<float>(fbSize.width)) * 2.0f - 1.0f;
     const float ndcY = 1.0f - (pixel.y / static_cast<float>(fbSize.height)) * 2.0f;
@@ -144,18 +144,28 @@ inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera
     glm::vec4 nearPoint = inverseVp * glm::vec4{ndcX, ndcY, -1.0f, 1.0f};
     glm::vec4 farPoint = inverseVp * glm::vec4{ndcX, ndcY, 1.0f, 1.0f};
     if (std::abs(nearPoint.w) < 1.0e-8f || std::abs(farPoint.w) < 1.0e-8f) {
-        return nullptr;
+        return false;
     }
     nearPoint /= nearPoint.w;
     farPoint /= farPoint.w;
-    const glm::vec3 origin{nearPoint.x, nearPoint.y, nearPoint.z};
+    outOrigin = glm::vec3{nearPoint.x, nearPoint.y, nearPoint.z};
     const glm::vec3 delta{farPoint.x - nearPoint.x, farPoint.y - nearPoint.y,
                           farPoint.z - nearPoint.z};
-    const float deltaLength = glm::length(delta);
-    if (!(deltaLength > 1.0e-8f)) {
+    const float len = glm::length(delta);
+    if (!(len > 1.0e-8f)) {
+        return false;
+    }
+    outDir = delta / len;
+    return true;
+}
+
+inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera,
+                                    const glm::vec2& pixel, const gs::Extent2D& fbSize) {
+    glm::vec3 origin{};
+    glm::vec3 direction{};
+    if (!MakeCameraRay(camera, pixel, fbSize, origin, direction)) {
         return nullptr;
     }
-    const glm::vec3 direction = delta / deltaLength;
 
     gs::Entity* best = nullptr;
     float bestT = std::numeric_limits<float>::max();
@@ -208,9 +218,24 @@ inline PickAtResult PickEntityAt(gs::Scene& scene, const glm::vec2& mouseFb, boo
         return result;
     }
     if (view3D) {
+        // 先做 3D 世界 UI（射线-平面）拾取，再拾取 3D 网格。
+        glm::vec3 rayOrigin{};
+        glm::vec3 rayDir{};
+        if (MakeCameraRay(camera3D, mouseFb, fbSize, rayOrigin, rayDir)) {
+            result.uiEntity = gs::gui::PickUIEntityWorld3D(scene, rayOrigin, rayDir);
+            if (!result.uiEntity.IsNull()) {
+                return result;
+            }
+        }
         result.worldEntity = PickMeshEntity3D(scene, camera3D, mouseFb, fbSize);
     } else {
-        result.worldEntity = PickSpriteEntity2D(scene, camera2D.ScreenToWorld(mouseFb));
+        // WorldSpace 画布拾取（E5：世界 2D 平面）：屏幕→世界点后逆变换到画布 UI 空间命中。
+        const glm::vec2 worldPoint = camera2D.ScreenToWorld(mouseFb);
+        result.uiEntity = gs::gui::PickUIEntityWorld(scene, worldPoint);
+        if (!result.uiEntity.IsNull()) {
+            return result;
+        }
+        result.worldEntity = PickSpriteEntity2D(scene, worldPoint);
     }
     return result;
 }

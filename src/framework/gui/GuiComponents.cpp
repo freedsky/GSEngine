@@ -23,6 +23,11 @@ void RegisterGuiComponents() {
     SceneSerializer::Register<UIToggleGroup>();
     SceneSerializer::Register<UISlider>();
     SceneSerializer::Register<UIStackLayout>();
+    SceneSerializer::Register<UIGridLayout>();
+    SceneSerializer::Register<UIContentSizeFitter>();
+    SceneSerializer::Register<UIRectMask>();
+    SceneSerializer::Register<UIShadow>();
+    SceneSerializer::Register<UIOutline>();
     SceneSerializer::Register<UIScrollRect>();
 }
 

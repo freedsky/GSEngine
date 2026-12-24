@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "entities": [
+    { "active": true, "id": 1, "name": "Cube", "tag": "",
+      "transform": { "parent": 0, "pos": [0.0, 0.0, 0.0], "rot": 0.0, "scale": [1.0, 1.0, 1.0] },
+      "components": [ { "type": "MeshRenderer", "primitive": "box", "size": [1.3,1.3,1.3], "texture": "", "color": [0.85,0.85,0.9,1.0] } ] },
+    { "active": true, "id": 2, "name": "OverlayCanvas", "tag": "",
+      "transform": { "parent": 0, "pos": [0.0,0.0,0.0], "rot": 0.0, "scale": [1.0,1.0,1.0] },
+      "components": [ { "type": "UIRoot", "reference": [1280.0,720.0], "scaleMode": "constantPixel", "renderMode": "overlay", "match": 0.5, "defaultTexture": "" }, { "type": "UILayout", "anchorMin": [0.0,0.0], "anchorMax": [1.0,1.0], "offset": [0.0,0.0,0.0,0.0], "pivot": [0.5,0.5] } ] },
+    { "active": true, "id": 3, "name": "OverlayText", "tag": "",
+      "transform": { "parent": 2, "pos": [0.0,0.0,0.0], "rot": 0.0, "scale": [1.0,1.0,1.0] },
+      "components": [ { "type": "UILayout", "anchorMin": [0.0,0.0], "anchorMax": [0.0,0.0], "offset": [20.0,20.0,360.0,64.0], "pivot": [0.5,0.5] }, { "type": "UIText", "text": "OVERLAY OK", "font": "fonts/gui/noto16.fnt", "size": 40.0, "align": "left", "color": [0.2,1.0,0.3,1.0] } ] },
+    { "active": true, "id": 4, "name": "WorldCanvas", "tag": "",
+      "transform": { "parent": 0, "pos": [1.6,0.0,0.8], "rot": 0.0, "scale": [1.0,1.0,1.0] },
+      "components": [ { "type": "UIRoot", "reference": [400.0,300.0], "scaleMode": "constantPixel", "renderMode": "worldSpace", "match": 0.5, "defaultTexture": "", "worldScale": 0.01 }, { "type": "UILayout", "anchorMin": [0.0,0.0], "anchorMax": [1.0,1.0], "offset": [0.0,0.0,0.0,0.0], "pivot": [0.5,0.5] } ] },
+    { "active": true, "id": 5, "name": "WorldText", "tag": "",
+      "transform": { "parent": 4, "pos": [0.0,0.0,0.0], "rot": 0.0, "scale": [1.0,1.0,1.0] },
+      "components": [ { "type": "UILayout", "anchorMin": [0.0,0.0], "anchorMax": [1.0,1.0], "offset": [0.0,0.0,0.0,0.0], "pivot": [0.5,0.5] }, { "type": "UIText", "text": "WORLD 3D", "font": "fonts/gui/noto16.fnt", "size": 40.0, "align": "center", "color": [1.0,1.0,0.2,1.0] } ] }
+  ]
+}

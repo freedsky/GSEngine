@@ -69,7 +69,7 @@ bool IsUIHitCandidate(const Entity& entity) {
     return entity.Has<UGraphic>() || entity.Has<UIInteractive>() || entity.Has<UIScrollRect>();
 }
 
-bool HitTestUIEntity(const Entity& entity, const glm::vec2& pointerViewport) {
+bool HitTestUIEntityUISpace(const Entity& entity, const glm::vec2& uiPoint) {
     if (!IsUIHitCandidate(entity)) {
         return false;
     }
@@ -77,8 +77,6 @@ bool HitTestUIEntity(const Entity& entity, const glm::vec2& pointerViewport) {
     if (layout == nullptr || !layout->layoutValid || layout->worldRect.IsEmpty()) {
         return false;
     }
-    const float scale = layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
-    const glm::vec2 uiPoint = pointerViewport / scale;
     if (layout->hasClip && !layout->clipRect.Contains(uiPoint.x, uiPoint.y)) {
         return false; // 被祖先裁剪区挡住的元素不参与命中
     }
@@ -88,6 +86,15 @@ bool HitTestUIEntity(const Entity& entity, const glm::vec2& pointerViewport) {
         return false;
     }
     return layout->worldRect.Contains(uiPoint.x, uiPoint.y);
+}
+
+bool HitTestUIEntity(const Entity& entity, const glm::vec2& pointerViewport) {
+    const auto* layout = entity.Get<UILayout>();
+    if (layout == nullptr) {
+        return false;
+    }
+    const float scale = layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
+    return HitTestUIEntityUISpace(entity, pointerViewport / scale);
 }
 
 void CollectUIHits(const UiTree& tree, const glm::vec2& pointerViewport,

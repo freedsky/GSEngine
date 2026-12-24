@@ -38,6 +38,11 @@ using gs::gui::UISlider;
 using gs::gui::UIStackAlignment;
 using gs::gui::UIStackDirection;
 using gs::gui::UIStackLayout;
+using gs::gui::UIGridLayout;
+using gs::gui::UIContentSizeFitter;
+using gs::gui::UIRectMask;
+using gs::gui::UIShadow;
+using gs::gui::UIOutline;
 using gs::gui::UIText;
 using gs::gui::UIToggle;
 using gs::gui::UIToggleGroup;
@@ -185,7 +190,40 @@ void DrawInteractiveBase(UIInteractive& interactive, PropertyMode mode, Property
     DrawColorRow("悬停高亮色", interactive.highlightedColor, mode, ctx);
     DrawColorRow("按下色", interactive.pressedColor, mode, ctx);
     DrawColorRow("禁用色", interactive.disabledColor, mode, ctx);
-    widgets::HintText("实体带 UIImage/UIText 时按状态色相对常态色给底图/文字染色");
+
+    const char* transItems[] = {"colorTint（颜色染色）", "spriteSwap（切换贴图）",
+                                "tween（补间颜色）"};
+    int transIndex = interactive.transition == gs::gui::UITransitionMode::SpriteSwap
+                         ? 1
+                         : (interactive.transition == gs::gui::UITransitionMode::Tween ? 2 : 0);
+    if (ImGui::Combo("过渡模式", &transIndex, transItems, 3) && mode == PropertyMode::Edit) {
+        interactive.transition = transIndex == 1
+                                     ? gs::gui::UITransitionMode::SpriteSwap
+                                     : (transIndex == 2 ? gs::gui::UITransitionMode::Tween
+                                                        : gs::gui::UITransitionMode::ColorTint);
+    }
+    widgets::TrackEdit(ctx.edit);
+    if (interactive.transition == gs::gui::UITransitionMode::Tween) {
+        float dur = interactive.tweenDurationSeconds;
+        if (widgets::DragFloatRow("补间时长(秒)", &dur, 0.01f, 0.0f, 2.0f, "%.2f") &&
+            mode == PropertyMode::Edit) {
+            interactive.tweenDurationSeconds = std::clamp(dur, 0.0f, 2.0f);
+        }
+        widgets::TrackEdit(ctx.edit);
+        widgets::HintText("Tween：四态颜色按 smoothstep 平滑过渡；编辑态显示目标态");
+    } else if (interactive.transition == gs::gui::UITransitionMode::SpriteSwap) {
+        static TextEditBuffer<256> s_Normal{};
+        static TextEditBuffer<256> s_High{};
+        static TextEditBuffer<256> s_Press{};
+        static TextEditBuffer<256> s_Dis{};
+        DrawAssetPathField(s_Normal, ctx.entity, "常态图", interactive.normalSprite, mode, ctx);
+        DrawAssetPathField(s_High, ctx.entity, "高亮图", interactive.highlightedSprite, mode, ctx);
+        DrawAssetPathField(s_Press, ctx.entity, "按下图", interactive.pressedSprite, mode, ctx);
+        DrawAssetPathField(s_Dis, ctx.entity, "禁用图", interactive.disabledSprite, mode, ctx);
+        widgets::HintText("SpriteSwap：按状态切换本实体 UIImage 的贴图（每态需指定图片）");
+    } else {
+        widgets::HintText("实体带 UIImage/UIText 时按状态色相对常态色给底图/文字染色");
+    }
     widgets::HintText("无 UGraphic 时由交互组件自绘状态色块；悬停/按下状态只在播放时生效");
 }
 
@@ -303,6 +341,105 @@ void DrawUIStackLayout(UIStackLayout& stack, PropertyMode mode, PropertyDrawCont
     widgets::HintText("被排布子元素的 UILayout.offset.x/y 会被覆写；拉伸子元素跳过，交给原锚点布局");
 }
 
+void DrawUIGridLayout(UIGridLayout& grid, PropertyMode mode, PropertyDrawContext& ctx) {
+    float cell[2] = {grid.cellSize.x, grid.cellSize.y};
+    if (widgets::DragFloat2Row("单元格尺寸", cell, 1.0f, 1.0f, 4096.0f, "%.0f") &&
+        mode == PropertyMode::Edit) {
+        grid.cellSize = glm::vec2{cell[0], cell[1]};
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    float spacing[2] = {grid.spacing.x, grid.spacing.y};
+    if (widgets::DragFloat2Row("间距 (x/y)", spacing, 0.5f, 0.0f, 4096.0f, "%.1f") &&
+        mode == PropertyMode::Edit) {
+        grid.spacing = glm::vec2{spacing[0], spacing[1]};
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    float padding[4] = {grid.padding.x, grid.padding.y, grid.padding.z, grid.padding.w};
+    if (widgets::DragFloat4Row("内边距 (左/上/右/下)", padding, 1.0f, 0.0f, 4096.0f, "%.0f") &&
+        mode == PropertyMode::Edit) {
+        grid.padding = glm::vec4{padding[0], padding[1], padding[2], padding[3]};
+    }
+    widgets::TrackEdit(ctx.edit);
+
+    int constraintIndex = grid.constraint == gs::gui::UIGridConstraint::FixedColumns
+                              ? 1
+                              : (grid.constraint == gs::gui::UIGridConstraint::FixedRows ? 2 : 0);
+    const char* constraintItems[] = {"flexible（按父宽自动列）", "fixedColumns（固定列）",
+                                     "fixedRows（固定行）"};
+    if (ImGui::Combo("约束", &constraintIndex, constraintItems, 3) && mode == PropertyMode::Edit) {
+        grid.constraint = constraintIndex == 1
+                              ? gs::gui::UIGridConstraint::FixedColumns
+                              : (constraintIndex == 2 ? gs::gui::UIGridConstraint::FixedRows
+                                                      : gs::gui::UIGridConstraint::Flexible);
+    }
+    widgets::TrackEdit(ctx.edit);
+    if (grid.constraint != gs::gui::UIGridConstraint::Flexible) {
+        int cnt = grid.count;
+        if (ImGui::DragInt("数量", &cnt, 0.1f, 1, 1024) && mode == PropertyMode::Edit) {
+            grid.count = cnt < 1 ? 1 : cnt;
+        }
+        widgets::TrackEdit(ctx.edit);
+    }
+
+    int alignIndex = std::clamp(static_cast<int>(grid.childAlignment), 0, 8);
+    const char* alignItems[] = {"左上", "上中", "右上", "左中", "居中",
+                                "右中", "左下", "下中", "右下"};
+    if (ImGui::Combo("子元素对齐", &alignIndex, alignItems, 9) && mode == PropertyMode::Edit) {
+        grid.childAlignment = static_cast<UIStackAlignment>(alignIndex);
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("每帧按子序把「两轴都是定点锚」的固定尺寸子元素排进网格；块整体按对齐放置");
+}
+
+void DrawUIContentSizeFitter(UIContentSizeFitter& fitter, PropertyMode mode,
+                             PropertyDrawContext& ctx) {
+    const char* items[] = {"unconstrained（不约束）", "minSize", "preferredSize（按内容）"};
+    int h = static_cast<int>(fitter.horizontalFit);
+    int v = static_cast<int>(fitter.verticalFit);
+    if (ImGui::Combo("横向适配", &h, items, 3) && mode == PropertyMode::Edit) {
+        fitter.horizontalFit = static_cast<gs::gui::UIContentFitMode>(h);
+    }
+    widgets::TrackEdit(ctx.edit);
+    if (ImGui::Combo("纵向适配", &v, items, 3) && mode == PropertyMode::Edit) {
+        fitter.verticalFit = static_cast<gs::gui::UIContentFitMode>(v);
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("按内容首选尺寸改写自身尺寸（仅定点锚轴）：UIText 测量文本；Grid/Stack 取子项推算");
+}
+
+void DrawUIRectMask(UIRectMask& mask, PropertyMode mode, PropertyDrawContext& ctx) {
+    bool show = mask.showMaskGraphic;
+    if (ImGui::Checkbox("显示遮罩图形 (showMaskGraphic)", &show) && mode == PropertyMode::Edit) {
+        mask.showMaskGraphic = show;
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("矩形裁剪：本实体 UILayout 矩形作为裁剪窗口，后代超出部分被裁剪（CPU，复用滚动区 clipper）");
+}
+
+void DrawUIShadow(UIShadow& shadow, PropertyMode mode, PropertyDrawContext& ctx) {
+    float off[2] = {shadow.offset.x, shadow.offset.y};
+    if (widgets::DragFloat2Row("偏移", off, 0.5f, -128.0f, 128.0f, "%.1f") &&
+        mode == PropertyMode::Edit) {
+        shadow.offset = glm::vec2{off[0], off[1]};
+    }
+    widgets::TrackEdit(ctx.edit);
+    DrawColorRow("阴影颜色", shadow.color, mode, ctx);
+    widgets::HintText("主体图形之前偏移一次、加深色重绘（CPU，不改着色器）");
+}
+
+void DrawUIOutline(UIOutline& outline, PropertyMode mode, PropertyDrawContext& ctx) {
+    float t = outline.thickness;
+    if (widgets::DragFloatRow("描边厚度", &t, 0.1f, 0.0f, 16.0f, "%.1f") &&
+        mode == PropertyMode::Edit) {
+        outline.thickness = t;
+    }
+    widgets::TrackEdit(ctx.edit);
+    DrawColorRow("描边颜色", outline.color, mode, ctx);
+    widgets::HintText("四向偏移重复绘制描边（CPU）；与阴影叠加时先阴影后描边");
+}
+
 void DrawUIScrollRect(UIScrollRect& scroll, PropertyMode mode, PropertyDrawContext& ctx) {
     bool horizontal = scroll.horizontal;
     if (ImGui::Checkbox("横向滚动 (horizontal)", &horizontal) && mode == PropertyMode::Edit) {
@@ -360,14 +497,27 @@ void DrawUIRoot(UIRoot& root, PropertyMode mode, PropertyDrawContext& ctx) {
     widgets::TrackEdit(ctx.edit);
     widgets::HintText("constantPixel：1 UI 单位 = 1 像素；matchWidthOrHeight：按参考分辨率缩放");
 
-    // 渲染模式（M8.4 §8.4.1）：本期恒 Overlay；下拉只列已实现值，Camera Space / World Space 留扩展位。
-    const char* renderModeItems[] = {"overlay（屏幕空间叠加）"};
-    int renderModeIndex = 0;
-    if (ImGui::Combo("渲染模式", &renderModeIndex, renderModeItems, 1) && mode == PropertyMode::Edit) {
-        root.renderMode = UIRootRenderMode::Overlay;
+    // 渲染模式：Overlay（屏幕空间叠加）/ WorldSpace（世界坐标平面，E5）。ScreenSpaceCamera 随 E6 落地。
+    const char* renderModeItems[] = {"overlay（屏幕空间叠加）", "worldSpace（世界坐标平面）"};
+    int renderModeIndex = root.renderMode == UIRootRenderMode::WorldSpace ? 1 : 0;
+    if (ImGui::Combo("渲染模式", &renderModeIndex, renderModeItems, 2) && mode == PropertyMode::Edit) {
+        root.renderMode =
+            renderModeIndex == 1 ? UIRootRenderMode::WorldSpace : UIRootRenderMode::Overlay;
     }
     widgets::TrackEdit(ctx.edit);
-    widgets::HintText("本期仅支持 overlay（独立屏幕相机、恒画在世界之上）；Camera Space / World Space 为扩展位");
+    if (root.renderMode == UIRootRenderMode::WorldSpace) {
+        float worldScaleValue = root.worldScale;
+        if (widgets::DragFloatRow("世界缩放(UI→世界)", &worldScaleValue, 0.001f, 0.0001f, 10.0f,
+                                  "%.4f") &&
+            mode == PropertyMode::Edit) {
+            root.worldScale = worldScaleValue > 0.0001f ? worldScaleValue : 0.0001f;
+        }
+        widgets::TrackEdit(ctx.edit);
+        widgets::HintText("WorldSpace：UI 位于世界坐标、随场景相机平移缩放；拖动实体 Transform 摆放画布，"
+                          "世界缩放控制世界尺寸；无相机渲染则运行不可见（编辑器仍可见可编辑）");
+    } else {
+        widgets::HintText("overlay：独立屏幕相机、恒画在世界之上");
+    }
 
     if (root.scaleMode == UIRootScaleMode::MatchWidthOrHeight) {
         float match = root.match;
@@ -540,6 +690,11 @@ void RegisterGuiDrawers() {
     const std::string toggleGroupName{UIToggleGroup{}.TypeName()};
     const std::string sliderName{UISlider{}.TypeName()};
     const std::string stackName{UIStackLayout{}.TypeName()};
+    const std::string gridName{UIGridLayout{}.TypeName()};
+    const std::string csfName{UIContentSizeFitter{}.TypeName()};
+    const std::string maskName{UIRectMask{}.TypeName()};
+    const std::string shadowName{UIShadow{}.TypeName()};
+    const std::string outlineName{UIOutline{}.TypeName()};
     const std::string scrollName{UIScrollRect{}.TypeName()};
 
     registry.RegisterDrawer<UIRoot>(rootName, &DrawUIRoot);
@@ -551,6 +706,11 @@ void RegisterGuiDrawers() {
     registry.RegisterDrawer<UIToggleGroup>(toggleGroupName, &DrawUIToggleGroup);
     registry.RegisterDrawer<UISlider>(sliderName, &DrawUISlider);
     registry.RegisterDrawer<UIStackLayout>(stackName, &DrawUIStackLayout);
+    registry.RegisterDrawer<UIGridLayout>(gridName, &DrawUIGridLayout);
+    registry.RegisterDrawer<UIContentSizeFitter>(csfName, &DrawUIContentSizeFitter);
+    registry.RegisterDrawer<UIRectMask>(maskName, &DrawUIRectMask);
+    registry.RegisterDrawer<UIShadow>(shadowName, &DrawUIShadow);
+    registry.RegisterDrawer<UIOutline>(outlineName, &DrawUIOutline);
     registry.RegisterDrawer<UIScrollRect>(scrollName, &DrawUIScrollRect);
 
     registry.RegisterRemove<UIRoot>(rootName);
@@ -562,6 +722,11 @@ void RegisterGuiDrawers() {
     registry.RegisterRemove<UIToggleGroup>(toggleGroupName);
     registry.RegisterRemove<UISlider>(sliderName);
     registry.RegisterRemove<UIStackLayout>(stackName);
+    registry.RegisterRemove<UIGridLayout>(gridName);
+    registry.RegisterRemove<UIContentSizeFitter>(csfName);
+    registry.RegisterRemove<UIRectMask>(maskName);
+    registry.RegisterRemove<UIShadow>(shadowName);
+    registry.RegisterRemove<UIOutline>(outlineName);
     registry.RegisterRemove<UIScrollRect>(scrollName);
 }
 

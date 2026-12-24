@@ -34,6 +34,9 @@ struct UiTree {
 // 单个实体是否被 pointerViewport（视口像素）命中：校验布局有效、裁剪区、滚动视口与矩形。
 [[nodiscard]] bool HitTestUIEntity(const Entity& entity, const glm::vec2& pointerViewport);
 
+// 同上，但指针已是 UI 空间坐标（UI 单位）；供 World Space 拾取（世界点逆变换到 UI 空间）复用。
+[[nodiscard]] bool HitTestUIEntityUISpace(const Entity& entity, const glm::vec2& uiPoint);
+
 // 按绘制顺序的逆序收集全部命中实体（最上层在前）。
 void CollectUIHits(const UiTree& tree, const glm::vec2& pointerViewport,
                    std::vector<EntityId>& out);

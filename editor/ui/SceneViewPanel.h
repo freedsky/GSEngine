@@ -19,6 +19,7 @@ class Entity;
 class IFramebuffer;
 class IRenderer2D;
 class IRenderer3D;
+class Mesh;
 class Scene;
 } // namespace gs
 
@@ -101,6 +102,8 @@ private:
     std::unique_ptr<gs::IFramebuffer> m_Framebuffer;
     std::unique_ptr<gs::IRenderer2D> m_Renderer;
     std::unique_ptr<gs::IRenderer3D> m_Renderer3D;
+    std::unique_ptr<gs::IRenderer3D> m_UiRenderer3D; // 3D 世界 UI 专用（无光照/alpha/共享深度，E6.1）
+    std::shared_ptr<gs::Mesh> m_UiQuadMesh;          // 3D UI 单位四边形
     gs::Camera2D m_Camera;
     // 3D 段透视相机：2D 视图用固定兜底视角（与 M8.2 一致）；3D 视图用轨道相机
     // 或播放态的场景 Camera 组件（UpdateCamera3D 每帧写入）。

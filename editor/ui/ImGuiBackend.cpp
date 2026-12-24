@@ -2,8 +2,17 @@
 
 #include "backends/imgui_impl_opengl3.h"
 #include "backends/imgui_impl_sdl3.h"
+#ifndef IMGUI_IMPL_VULKAN_USE_VOLK
+#define IMGUI_IMPL_VULKAN_USE_VOLK
+#endif
+#include "backends/imgui_impl_vulkan.h"
+
+#include "render/GraphicsBackend.h"
+#include "render/backend/vk/IVulkanInterop.h"
 
 #include <filesystem>
+#include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -110,6 +119,42 @@ std::string ResolveIniPath(const std::string& stateDir) {
     return dir + "/imgui.ini";
 }
 
+// ---- Vulkan 纹理预览缓存 ----
+// ImTextureID → 由 ImGui_ImplVulkan_AddTexture 分配的描述符集（占用 DescriptorPool 容量）。
+// 按 ITexture* 缓存，并在每次查询时比对当前 imageView 是否仍是同一视图：
+//   - FBO Resize 后颜色附件 view 换新 → view 不一致 → 归还旧描述符并重新注册；
+//   - 旧纹理销毁、地址被复用给新纹理 → 新 view 仍是当前句柄（地址即句柄值），描述符照常可用；
+//   - 地址复用但 view 不同 → 同样走重建分支。
+// 必须随 ImGui 后端生命周期清理（Shutdown 时归还全部描述符，避免悬挂引用与容量泄漏）。
+struct VkPreviewEntry {
+    const void* view = nullptr;
+    ImTextureID textureId = 0;
+};
+
+std::unordered_map<const gs::ITexture*, VkPreviewEntry> g_VkPreviewCache;
+std::unordered_set<const gs::ITexture*> g_VkPreviewWarned;
+
+void ResetVkPreviewCache(bool releaseDescriptors) {
+    if (releaseDescriptors) {
+        for (const auto& [texture, entry] : g_VkPreviewCache) {
+            if (entry.textureId != 0) {
+                ImGui_ImplVulkan_RemoveTexture(
+                    reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(entry.textureId)));
+            }
+        }
+    }
+    g_VkPreviewCache.clear();
+    g_VkPreviewWarned.clear();
+}
+
+void WarnPreviewUnavailableOnce(const gs::ITexture* texture, const char* reason) {
+    if (!g_VkPreviewWarned.insert(texture).second) {
+        return;
+    }
+    GS_LOG_WARN("ImGui Vulkan: 纹理预览不可用（{}），本次按无纹理绘制；同一纹理会继续静默回退",
+                reason);
+}
+
 } // namespace
 
 std::string ImGuiBackend::ExeDirectory() {
@@ -163,29 +208,77 @@ bool ImGuiBackend::Init(gs::EngineContext& ctx, const std::string& stateDir) {
 
     LoadFonts();
 
-    // 无头（如非 GL 窗口）时 NativeHandle / GLContextHandle 为空：报错并清理。
     SDL_Window* window = static_cast<SDL_Window*>(ctx.window.NativeHandle());
-    void* glContext = ctx.window.GLContextHandle();
-    if (window == nullptr || glContext == nullptr) {
-        GS_LOG_ERROR("ImGui 初始化失败: 窗口句柄或 GL 上下文为空（编辑器仅支持 OpenGL 窗口）");
+    if (window == nullptr) {
+        GS_LOG_ERROR("ImGui 初始化失败: 窗口句柄为空");
         Shutdown();
         return false;
     }
 
+    m_UseVulkan = (ctx.api == gs::GraphicsApi::Vulkan);
+    if (m_UseVulkan) {
+        auto* interop = dynamic_cast<gs::IVulkanInterop*>(gs::ActiveBackend());
+        gs::IVulkanInterop::InitInfo ni{};
+        if (interop == nullptr || !interop->QueryInitInfo(ni) || ni.defaultRenderPass == nullptr) {
+            GS_LOG_ERROR("ImGui 初始化失败: Vulkan 互操作信息不可用（ActiveBackend 非 VK 或默认 pass 未就绪）");
+            Shutdown();
+            return false;
+        }
+        if (!ImGui_ImplSDL3_InitForVulkan(window)) {
+            GS_LOG_ERROR("ImGui 初始化失败: ImGui_ImplSDL3_InitForVulkan 返回 false");
+            Shutdown();
+            return false;
+        }
+        m_SdlBackendInited = true;
+
+        ImGui_ImplVulkan_InitInfo info{};
+        info.ApiVersion = VK_API_VERSION_1_1;
+        info.Instance = static_cast<VkInstance>(ni.instance);
+        info.PhysicalDevice = static_cast<VkPhysicalDevice>(ni.physicalDevice);
+        info.Device = static_cast<VkDevice>(ni.device);
+        info.QueueFamily = ni.graphicsQueueFamily;
+        info.Queue = static_cast<VkQueue>(ni.graphicsQueue);
+        info.DescriptorPool = VK_NULL_HANDLE;
+        info.DescriptorPoolSize = 160;
+        info.MinImageCount = ni.minImageCount >= 2 ? ni.minImageCount : 2;
+        info.ImageCount = ni.imageCount >= info.MinImageCount ? ni.imageCount : info.MinImageCount;
+        info.PipelineInfoMain.RenderPass = static_cast<VkRenderPass>(ni.defaultRenderPass);
+        info.PipelineInfoMain.Subpass = 0;
+        info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+        if (!ImGui_ImplVulkan_Init(&info)) {
+            GS_LOG_ERROR("ImGui 初始化失败: ImGui_ImplVulkan_Init 返回 false");
+            Shutdown();
+            return false;
+        }
+        m_VkBackendInited = true;
+        m_VkRenderPass = ni.defaultRenderPass;
+        m_VkSwapchainGeneration = interop->SwapchainGeneration();
+        m_VkMinImageCount = info.MinImageCount;
+        ResetVkPreviewCache(false);
+        m_Ready = true;
+        GS_LOG_INFO("ImGui 后端已就绪（Vulkan、docking 开启、多视口关闭、布局文件 {}）", m_IniPath);
+        return true;
+    }
+
+    // OpenGL 分支（保持原行为）
+    void* glContext = ctx.window.GLContextHandle();
+    if (glContext == nullptr) {
+        GS_LOG_ERROR("ImGui 初始化失败: GL 上下文为空（OpenGL 后端）");
+        Shutdown();
+        return false;
+    }
     if (!ImGui_ImplSDL3_InitForOpenGL(window, glContext)) {
         GS_LOG_ERROR("ImGui 初始化失败: ImGui_ImplSDL3_InitForOpenGL 返回 false");
         Shutdown();
         return false;
     }
     m_SdlBackendInited = true;
-
     if (!ImGui_ImplOpenGL3_Init(kGlslVersion)) {
         GS_LOG_ERROR("ImGui 初始化失败: ImGui_ImplOpenGL3_Init 返回 false");
         Shutdown();
         return false;
     }
     m_GlBackendInited = true;
-
     m_Ready = true;
     GS_LOG_INFO("ImGui 后端已就绪（docking 开启、多视口关闭、布局文件 {}）", m_IniPath);
     return true;
@@ -193,6 +286,22 @@ bool ImGuiBackend::Init(gs::EngineContext& ctx, const std::string& stateDir) {
 
 void ImGuiBackend::Shutdown() {
     // 逆序：渲染后端 → 平台后端 → 上下文。可重复调用（每一步按标志位守卫）。
+    if (m_VkBackendInited) {
+        // 先等 GPU 空闲：ImGui 自持的管线/缓冲/描述符池与预览缓存里的纹理描述符可能仍被
+        // 上一帧命令缓冲引用，直接销毁会触发校验错误（VUID-vkFreeDescriptorSets-00309 等）。
+        if (auto* interop = dynamic_cast<gs::IVulkanInterop*>(gs::ActiveBackend());
+            interop != nullptr) {
+            if (!interop->WaitIdle()) {
+                GS_LOG_WARN("ImGui Vulkan 关闭: vkDeviceWaitIdle 未成功，继续释放（可能报校验告警）");
+            }
+        }
+        ResetVkPreviewCache(true);
+        ImGui_ImplVulkan_Shutdown();
+        m_VkBackendInited = false;
+        m_VkRenderPass = nullptr;
+        m_VkSwapchainGeneration = 0;
+        m_VkMinImageCount = 0;
+    }
     if (m_GlBackendInited) {
         ImGui_ImplOpenGL3_Shutdown();
         m_GlBackendInited = false;
@@ -206,13 +315,19 @@ void ImGuiBackend::Shutdown() {
         m_ContextCreated = false;
     }
     m_Ready = false;
+    m_UseVulkan = false;
 }
 
 bool ImGuiBackend::BeginFrame() {
     if (!m_Ready) {
         return false;
     }
-    ImGui_ImplOpenGL3_NewFrame();
+    if (m_UseVulkan) {
+        RefreshVulkanSwapchainDependentState();
+        ImGui_ImplVulkan_NewFrame();
+    } else {
+        ImGui_ImplOpenGL3_NewFrame();
+    }
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     return true;
@@ -223,7 +338,19 @@ void ImGuiBackend::EndFrame() {
         return;
     }
     ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (m_UseVulkan) {
+        auto* interop = dynamic_cast<gs::IVulkanInterop*>(gs::ActiveBackend());
+        if (interop != nullptr) {
+            void* commandBuffer = interop->FrameCommandBuffer();
+            (void)interop->EnsureDrawPass();
+            if (commandBuffer != nullptr) {
+                ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(),
+                                                static_cast<VkCommandBuffer>(commandBuffer));
+            }
+        }
+    } else {
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    }
 }
 
 void ImGuiBackend::OnRawEvent(void* user, const void* rawEvent) {
@@ -234,8 +361,90 @@ void ImGuiBackend::OnRawEvent(void* user, const void* rawEvent) {
 }
 
 ImTextureRef ImGuiBackend::ToTexture(const gs::ITexture* texture) {
+    if (gs::ActiveApi() == gs::GraphicsApi::Vulkan) {
+        if (texture == nullptr) {
+            WarnPreviewUnavailableOnce(texture, "纹理为空");
+            return ImTextureRef();
+        }
+        auto* interop = dynamic_cast<gs::IVulkanInterop*>(gs::ActiveBackend());
+        void* view = nullptr;
+        int layout = 0;
+        if (interop == nullptr ||
+            !interop->GetTexturePreview(texture, &view, &layout) || view == nullptr) {
+            WarnPreviewUnavailableOnce(texture, "后端未提供可采样的图像视图（需 sampleable 离屏目标或 VK 纹理）");
+            return ImTextureRef();
+        }
+
+        const auto found = g_VkPreviewCache.find(texture);
+        if (found != g_VkPreviewCache.end()) {
+            if (found->second.view == view && found->second.textureId != 0) {
+                return ImTextureRef(found->second.textureId);
+            }
+            // 视图已换新（FBO Resize/重建）：旧描述符可能仍被上一帧命令缓冲引用，
+            // 先等 GPU 空闲再归还，随后重新注册新视图对应的描述符。
+            if (found->second.textureId != 0) {
+                if (!interop->WaitIdle()) {
+                    WarnPreviewUnavailableOnce(texture, "等待 GPU 空闲失败，旧描述符未能及时归还");
+                }
+                ImGui_ImplVulkan_RemoveTexture(
+                    reinterpret_cast<VkDescriptorSet>(
+                        static_cast<uintptr_t>(found->second.textureId)));
+            }
+            g_VkPreviewCache.erase(found);
+        }
+
+        const VkDescriptorSet descriptor =
+            ImGui_ImplVulkan_AddTexture(reinterpret_cast<VkImageView>(view),
+                                        static_cast<VkImageLayout>(layout));
+        if (descriptor == VK_NULL_HANDLE) {
+            WarnPreviewUnavailableOnce(texture, "描述符池分配失败（容量不足）");
+            return ImTextureRef();
+        }
+        const auto textureId =
+            static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(descriptor));
+        g_VkPreviewCache.emplace(texture, VkPreviewEntry{view, textureId});
+        return ImTextureRef(textureId);
+    }
     const u64 nativeId = (texture != nullptr) ? texture->NativeId() : 0;
     return ImTextureRef(static_cast<ImTextureID>(nativeId));
+}
+
+void ImGuiBackend::RefreshVulkanSwapchainDependentState() {
+    auto* interop = dynamic_cast<gs::IVulkanInterop*>(gs::ActiveBackend());
+    if (interop == nullptr) {
+        return;
+    }
+    const unsigned long long generation = interop->SwapchainGeneration();
+    if (generation == m_VkSwapchainGeneration) {
+        return;
+    }
+
+    // 交换链重建后默认 render pass 会换新（旧 pass 已销毁）：ImGui 的主管线仍绑定旧 pass，
+    // 不重建的话后续 ImGui 绘制会与当前 pass 不兼容。
+    gs::IVulkanInterop::InitInfo ni{};
+    if (!interop->QueryInitInfo(ni) || ni.defaultRenderPass == nullptr) {
+        GS_LOG_WARN("ImGui Vulkan: 交换链重建后代数={}，但互操作信息不可用，主管线未重建",
+                    generation);
+        return;
+    }
+    const unsigned minImageCount = ni.minImageCount >= 2 ? ni.minImageCount : 2;
+    if (minImageCount != m_VkMinImageCount) {
+        // ImGui 要求重建前等设备空闲并清空窗口渲染缓冲（SetMinImageCount 内部处理）。
+        ImGui_ImplVulkan_SetMinImageCount(minImageCount);
+        m_VkMinImageCount = minImageCount;
+    }
+    ImGui_ImplVulkan_PipelineInfo pipelineInfo{};
+    pipelineInfo.RenderPass = static_cast<VkRenderPass>(ni.defaultRenderPass);
+    pipelineInfo.Subpass = 0;
+    pipelineInfo.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+    ImGui_ImplVulkan_CreateMainPipeline(&pipelineInfo);
+    const bool passChanged = (m_VkRenderPass != ni.defaultRenderPass);
+    m_VkRenderPass = ni.defaultRenderPass;
+    m_VkSwapchainGeneration = generation;
+    if (passChanged) {
+        GS_LOG_INFO("ImGui Vulkan: 交换链已重建（代数 {}），已按新默认 render pass 重建主管线",
+                    generation);
+    }
 }
 
 bool ImGuiBackend::LoadFonts() {

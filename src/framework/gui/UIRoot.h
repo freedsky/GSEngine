@@ -22,11 +22,14 @@ enum class UIRootScaleMode : u8 {
 [[nodiscard]] const char* UIRootScaleModeToString(UIRootScaleMode mode) noexcept;
 [[nodiscard]] bool ParseUIRootScaleMode(std::string_view text, UIRootScaleMode& out) noexcept;
 
-// 画布渲染模式（M8.4 §8.4.1）：形式化 Unity Canvas 的 Render Mode 概念，本期只实现 Overlay。
+// 画布渲染模式（M8.4 §8.4.1）：形式化 Unity Canvas 的 Render Mode 概念。
 // Overlay = 屏幕空间叠加（独立屏幕相机、永远画在世界之上，与 Unity「Screen Space - Overlay」一致）；
-// Camera Space / World Space 登记为扩展位，Parse 暂不识别（读到未知值回落 Overlay + 告警一次）。
+// WorldSpace = 世界坐标平面画布（E5 接入、E6 真 3D 渲染/拾取）；
+// ScreenSpaceCamera 仅保留枚举与序列化识别，渲染路径暂按 Overlay 处理，待后续落地。
 enum class UIRootRenderMode : u8 {
     Overlay = 0,
+    ScreenSpaceCamera = 1, // 预留：随真 3D（E6）落地，本质为贴相机的 WorldSpace
+    WorldSpace = 2,        // 世界坐标中的平面画布（E5 接入，E6 真 3D）
 };
 
 [[nodiscard]] const char* UIRootRenderModeToString(UIRootRenderMode mode) noexcept;
@@ -55,10 +58,23 @@ public:
     // 可选：本画布下 UIImage 缺省纹理（相对资源根目录；空 = 使用纯色回退）。
     std::string defaultTexturePath;
 
+    // World Space 画布缩放：UI 单位 → 世界单位的比例（世界画布尺寸 = referenceResolution × worldScale）。
+    // 仅 WorldSpace 生效；Overlay 忽略。实际世界尺寸还会再乘所在实体的世界缩放。
+    // 默认 0.5：让默认 1280×720 画布在世界里约 640×360 单位（可见、成块）；按场景需要调整。
+    float worldScale = 0.5f;
+
     // ---- 每帧布局解析结果（运行时，不序列化）----
     float runtimeScale = 1.0f;
     Rect canvasRect{};
     const ITexture* defaultTexture = nullptr; // 由资源绑定层按 defaultTexturePath 解析
+
+    // World Space 运行时画布平面（由 ApplyLayout 从所在实体 Transform 解算，不序列化）：
+    //   世界坐标 = worldOrigin + Rz(worldRotation) * ((uiPoint - worldPivot) * worldPerUnit)
+    bool worldPlaneValid = false;
+    glm::vec2 worldOrigin{0.0f, 0.0f};
+    glm::vec2 worldPivot{0.0f, 0.0f};   // 画布中心（UI 单位）
+    float worldPerUnit = 1.0f;           // UI 单位 → 世界单位（含 worldScale × 实体世界缩放）
+    float worldRotation = 0.0f;          // 绕视轴（z）旋转，弧度
 
     [[nodiscard]] float ResolveScale(Extent2D viewport) const;
     [[nodiscard]] Rect ResolveCanvasRect(Extent2D viewport) const;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include <glm/glm.hpp>
@@ -12,6 +13,7 @@
 namespace gs {
 class Entity;
 class Scene;
+class ITexture;
 } // namespace gs
 
 namespace gs::gui {
@@ -26,6 +28,16 @@ enum class UIInteractionState : u8 {
     Pressed = 2,
     Disabled = 3,
 };
+
+// 过渡模式（P2-E1）：ColorTint=按状态色染色（默认）；SpriteSwap=切换本实体 UIImage 每态贴图；
+// Tween=状态色之间按 smoothstep 平滑过渡（时长 tweenDurationSeconds）。
+enum class UITransitionMode : u8 {
+    ColorTint = 0,
+    SpriteSwap = 1,
+    Tween = 2,
+};
+[[nodiscard]] const char* UITransitionModeToString(UITransitionMode mode) noexcept;
+[[nodiscard]] bool ParseUITransitionMode(std::string_view text, UITransitionMode& out) noexcept;
 
 // 指针回调上下文：rect/pointer 均在所属 UIRoot 的 UI 单位空间（左上原点、y 向下）。
 struct UIInteractionContext {
@@ -47,6 +59,28 @@ public:
     glm::vec4 highlightedColor{0.35f, 0.55f, 0.90f, 1.0f};
     glm::vec4 pressedColor{0.15f, 0.30f, 0.60f, 1.0f};
     glm::vec4 disabledColor{0.35f, 0.35f, 0.35f, 1.0f};
+
+    // ---- P2-E1 过渡 ----
+    UITransitionMode transition = UITransitionMode::ColorTint;
+    float tweenDurationSeconds = 0.12f; // Tween 时长（秒）
+    // SpriteSwap：本实体 UIImage 每态贴图路径（相对 assets/）+ 运行时回填指针（不序列化）。
+    std::string normalSprite;
+    std::string highlightedSprite;
+    std::string pressedSprite;
+    std::string disabledSprite;
+    const gs::ITexture* normalTexture = nullptr;
+    const gs::ITexture* highlightedTexture = nullptr;
+    const gs::ITexture* pressedTexture = nullptr;
+    const gs::ITexture* disabledTexture = nullptr;
+
+    [[nodiscard]] const gs::ITexture* SpriteForState(UIInteractionState state) const;
+
+    // Tween 运行时（不序列化）
+    mutable bool tweenInit = false;
+    mutable UIInteractionState tweenLastState = UIInteractionState::Normal;
+    mutable glm::vec4 tweenLastTarget{1.0f, 1.0f, 1.0f, 1.0f};
+    mutable glm::vec4 tweenFromColor{1.0f, 1.0f, 1.0f, 1.0f};
+    mutable double tweenEnterSeconds = 0.0;
 
     [[nodiscard]] virtual UIInteractionState State(const EntityId& id) const;
     [[nodiscard]] glm::vec4 StateColor(const EntityId& id) const;

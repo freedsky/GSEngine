@@ -5,6 +5,8 @@
 
 #include <glm/glm.hpp>
 
+#include "core/Types.h"
+
 namespace gs {
 
 class Camera3D;
@@ -67,6 +69,14 @@ public:
     virtual void DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
                           const glm::vec4& tint = glm::vec4{1.0f, 1.0f, 1.0f, 1.0f}) = 0;
 
+    // 指定 UV 子矩形（归一化）的网格绘制：UI 3D 文本逐字形采样字体图集子区用。
+    // 默认实现忽略 uvRect、回退到 DrawMesh（仍画整图）；GL / VK 后端均已覆盖实现。
+    virtual void DrawMeshUV(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
+                            const glm::vec4& tint, const Rect& uvRect) {
+        (void)uvRect;
+        DrawMesh(mesh, model, texture, tint);
+    }
+
     // 结束一帧：把本帧收集的 DrawMesh 提交（自动合批在此时发生），并恢复 2D 渲染依赖的状态
     // （深度关、混合开、混合函数、剔除关）。允许在没有绘制任何内容时调用；重复调用安全。
     //
@@ -79,6 +89,12 @@ public:
     // 默认实现为空操作，向后兼容没有合批概念的渲染器实现。
     virtual void SetBatching(bool enabled) { (void)enabled; }
     [[nodiscard]] virtual bool BatchingEnabled() const noexcept { return false; }
+
+    // 可选渲染状态开关（默认空操作，保持既有行为）：供 UI 3D 使用。
+    //   SetAlphaBlend(true)：绘制启用 alpha 混合；SetDepthWrite(false)：关闭深度写入（透明 UI）。
+    // 约定在 BeginScene 之前调用（VK 下会按新状态重建管线缓存）。
+    virtual void SetAlphaBlend(bool enabled) { (void)enabled; }
+    virtual void SetDepthWrite(bool enabled) { (void)enabled; }
 
     [[nodiscard]] virtual const Renderer3DStats& Stats() const noexcept = 0;
 

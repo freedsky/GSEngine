@@ -23,6 +23,7 @@
 #include "framework/SceneDrawVisitor.h"
 #include "render/Camera3D.h"
 #include "render/Device.h"
+#include "render/GraphicsBackend.h"
 #include "render/Framebuffer.h"
 #include "render/Mesh.h"
 #include "render/Model.h"
@@ -165,6 +166,15 @@ void SceneViewPanel::Init(EditorContext& ctx) {
     if (m_Renderer3D == nullptr) {
         GS_LOG_ERROR("场景视图: 3D 渲染器创建失败（着色器错误见上方日志），3D 网格将不显示");
     }
+    // E6.1：世界空间 UI 的 3D 渲染器（无光照 + alpha + 共享深度）+ 单位四边形。
+    m_UiRenderer3D = gs::CreateUIRenderer3D();
+    if (m_UiRenderer3D == nullptr) {
+        GS_LOG_WARN("场景视图: 3D UI 渲染器创建失败（ui 着色器缺失/编译失败？），世界空间 UI 在 3D 视图不显示");
+    }
+    m_UiQuadMesh = gs::Mesh::Create(gs::MakeQuadMeshData());
+    if (m_UiQuadMesh == nullptr) {
+        GS_LOG_WARN("场景视图: 3D UI 单位四边形创建失败，世界空间 UI 在 3D 视图不显示");
+    }
     // 兜底透视相机：看向原点，M8.2 新建的 3D 对象默认放在原点即可见。
     m_Camera3D.SetPosition({0.0f, 2.5f, 6.0f});
     m_Camera3D.SetTarget({0.0f, 0.0f, 0.0f});
@@ -178,6 +188,8 @@ void SceneViewPanel::Shutdown() {
     m_UiText.SetFont(nullptr, nullptr);
     gs::gui::UISystem::Reset();
     m_Framebuffer.reset();
+    m_UiQuadMesh.reset();
+    m_UiRenderer3D.reset();
     m_Renderer3D.reset();
     m_Renderer.reset();
     m_FramebufferWidth = 0;
@@ -337,7 +349,8 @@ bool SceneViewPanel::EnsureFramebuffer(EditorContext& ctx, int width, int height
         desc.width = width;
         desc.height = height;
         desc.filter = gs::TextureFilter::Linear; // 编辑器缩放后画面平滑（不做像素完美）
-        desc.depth = true;                       // M8.2：3D 段需要深度测试
+        desc.depth = true;      // M8.2：3D 段需要深度测试
+        desc.sampleable = true; // 供 ImGui 采样场景视图颜色（GL 忽略；VK 转 SHADER_READ_ONLY）
         m_Framebuffer = gs::CreateFramebuffer(desc);
         if (m_Framebuffer == nullptr) {
             GS_LOG_ERROR("场景视图: 创建离屏目标失败 ({}x{})", width, height);
@@ -408,6 +421,7 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     }
 
     m_Camera.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
+    gs::gui::UISystem::BeginFrame(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
 
     const bool view3D = (m_ViewMode == ViewMode::ThreeD);
     if (m_NeedResetView) {
@@ -495,6 +509,14 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
         m_Renderer3D->EndScene();
     }
 
+    // 3D 世界 UI 段（E6.1）：在 3D 网格之后、2D 精灵之前，共享深度（可被 3D 遮挡）。
+    if (view3D && m_UiRenderer3D != nullptr && m_UiQuadMesh != nullptr) {
+        m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
+        m_UiRenderer3D->BeginScene(m_Camera3D);
+        gs::gui::RenderUIWorld3D(*ctx.scene, *m_UiRenderer3D, *m_UiQuadMesh, &m_UiText);
+        m_UiRenderer3D->EndScene();
+    }
+
     // 2D 段：场景精灵 + 物理线框 + 选中覆盖层（layer 255，压在 2D 画面之上）。
     m_Renderer->BeginScene(m_Camera);
     for (const gs::Sprite& sprite : collector.sprites) {
@@ -514,9 +536,11 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
         DrawMeshSelectionBox3D(ctx);
     }
 
-    // 通用 UI（M1）：每个 UIRoot 使用独立屏幕空间相机段，不依赖 m_Camera 的平移/缩放。
-    gs::gui::UISystem::BeginFrame(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
-    gs::gui::RenderUI(*ctx.scene, *m_Renderer, &m_UiText, gs::gui::kDefaultUILayer);
+    // 通用 UI（M1）：Overlay 画布用独立屏幕相机段；WorldSpace 画布用场景相机 + 画布平面在
+    // 世界坐标中绘制（E5）。m_Camera 同时是 2D 精灵段相机，保证世界 UI 与精灵同一世界平面对齐。
+    // UISystem 视口已在 RenderScene 开头 BeginFrame 过（整帧共用同一视口）。
+    gs::gui::RenderUI(*ctx.scene, *m_Renderer, &m_UiText, gs::gui::kDefaultUILayer,
+                      view3D ? nullptr : &m_Camera);
     DrawUIEditOverlays(ctx);
 
     m_Framebuffer->Unbind();
@@ -1079,6 +1103,116 @@ void SceneViewPanel::DrawUIEditOverlays(EditorContext& ctx) {
         if (root == nullptr || !rootEntity->active) {
             continue;
         }
+        // WorldSpace 画布：用场景相机在世界坐标里绘制选中/边框（E5.4；3D 视图的选框留 E6.6）。
+        if (root->renderMode == gs::gui::UIRootRenderMode::WorldSpace) {
+            if (m_ViewMode == ViewMode::ThreeD) {
+                // E6.6：3D 视图把世界 UI 的 UI 矩形投影到屏幕，绘制选框。
+                std::vector<gs::Entity*> worldEntities3D;
+                CollectOverlayEntities(*rootEntity, tree, true, worldEntities3D);
+                if (worldEntities3D.empty()) {
+                    continue;
+                }
+                const glm::mat4 canvasWorld = rootEntity->transform.WorldMatrix();
+                const glm::mat4 vp = m_Camera3D.GetViewProjection();
+                const float fbW = static_cast<float>(m_FramebufferWidth);
+                const float fbH = static_cast<float>(m_FramebufferHeight);
+                const float refX =
+                    root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
+                const float refY =
+                    root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
+                const float ws = root->worldScale > 0.00001f ? root->worldScale : 0.01f;
+                auto projectUi = [&](glm::vec2 ui, glm::vec2& out) {
+                    const glm::vec3 local{(ui.x - refX * 0.5f) * ws, -(ui.y - refY * 0.5f) * ws,
+                                          0.0f};
+                    const glm::vec4 clip = vp * (canvasWorld * glm::vec4{local, 1.0f});
+                    if (clip.w <= 1.0e-4f) {
+                        return false;
+                    }
+                    out = glm::vec2{(clip.x / clip.w * 0.5f + 0.5f) * fbW,
+                                    (0.5f - clip.y / clip.w * 0.5f) * fbH};
+                    return true;
+                };
+                const gs::Camera2D cam = gs::gui::MakeCanvasCamera(viewport, 1.0f);
+                m_Renderer->BeginScene(cam);
+                for (gs::Entity* entity : worldEntities3D) {
+                    const auto* layout = entity->Get<gs::gui::UILayout>();
+                    if (layout == nullptr) {
+                        continue;
+                    }
+                    const gs::Rect r = layout->worldRect;
+                    glm::vec2 c0, c1, c2, c3;
+                    if (!projectUi({r.x, r.y}, c0) || !projectUi({r.Right(), r.y}, c1) ||
+                        !projectUi({r.Right(), r.Bottom()}, c2) ||
+                        !projectUi({r.x, r.Bottom()}, c3)) {
+                        continue;
+                    }
+                    const bool selected = !selectedId.IsNull() && entity->id == selectedId;
+                    const glm::vec4 color = selected ? selectedColor : normalColor;
+                    const float thickness = selected ? kSelectionOutlineThicknessPx : 1.0f;
+                    const glm::vec2 corners[5] = {c0, c1, c2, c3, c0};
+                    const u16 baseOrder = m_Renderer->AllocateOrderRange(4);
+                    for (int e = 0; e < 4; ++e) {
+                        const glm::vec2 d = corners[e + 1] - corners[e];
+                        const float len = glm::length(d);
+                        if (!(len > 1.0e-4f)) {
+                            continue;
+                        }
+                        gs::Sprite line;
+                        line.texture = nullptr;
+                        line.position = (corners[e] + corners[e + 1]) * 0.5f;
+                        line.size = glm::vec2{len, thickness};
+                        line.tint = color;
+                        line.rotation = std::atan2(d.y, d.x);
+                        line.layer = kOverlayLayer;
+                        line.order = static_cast<u16>(baseOrder + e);
+                        m_Renderer->DrawSprite(line);
+                    }
+                }
+                m_Renderer->EndScene();
+                continue;
+            }
+            if (!root->worldPlaneValid) {
+                continue;
+            }
+            std::vector<gs::Entity*> worldEntities;
+            CollectOverlayEntities(*rootEntity, tree, true, worldEntities);
+            if (worldEntities.empty()) {
+                continue;
+            }
+            const glm::vec2 worldOrigin = root->worldOrigin;
+            const glm::vec2 worldPivot = root->worldPivot;
+            const float worldPerUnit = root->worldPerUnit;
+            const float worldRot = root->worldRotation;
+            const float cosR = std::cos(worldRot);
+            const float sinR = std::sin(worldRot);
+            auto uiToWorld = [&](const glm::vec2& ui) {
+                const glm::vec2 rel = (ui - worldPivot) * worldPerUnit;
+                return worldOrigin +
+                       glm::vec2{rel.x * cosR - rel.y * sinR, rel.x * sinR + rel.y * cosR};
+            };
+            m_Renderer->BeginScene(m_Camera);
+            const float invZoom = 1.0f / std::max(m_Camera.Zoom(), 0.0001f);
+            for (gs::Entity* entity : worldEntities) {
+                const auto* layout = entity->Get<gs::gui::UILayout>();
+                if (layout == nullptr) {
+                    continue;
+                }
+                const glm::vec2 a = uiToWorld({layout->worldRect.x, layout->worldRect.y});
+                const glm::vec2 b =
+                    uiToWorld({layout->worldRect.Right(), layout->worldRect.Bottom()});
+                const gs::Rect worldRect{std::min(a.x, b.x), std::min(a.y, b.y),
+                                         std::abs(b.x - a.x), std::abs(b.y - a.y)};
+                const bool selected = !selectedId.IsNull() && entity->id == selectedId;
+                const float thickness =
+                    (selected ? kSelectionOutlineThicknessPx : 1.0f) * invZoom;
+                const u16 baseOrder = m_Renderer->AllocateOrderRange(4);
+                DrawOutlineClipped(*m_Renderer, worldRect, thickness,
+                                   selected ? selectedColor : normalColor, false, gs::Rect{},
+                                   baseOrder);
+            }
+            m_Renderer->EndScene();
+            continue;
+        }
         std::vector<gs::Entity*> overlayEntities;
         CollectOverlayEntities(*rootEntity, tree, true, overlayEntities);
         if (overlayEntities.empty()) {
@@ -1254,10 +1388,13 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
     }
 
     const ImVec2 imageMin = ImGui::GetCursorScreenPos();
-    // GL 离屏纹理原点在左下，而引擎 2D 世界（Camera2D）原点在左上、y 向下：
-    // 贴进 ImGui 时必须翻 V（uv0=(0,1)、uv1=(1,0)），否则画面上下颠倒。
-    ImGui::Image(ImGuiBackend::ToTexture(m_Framebuffer->ColorAttachment()), avail,
-                 ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+    // 离屏颜色纹理的 V 原点：GL 在左下（需要翻 V 才能对齐 ImGui 左上原点），
+    // Vulkan 在上左（与 ImGui 一致，不翻）；按当前后端选择采样 UV。
+    const ImVec2 uv0 = gs::ActiveApi() == gs::GraphicsApi::Vulkan ? ImVec2(0.0f, 0.0f)
+                                                                   : ImVec2(0.0f, 1.0f);
+    const ImVec2 uv1 = gs::ActiveApi() == gs::GraphicsApi::Vulkan ? ImVec2(1.0f, 1.0f)
+                                                                   : ImVec2(1.0f, 0.0f);
+    ImGui::Image(ImGuiBackend::ToTexture(m_Framebuffer->ColorAttachment()), avail, uv0, uv1);
     const bool hovered = ImGui::IsItemHovered();
     // 记录本帧图像矩形，供下一帧 OnEvent 把鼠标换算到 UI 视口像素并路由给 UISystem。
     m_ImageScreenMin = glm::vec2{imageMin.x, imageMin.y};
@@ -1465,17 +1602,31 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             ctx.selection.Select(pick.uiEntity);
             gs::Entity* pickedUI = ctx.scene->Find(pick.uiEntity);
             if (pickedUI != nullptr) {
-                auto* layout = pickedUI->Get<gs::gui::UILayout>();
-                if (layout != nullptr && !layout->layoutControlled) {
-                    m_DraggingUILayout = true;
-                    m_DragUIEntity = pick.uiEntity;
-                    m_DragUIStartPointerFb = mouseFb;
-                    m_DragUILayoutScale =
-                        layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
-                    m_DragUILayoutStartOffset = layout->offset;
-                    m_DragUILayoutBefore = nlohmann::json::object();
-                    layout->ToJson(m_DragUILayoutBefore);
-                    GS_LOG_INFO("编辑器: 开始拖动 UI 布局 '{}'", pickedUI->name);
+                auto* rootComp = pickedUI->Get<gs::gui::UIRoot>();
+                const bool worldRoot =
+                    rootComp != nullptr &&
+                    rootComp->renderMode == gs::gui::UIRootRenderMode::WorldSpace;
+                if (worldRoot) {
+                    // 世界画布根：拖动移动其 Transform（世界摆放），不改 UILayout.offset。
+                    m_DraggingEntity = true;
+                    m_DragEntity = pick.uiEntity;
+                    m_DragStartWorld = m_Camera.ScreenToWorld(mouseFb);
+                    m_DragStartWorldPos = pickedUI->transform.WorldPosition();
+                    m_DragBefore = TransformValues::Capture(pickedUI->transform);
+                    GS_LOG_INFO("编辑器: 开始拖动世界 UI 画布 '{}'", pickedUI->name);
+                } else {
+                    auto* layout = pickedUI->Get<gs::gui::UILayout>();
+                    if (layout != nullptr && !layout->layoutControlled) {
+                        m_DraggingUILayout = true;
+                        m_DragUIEntity = pick.uiEntity;
+                        m_DragUIStartPointerFb = mouseFb;
+                        m_DragUILayoutScale =
+                            layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
+                        m_DragUILayoutStartOffset = layout->offset;
+                        m_DragUILayoutBefore = nlohmann::json::object();
+                        layout->ToJson(m_DragUILayoutBefore);
+                        GS_LOG_INFO("编辑器: 开始拖动 UI 布局 '{}'", pickedUI->name);
+                    }
                 }
             }
         } else if (pick.worldEntity != nullptr) {

@@ -59,11 +59,15 @@ public:
     void BeginScene(const Camera3D& camera) override;
     void DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
                   const glm::vec4& tint) override;
+    void DrawMeshUV(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
+                    const glm::vec4& tint, const Rect& uvRect) override;
     void EndScene() override;
     void SetBatching(bool enabled) override;
     [[nodiscard]] bool BatchingEnabled() const noexcept override {
         return m_BatchingEnabled && m_InstancedShader != nullptr;
     }
+    void SetAlphaBlend(bool enabled) override { m_AlphaBlend = enabled; }
+    void SetDepthWrite(bool enabled) override { m_DepthWrite = enabled; }
 
     [[nodiscard]] const Renderer3DStats& Stats() const noexcept override { return m_Stats; }
     [[nodiscard]] bool IsValid() const noexcept override { return m_Valid; }
@@ -75,7 +79,9 @@ private:
 
     void FlushPending();
     void DrawSingle(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
-                    const glm::vec4& tint);
+                    const glm::vec4& tint, const Rect& uv);
+    void Enqueue(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
+                 const glm::vec4& tint, const Rect& uv);
     [[nodiscard]] bool DrawInstancedBatch(const Mesh& mesh, const ITexture* texture,
                                           u32 firstInstance, u32 instanceCount);
     // 为某个 Mesh 的 VAO 构建（并缓存）带实例属性的 VAO 变体。返回 nullptr 表示失败。
@@ -98,6 +104,9 @@ private:
     bool m_Valid = false;
     bool m_InScene = false;
     bool m_BatchingEnabled = true;
+    bool m_AlphaBlend = false;
+    bool m_DepthWrite = true;
+    bool m_IsUiShader = false; // ui 着色器才有 u_UvRect，避免在 mesh 着色器上设置触发告警
 };
 
 GLRenderer3D::GLRenderer3D(const ShaderSource& meshShader, const ShaderSource* instancedShader) {
@@ -117,6 +126,7 @@ GLRenderer3D::GLRenderer3D(const ShaderSource& meshShader, const ShaderSource* i
     m_Shader->Bind();
     m_Shader->SetInt("u_Texture", 0);   // 纹理单元 0，与 DrawSingle 的 Bind(0) 对应
     m_Shader->Unbind();
+    m_IsUiShader = (meshShader.name == "ui");
 
     // 实例化着色器可选：缺省/编译失败只关闭自动合批，逐物体路径不受影响。
     if (instancedShader != nullptr) {
@@ -179,16 +189,31 @@ void GLRenderer3D::BeginScene(const Camera3D& camera) {
     m_NextSequence = 0;
     m_InScene = true;
 
-    // 3D 绘制状态：深度测试 LESS + 深度写入；不透明阶段关闭混合；不剔除背面。
+    // 3D 绘制状态：深度测试 LESS；深度写/混合按配置（默认不透明：写深度、关混合）。
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    glDepthFunc(m_AlphaBlend ? GL_LEQUAL : GL_LESS);
+    glDepthMask(m_DepthWrite ? GL_TRUE : GL_FALSE);
+    if (m_AlphaBlend) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
     glDisable(GL_CULL_FACE);
 }
 
 void GLRenderer3D::DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
                             const glm::vec4& tint) {
+    Enqueue(mesh, texture, model, tint, Rect{0.0f, 0.0f, 1.0f, 1.0f});
+}
+
+void GLRenderer3D::DrawMeshUV(const Mesh& mesh, const glm::mat4& model, const ITexture* texture,
+                              const glm::vec4& tint, const Rect& uvRect) {
+    Enqueue(mesh, texture, model, tint, uvRect);
+}
+
+void GLRenderer3D::Enqueue(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
+                           const glm::vec4& tint, const Rect& uv) {
     if (!m_Valid) {
         return;
     }
@@ -222,6 +247,7 @@ void GLRenderer3D::DrawMesh(const Mesh& mesh, const glm::mat4& model, const ITex
     pending.texture = resolved;
     pending.model = model;
     pending.tint = tint;
+    pending.uv = uv;
     pending.sequence = ++m_NextSequence;
     m_Pending.push_back(pending);
 }
@@ -271,7 +297,7 @@ IVertexArray* GLRenderer3D::GetInstancedArray(const Mesh& mesh) {
 }
 
 void GLRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
-                              const glm::vec4& tint) {
+                              const glm::vec4& tint, const Rect& uv) {
     if (!mesh.IsValid() || mesh.VertexArray() == nullptr || texture == nullptr) {
         return;
     }
@@ -279,6 +305,9 @@ void GLRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const g
     m_Shader->SetMat4("u_ViewProjection", m_ViewProjection);
     m_Shader->SetMat4("u_Model", model);
     m_Shader->SetVec4("u_Tint", tint);
+    if (m_IsUiShader) {
+        m_Shader->SetVec4("u_UvRect", glm::vec4{uv.x, uv.y, uv.width, uv.height});
+    }
     m_Shader->SetInt("u_Texture", 0);
     texture->Bind(0);
 
@@ -322,11 +351,12 @@ void GLRenderer3D::FlushPending() {
     }
     m_Stats.submittedDraws = draws.size();
 
+    // UI 着色器带逐字形子 UV，实例化着色器没有该 uniform，强制走逐物体路径（与 VK 一致）。
     const bool canBatch = m_BatchingEnabled && m_InstancedShader != nullptr &&
-                          m_InstanceBuffer != nullptr;
+                          m_InstanceBuffer != nullptr && !m_IsUiShader;
     if (!canBatch) {
         for (const PendingMeshDraw& draw : draws) {
-            DrawSingle(*draw.mesh, draw.texture, draw.model, draw.tint);
+            DrawSingle(*draw.mesh, draw.texture, draw.model, draw.tint, draw.uv);
         }
         m_Stats.savedDraws = m_Stats.submittedDraws > m_Stats.drawCalls
                                  ? m_Stats.submittedDraws - m_Stats.drawCalls
@@ -362,7 +392,8 @@ void GLRenderer3D::FlushPending() {
         }
         // 单实例批或实例化路径不可用：走原逐物体管线（画面与合批前完全一致）。
         for (const MeshInstance& instance : batch.instances) {
-            DrawSingle(*batch.mesh, batch.texture, instance.model, instance.tint);
+            DrawSingle(*batch.mesh, batch.texture, instance.model, instance.tint,
+                       Rect{0.0f, 0.0f, 1.0f, 1.0f});
         }
     }
     m_Stats.savedDraws = m_Stats.submittedDraws > m_Stats.drawCalls

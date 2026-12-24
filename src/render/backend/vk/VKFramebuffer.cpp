@@ -83,6 +83,7 @@ bool VKFramebuffer::Init(const FramebufferDesc& desc) {
 
     // 可选深度附件（3D 需要；depth=false 时保持 M4–M6 的单颜色附件布局）。
     m_UseDepth = desc.depth;
+    m_Sampleable = desc.sampleable;
     if (m_UseDepth) {
         m_DepthFormat = PickDepthFormat();
         if (m_DepthFormat == VK_FORMAT_UNDEFINED) {
@@ -198,7 +199,9 @@ bool VKFramebuffer::CreateResources(int width, int height) {
         attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         // 唯一消费者是 Presenter 的 vkCmdBlitImage：离开 pass 就转到 TRANSFER_SRC。
-        attachments[0].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        attachments[0].finalLayout = m_Sampleable
+                                          ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                          : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 
         VkAttachmentReference colorRef{};
         colorRef.attachment = 0;
@@ -268,7 +271,8 @@ bool VKFramebuffer::CreateResources(int width, int height) {
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
     // COLOR_ATTACHMENT：render pass 的附件；TRANSFER_SRC：离开 pass 后作 Presenter 的 blit 源。
-    imageInfo.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    imageInfo.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                      (m_Sampleable ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 

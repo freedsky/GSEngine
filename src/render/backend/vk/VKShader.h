@@ -34,11 +34,16 @@ enum class VKShaderKind : u8 {
     Mesh,            // 3D 逐物体：push constant 144 字节（VP + Model + Tint），顶点 + 片段阶段
     MeshInstanced,   // 3D 实例化（M11）：push constant 64 字节（仅 VP），顶点阶段；
                      // model/tint 走实例属性（location 3..7）
+    UI,              // 3D UI（E6.7）：push constant 160 字节（VP + Model + Tint + UvRect），
+                     // 顶点 + 片段阶段；与 vk/ui.{vert,frag} 的 MeshPush 块一致
 };
 
 // Mesh 布局的 push constant 大小，与 assets/shaders/vk/mesh.{vert,frag} 的 MeshPush 块一致。
 inline constexpr u32 kMeshPushConstantBytes =
     static_cast<u32>(sizeof(glm::mat4) * 2 + sizeof(glm::vec4));
+// UI 布局的 push constant 大小（在 Mesh 基础上追加 vec4 u_UvRect）。
+inline constexpr u32 kUiPushConstantBytes =
+    static_cast<u32>(sizeof(glm::mat4) * 2 + sizeof(glm::vec4) * 2);
 // MeshInstanced 布局的 push constant 大小（仅修正后的 u_ViewProjection）。
 inline constexpr u32 kMeshInstancedPushConstantBytes = static_cast<u32>(sizeof(glm::mat4));
 
@@ -83,10 +88,12 @@ private:
     VKShaderKind m_Kind = VKShaderKind::Sprite;
     // 进 GPU 的 uniform（push constant）：
     //   Sprite 只用 m_ViewProjection；
-    //   Mesh 用 m_ViewProjection（已左乘 VK 修正）、m_Model、m_Tint。
+    //   Mesh 用 m_ViewProjection（已左乘 VK 修正）、m_Model、m_Tint；
+    //   UI 在 Mesh 基础上多一个 m_UvRect（逐字形子 UV）。
     glm::mat4 m_ViewProjection{1.0f};
     glm::mat4 m_Model{1.0f};
     glm::vec4 m_Tint{1.0f, 1.0f, 1.0f, 1.0f};
+    glm::vec4 m_UvRect{0.0f, 0.0f, 1.0f, 1.0f};
     std::string m_Name;
     std::unordered_set<std::string> m_Warned;
     bool m_Valid = false;

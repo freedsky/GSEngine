@@ -187,4 +187,21 @@ MeshData MakePlaneMeshData(float width, float depth, int subdivisions) {
     return data;
 }
 
+MeshData MakeQuadMeshData(float width, float height) {
+    const float hw = width * 0.5f;
+    const float hh = height * 0.5f;
+    MeshData data;
+    data.vertices.resize(4);
+    data.vertices[0] = MeshVertex{glm::vec3{-hw, -hh, 0.0f}, glm::vec3{0.0f, 0.0f, 1.0f},
+                                  glm::vec2{0.0f, 1.0f}};
+    data.vertices[1] = MeshVertex{glm::vec3{hw, -hh, 0.0f}, glm::vec3{0.0f, 0.0f, 1.0f},
+                                  glm::vec2{1.0f, 1.0f}};
+    data.vertices[2] = MeshVertex{glm::vec3{hw, hh, 0.0f}, glm::vec3{0.0f, 0.0f, 1.0f},
+                                  glm::vec2{1.0f, 0.0f}};
+    data.vertices[3] = MeshVertex{glm::vec3{-hw, hh, 0.0f}, glm::vec3{0.0f, 0.0f, 1.0f},
+                                  glm::vec2{0.0f, 0.0f}};
+    data.indices = {0, 1, 2, 0, 2, 3};
+    return data;
+}
+
 } // namespace gs

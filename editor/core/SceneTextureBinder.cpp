@@ -10,6 +10,7 @@
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/gui/UIImage.h"
+#include "framework/gui/UIInteractive.h"
 #include "framework/gui/UIRoot.h"
 #include "framework/gui/UIText.h"
 
@@ -17,7 +18,8 @@ namespace gs::editor {
 
 bool SceneTextureBinder::NeedsRebind(std::string_view typeName) noexcept {
     return typeName == "SpriteRenderer" || typeName == "MeshRenderer" || typeName == "UIImage" ||
-           typeName == "UIText" || typeName == "UIRoot";
+           typeName == "UIText" || typeName == "UIRoot" || typeName == "UIButton" ||
+           typeName == "UIToggle" || typeName == "UISlider";
 }
 
 void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& resources) {
@@ -87,6 +89,20 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
             }
             root->defaultTexture = texture;
         }
+    }
+
+    // P2-E1：交互组件 SpriteSwap 的每态贴图回填（非拥有指针）。
+    if (auto* inter = entity.Get<gs::gui::UIInteractive>()) {
+        const auto loadSprite = [&resources](const std::string& path) -> const gs::ITexture* {
+            if (path.empty()) {
+                return nullptr;
+            }
+            return resources.LoadTexture(path);
+        };
+        inter->normalTexture = loadSprite(inter->normalSprite);
+        inter->highlightedTexture = loadSprite(inter->highlightedSprite);
+        inter->pressedTexture = loadSprite(inter->pressedSprite);
+        inter->disabledTexture = loadSprite(inter->disabledSprite);
     }
 
     if (auto* text = entity.Get<gs::gui::UIText>()) {

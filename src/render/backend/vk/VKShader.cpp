@@ -26,6 +26,24 @@ static_assert(offsetof(MeshPushConstants, viewProjection) == 0, "viewProjection 
 static_assert(offsetof(MeshPushConstants, model) == 64, "model 偏移应为 64");
 static_assert(offsetof(MeshPushConstants, tint) == 128, "tint 偏移应为 128");
 
+// 与 assets/shaders/vk/ui.{vert,frag} 的 push_constant 块逐项对应：
+//   offset 0:   mat4 u_ViewProjection
+//   offset 64:  mat4 u_Model
+//   offset 128: vec4 u_Tint
+//   offset 144: vec4 u_UvRect
+struct UiPushConstants {
+    glm::mat4 viewProjection;
+    glm::mat4 model;
+    glm::vec4 tint;
+    glm::vec4 uvRect;
+};
+
+static_assert(sizeof(UiPushConstants) == kUiPushConstantBytes, "UI push constant 大小不符");
+static_assert(offsetof(UiPushConstants, viewProjection) == 0, "viewProjection 偏移应为 0");
+static_assert(offsetof(UiPushConstants, model) == 64, "model 偏移应为 64");
+static_assert(offsetof(UiPushConstants, tint) == 128, "tint 偏移应为 128");
+static_assert(offsetof(UiPushConstants, uvRect) == 144, "uvRect 偏移应为 144");
+
 [[nodiscard]] VkShaderModule CreateModule(VkDevice device, const std::vector<u8>& code,
                                           const char* stageName, const std::string& shaderName) {
     if (code.empty()) {
@@ -80,6 +98,13 @@ VKShader::VKShader(VKContext& context, const ShaderSource& source, VKShaderKind 
                      kMeshInstancedPushConstantBytes);
         return;
     }
+    if (m_Kind == VKShaderKind::UI &&
+        context.DeviceProperties().limits.maxPushConstantsSize < kUiPushConstantBytes) {
+        GS_LOG_ERROR("Shader '{}': 设备 maxPushConstantsSize={} 小于 3D UI 所需的 {} 字节", m_Name,
+                     context.DeviceProperties().limits.maxPushConstantsSize,
+                     kUiPushConstantBytes);
+        return;
+    }
 
     const VkDevice device = context.Device();
     m_VertexModule = CreateModule(device, source.vertexSpirv, "顶点", m_Name);
@@ -99,12 +124,16 @@ VKShader::VKShader(VKContext& context, const ShaderSource& source, VKShaderKind 
     //     Sprite → mat4 u_ViewProjection（顶点阶段，offset 0，64 字节）
     //     Mesh   → mat4 u_ViewProjection + mat4 u_Model + vec4 u_Tint
     //              （顶点 + 片段阶段，offset 0，144 字节）
+    //     UI     → Mesh 布局 + vec4 u_UvRect（顶点 + 片段阶段，offset 0，160 字节）
     const VkDescriptorSetLayout setLayout = context.TextureSetLayout();
     VkPushConstantRange pushRange{};
     pushRange.offset = 0;
     if (m_Kind == VKShaderKind::Mesh) {
         pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         pushRange.size = kMeshPushConstantBytes;
+    } else if (m_Kind == VKShaderKind::UI) {
+        pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        pushRange.size = kUiPushConstantBytes;
     } else if (m_Kind == VKShaderKind::MeshInstanced) {
         pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
         pushRange.size = kMeshInstancedPushConstantBytes;
@@ -193,8 +222,12 @@ void VKShader::SetVec3(std::string_view name, const glm::vec3& value) {
 }
 
 void VKShader::SetVec4(std::string_view name, const glm::vec4& value) {
-    if (m_Kind == VKShaderKind::Mesh && name == "u_Tint") {
+    if ((m_Kind == VKShaderKind::Mesh || m_Kind == VKShaderKind::UI) && name == "u_Tint") {
         m_Tint = value;
+        return;
+    }
+    if (m_Kind == VKShaderKind::UI && name == "u_UvRect") {
+        m_UvRect = value;
         return;
     }
     WarnUnsupported(name);
@@ -206,6 +239,10 @@ void VKShader::SetMat4(std::string_view name, const glm::mat4& value) {
         return;
     }
     if (m_Kind == VKShaderKind::Mesh && name == "u_Model") {
+        m_Model = value;
+        return;
+    }
+    if (m_Kind == VKShaderKind::UI && name == "u_Model") {
         m_Model = value;
         return;
     }
@@ -223,6 +260,13 @@ void VKShader::PushConstants(VkCommandBuffer cmd) const {
                            kMeshPushConstantBytes, &data);
         return;
     }
+    if (m_Kind == VKShaderKind::UI) {
+        const UiPushConstants data{m_ViewProjection, m_Model, m_Tint, m_UvRect};
+        vkCmdPushConstants(cmd, m_PipelineLayout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           kUiPushConstantBytes, &data);
+        return;
+    }
     // Sprite 与 MeshInstanced：只写 u_ViewProjection（64 字节，顶点阶段）。
     vkCmdPushConstants(cmd, m_PipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0,
                        static_cast<u32>(sizeof(glm::mat4)), &m_ViewProjection);
@@ -237,6 +281,13 @@ void VKShader::WarnUnsupported(std::string_view name) {
         GS_LOG_WARN(
             "Shader '{}' 的 uniform '{}' 在 Vulkan Mesh 布局暂不支持（支持 push constant "
             "u_ViewProjection / u_Model / u_Tint 与固定纹理绑定 u_Texture）",
+            m_Name, key);
+        return;
+    }
+    if (m_Kind == VKShaderKind::UI) {
+        GS_LOG_WARN(
+            "Shader '{}' 的 uniform '{}' 在 Vulkan UI 布局暂不支持（支持 push constant "
+            "u_ViewProjection / u_Model / u_Tint / u_UvRect 与固定纹理绑定 u_Texture）",
             m_Name, key);
         return;
     }

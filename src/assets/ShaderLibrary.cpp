@@ -84,6 +84,10 @@ std::optional<ShaderSource> ShaderLibrary::LoadMeshInstancedShader() {
     return LoadShader("mesh_instanced");
 }
 
+std::optional<ShaderSource> ShaderLibrary::LoadUIShader() {
+    return LoadShader("ui");
+}
+
 std::optional<ShaderSource> ShaderLibrary::LoadShader(std::string_view name) {
     if (ActiveApi() == GraphicsApi::Vulkan) {
         return LoadVulkanShader(name);

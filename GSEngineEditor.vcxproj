@@ -90,7 +90,9 @@
   <ItemGroup>
     <ClCompile Include="editor\main.cpp" />
     <ClCompile Include="editor\EditorLayer.cpp" />
-    <ClCompile Include="editor\ui\ImGuiBackend.cpp" />
+    <ClCompile Include="editor\ui\ImGuiBackend.cpp">
+      <PreprocessorDefinitions>IMGUI_IMPL_VULKAN_USE_VOLK;VK_NO_PROTOTYPES;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="editor\ui\EditorLayout.cpp" />
     <ClCompile Include="editor\ui\MainMenuBar.cpp" />
     <ClCompile Include="editor\ui\StatusBar.cpp" />

@@ -43,4 +43,22 @@ namespace gs {
     return renderer;
 }
 
+// 创建使用内建 UI 着色器（无光照、贴图×tint、alpha 混合、深度测试但不写深度）的 3D 渲染器，
+// 用于把 WorldSpace UI 作为 3D 四边形绘制（E6.1）。VK 后端若无 ui.spv 会创建失败 → 3D UI 退化。
+[[nodiscard]] inline std::unique_ptr<IRenderer3D> CreateUIRenderer3D() {
+    const auto source = ShaderLibrary::LoadUIShader();
+    if (!source) {
+        GS_LOG_ERROR("Renderer3DFactory: 读取 UI 着色器失败（shaders/<backend>/ui.*）");
+        return nullptr;
+    }
+    auto renderer = CreateRenderer3D(*source);
+    if (!renderer) {
+        GS_LOG_ERROR("Renderer3DFactory: UI Renderer3D 创建失败（着色器编译错误见上面的日志）");
+        return nullptr;
+    }
+    renderer->SetAlphaBlend(true);
+    renderer->SetDepthWrite(false);
+    return renderer;
+}
+
 } // namespace gs

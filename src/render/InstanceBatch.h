@@ -33,6 +33,7 @@ struct PendingMeshDraw {
     const ITexture* texture = nullptr;   // 已解析（texture==nullptr 时是内置白纹理）
     glm::mat4 model{1.0f};
     glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    Rect uv{0.0f, 0.0f, 1.0f, 1.0f}; // UV 子矩形（UI 文本逐字形）；场景网格默认整图
     u32 order = 0;                       // 实体创建序（保留给排序策略/调试）
     u64 sequence = 0;                    // 提交序（稳定排序 tie-breaker）
 };

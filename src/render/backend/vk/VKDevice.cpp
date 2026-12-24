@@ -536,5 +536,20 @@ void VKDevice::ApplyViewportAndScissor(VkExtent2D passExtent) {
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 }
 
+VkRenderPass VKDevice::GetOrCreateDefaultRenderPass(VkFormat* formatOut) {
+    if (!m_Initialized) {
+        return VK_NULL_HANDLE;
+    }
+    if (!EnsureDefaultPass()) {
+        return VK_NULL_HANDLE;
+    }
+    if (formatOut != nullptr) {
+        *formatOut = (m_Context != nullptr && m_Context->Swapchain() != nullptr)
+                         ? m_Context->Swapchain()->Format()
+                         : VK_FORMAT_UNDEFINED;
+    }
+    return m_DefaultPass;
+}
+
 } // namespace vk
 } // namespace gs

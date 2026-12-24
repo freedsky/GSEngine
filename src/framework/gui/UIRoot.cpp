@@ -39,6 +39,10 @@ bool ParseUIRootScaleMode(std::string_view text, UIRootScaleMode& out) noexcept 
 
 const char* UIRootRenderModeToString(UIRootRenderMode mode) noexcept {
     switch (mode) {
+    case UIRootRenderMode::WorldSpace:
+        return "worldSpace";
+    case UIRootRenderMode::ScreenSpaceCamera:
+        return "screenSpaceCamera";
     case UIRootRenderMode::Overlay:
     default:
         return "overlay";
@@ -48,6 +52,14 @@ const char* UIRootRenderModeToString(UIRootRenderMode mode) noexcept {
 bool ParseUIRootRenderMode(std::string_view text, UIRootRenderMode& out) noexcept {
     if (text == "overlay") {
         out = UIRootRenderMode::Overlay;
+        return true;
+    }
+    if (text == "worldSpace") {
+        out = UIRootRenderMode::WorldSpace;
+        return true;
+    }
+    if (text == "screenSpaceCamera") {
+        out = UIRootRenderMode::ScreenSpaceCamera;
         return true;
     }
     return false;
@@ -91,6 +103,7 @@ void UIRoot::ToJson(nlohmann::json& out) const {
     out["renderMode"] = UIRootRenderModeToString(renderMode);
     out["match"] = match;
     out["defaultTexture"] = defaultTexturePath;
+    out["worldScale"] = worldScale;
 }
 
 bool UIRoot::FromJson(const nlohmann::json& in) {
@@ -123,6 +136,10 @@ bool UIRoot::FromJson(const nlohmann::json& in) {
     }
     if (const auto it = in.find("defaultTexture"); it != in.end() && it->is_string()) {
         defaultTexturePath = it->get<std::string>();
+    }
+    if (float worldScaleValue = worldScale;
+        component_detail::ReadFloat(in, "worldScale", worldScaleValue)) {
+        worldScale = worldScaleValue > 0.0001f ? worldScaleValue : 0.0001f;
     }
     return true;
 }
