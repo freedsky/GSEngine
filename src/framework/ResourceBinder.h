@@ -29,11 +29,17 @@ struct LoadReport {
     [[nodiscard]] bool Ok() const noexcept { return issues.empty(); }
     [[nodiscard]] usize IssueCount() const noexcept { return issues.size(); }
     [[nodiscard]] std::string ToString() const;
+
+    void Append(const LoadReport& other) {
+        issues.insert(issues.end(), other.issues.begin(), other.issues.end());
+    }
 };
 
-// 场景加载后的"统一回填"：遍历组件把 texturePath/modelPath/fontPath 解析成运行时指针；
-// 缺失/失败绑定占位并记入报告。传 manifest 时优先按组件 AssetRef.id（guid）解析路径，
-// id 为空或未命中则回退到组件自带路径（旧存档兼容）。
+// 绑定单个实体的全部资源组件（texture/model/font）。供"整场景绑定"与"分帧逐实体绑定"共用。
+LoadReport BindEntityResources(Entity& entity, ResourceManager& resources,
+                               const AssetManifest* manifest = nullptr);
+
+// 场景加载后的"统一回填"：遍历实体回填运行时指针；缺失/失败绑占位并记报告。
 LoadReport BindSceneResources(Scene& scene, ResourceManager& resources,
                               const AssetManifest* manifest = nullptr);
 

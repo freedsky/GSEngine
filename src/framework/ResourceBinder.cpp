@@ -41,95 +41,94 @@ std::string LoadReport::ToString() const {
     return out;
 }
 
-LoadReport BindSceneResources(Scene& scene, ResourceManager& resources,
-                              const AssetManifest* manifest) {
+LoadReport BindEntityResources(Entity& entity, ResourceManager& resources,
+                               const AssetManifest* manifest) {
     LoadReport report;
 
-    // 2D 精灵：texturePath(或 guid) -> texture
-    scene.ForEach<SpriteRenderer>([&](Entity& entity, SpriteRenderer& sprite) {
-        if (sprite.texture != nullptr) {
-            return;
-        }
-        const std::string path = ResolvePath(manifest, sprite.textureRef, sprite.texturePath);
-        if (path.empty()) {
-            return;
-        }
-        const ITexture* texture = resources.LoadTexture(path);
-        if (texture == nullptr) {
-            sprite.texture = resources.GetMissingTexturePlaceholder();
-            report.issues.push_back(BindingIssue{entity.id, entity.name, "SpriteRenderer",
-                                                 "texture", path, "纹理加载失败，已用占位"});
-        } else {
-            sprite.texture = texture;
-        }
-    });
-
-    // 3D 网格：modelPath(或 guid) -> model；texturePath(或 guid) -> texture
-    scene.ForEach<MeshRenderer>([&](Entity& entity, MeshRenderer& mesh) {
-        if (!mesh.modelPath.empty() || !mesh.modelRef.id.empty()) {
-            if (mesh.model == nullptr) {
-                const std::string modelPath = ResolvePath(manifest, mesh.modelRef, mesh.modelPath);
-                if (!modelPath.empty()) {
-                    const Model* model = ModelCache::Load(modelPath, resources);
-                    if (model == nullptr) {
-                        report.issues.push_back(BindingIssue{entity.id, entity.name, "MeshRenderer",
-                                                             "model", modelPath, "模型加载失败"});
-                    } else {
-                        mesh.model = model;
-                    }
-                }
-            }
-        }
-        if (mesh.texture == nullptr) {
-            const std::string path = ResolvePath(manifest, mesh.textureRef, mesh.texturePath);
+    if (SpriteRenderer* sprite = entity.Get<SpriteRenderer>()) {
+        if (sprite->texture == nullptr) {
+            const std::string path = ResolvePath(manifest, sprite->textureRef, sprite->texturePath);
             if (!path.empty()) {
                 const ITexture* texture = resources.LoadTexture(path);
                 if (texture == nullptr) {
-                    mesh.texture = resources.GetMissingTexturePlaceholder();
-                    report.issues.push_back(BindingIssue{entity.id, entity.name, "MeshRenderer",
+                    sprite->texture = resources.GetMissingTexturePlaceholder();
+                    report.issues.push_back(BindingIssue{entity.id, entity.name, "SpriteRenderer",
                                                          "texture", path, "纹理加载失败，已用占位"});
                 } else {
-                    mesh.texture = texture;
+                    sprite->texture = texture;
                 }
             }
         }
-    });
+    }
 
-    // GUI：UIImage -> texture；UIText -> font（未回填时按路径/guid 加载）
-    scene.ForEach<gui::UIImage>([&](Entity& entity, gui::UIImage& image) {
-        if (image.texture != nullptr) {
-            return;
+    if (MeshRenderer* mesh = entity.Get<MeshRenderer>()) {
+        if ((!mesh->modelPath.empty() || !mesh->modelRef.id.empty()) && mesh->model == nullptr) {
+            const std::string modelPath = ResolvePath(manifest, mesh->modelRef, mesh->modelPath);
+            if (!modelPath.empty()) {
+                const Model* model = ModelCache::Load(modelPath, resources);
+                if (model == nullptr) {
+                    report.issues.push_back(BindingIssue{entity.id, entity.name, "MeshRenderer",
+                                                         "model", modelPath, "模型加载失败"});
+                } else {
+                    mesh->model = model;
+                }
+            }
         }
-        const std::string path = ResolvePath(manifest, image.textureRef, image.texturePath);
-        if (path.empty()) {
-            return;
+        if (mesh->texture == nullptr) {
+            const std::string path = ResolvePath(manifest, mesh->textureRef, mesh->texturePath);
+            if (!path.empty()) {
+                const ITexture* texture = resources.LoadTexture(path);
+                if (texture == nullptr) {
+                    mesh->texture = resources.GetMissingTexturePlaceholder();
+                    report.issues.push_back(BindingIssue{entity.id, entity.name, "MeshRenderer",
+                                                         "texture", path, "纹理加载失败，已用占位"});
+                } else {
+                    mesh->texture = texture;
+                }
+            }
         }
-        const ITexture* texture = resources.LoadTexture(path);
-        if (texture == nullptr) {
-            image.texture = resources.GetMissingTexturePlaceholder();
-            report.issues.push_back(
-                BindingIssue{entity.id, entity.name, "UIImage", "texture", path, "纹理加载失败，已用占位"});
-        } else {
-            image.texture = texture;
-        }
-    });
-    scene.ForEach<gui::UIText>([&](Entity& entity, gui::UIText& text) {
-        if (text.font != nullptr) {
-            return;
-        }
-        const std::string path = ResolvePath(manifest, text.fontRef, text.fontPath);
-        if (path.empty()) {
-            return;
-        }
-        const FontData* font = resources.LoadFont(path);
-        if (font == nullptr) {
-            report.issues.push_back(
-                BindingIssue{entity.id, entity.name, "UIText", "font", path, "字体加载失败"});
-        } else {
-            text.font = font;
-        }
-    });
+    }
 
+    if (gui::UIImage* image = entity.Get<gui::UIImage>()) {
+        if (image->texture == nullptr) {
+            const std::string path = ResolvePath(manifest, image->textureRef, image->texturePath);
+            if (!path.empty()) {
+                const ITexture* texture = resources.LoadTexture(path);
+                if (texture == nullptr) {
+                    image->texture = resources.GetMissingTexturePlaceholder();
+                    report.issues.push_back(BindingIssue{entity.id, entity.name, "UIImage", "texture",
+                                                         path, "纹理加载失败，已用占位"});
+                } else {
+                    image->texture = texture;
+                }
+            }
+        }
+    }
+
+    if (gui::UIText* text = entity.Get<gui::UIText>()) {
+        if (text->font == nullptr) {
+            const std::string path = ResolvePath(manifest, text->fontRef, text->fontPath);
+            if (!path.empty()) {
+                const FontData* font = resources.LoadFont(path);
+                if (font == nullptr) {
+                    report.issues.push_back(BindingIssue{entity.id, entity.name, "UIText", "font",
+                                                         path, "字体加载失败"});
+                } else {
+                    text->font = font;
+                }
+            }
+        }
+    }
+
+    return report;
+}
+
+LoadReport BindSceneResources(Scene& scene, ResourceManager& resources,
+                              const AssetManifest* manifest) {
+    LoadReport report;
+    scene.ForEachEntity([&](Entity& entity) {
+        report.Append(BindEntityResources(entity, resources, manifest));
+    });
     if (!report.Ok()) {
         GS_LOG_ERROR("ResourceBinder: {} 个资源引用缺失/失败\n{}", report.IssueCount(),
                      report.ToString());
