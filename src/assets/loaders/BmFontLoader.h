@@ -20,7 +20,7 @@ public:
     // 从文本解析。不做文件 IO，便于单测喂字符串。
     [[nodiscard]] static std::optional<FontData> Parse(std::string_view fntText);
 
-    // 读文件并解析。relativePath 相对 assets/（例如 "fonts/yahei16.fnt"），
+    // 读文件并解析。relativePath 相对 assets/（例如 "fonts/gui/noto16.fnt"），
     // 绝对路径按原样使用。成功后 PagePath 会被填成同目录下的图集路径。
     [[nodiscard]] static std::optional<FontData> LoadFromFile(std::string_view relativePath);
 };

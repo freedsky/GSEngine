@@ -18,13 +18,12 @@
 | `assets/` | 资源根寻址、图片解码、BMFont、图集、模型导入器（OBJ / glTF·GLB） | `AssetPaths.h` `TextureAtlas.h` `loaders/ModelLoader.cpp` `loaders/GltfModelLoader.cpp` |
 | `foundation/` | 资源管理、模型缓存、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
-| `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、UI 组件 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UIElement.h` |
+| `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、GUI 组件体系 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UISystem.h` |
 
 | 留在游戏侧（**没有搬**） | 为什么 |
 |---|---|
 | `framework/battle/`（回合制状态机、伤害公式、BattleUnit） | 「速度决定先手」「atk − def/2」是玩法规则，换一个游戏就不成立。后续用脚本重建 |
 | `framework/event/`（JSON 事件脚本解释器及其指令集） | 不同游戏有不同的事件模型；它属于内容层，不属于引擎 |
-| `framework/ui/` 里 6 个游戏菜单（主菜单/道具/状态/存档/装备/法术） | 菜单的条目就是玩法定义；引擎只提供 `UIElement / UIPanel / UILabel / UIList / UIBar / UIDialogue / UIManager / UITheme` 这些零件 |
 | `src/game/**` 全部 | 游戏逻辑与内容（`FieldLayer`、`GameState`、`GameDatabase`、`PartyJoin`、`EquipItem`、`FieldSpell`、`LevelUp`…） |
 | `tests/**` | 引擎抽取是一次性的结构动作；行为由原工程 `EVAEngine` 的 686 个用例继续守着（tag `m7.0-loop`） |
 | 游戏资源（地图 / 音频 / 角色贴图 / 数据表） | 引擎只带最小自检资源，见下 |
@@ -54,8 +53,8 @@ GSEngine/
 │   ├── shaders/vk/mesh_instanced.vert|frag  实例化 3D 网格着色器 Vulkan 副本 + 同名 .spv
 │   ├── models/crate.obj|mtl|png     模型验收资产（OBJ + 外部贴图）
 │   ├── models/cube.glb              glTF 2.0 二进制验收资产（内嵌贴图）
-│   ├── textures/ui_atlas.png        UITheme 的九宫格图集
-│   ├── fonts/yahei16.fnt|png        控制台与 UI 文本（含中文）
+│   ├── textures/ui_atlas.png        模板精灵默认贴图
+│   ├── fonts/gui/noto16.fnt|png     控制台与 UI 文本（含中文，Noto Sans SC 烘焙）
 │   ├── fonts/NotoSansSC-Regular.otf 编辑器 ImGui 界面中文字体（OFL 1.1，见同目录 LICENSE）
 │   ├── scenes/demo.scene            编辑器验收用的最小样例场景（8 个实体，v1 格式）
 │   ├── scenes/demo_mixed.scene      2D/3D/UI 混合验收场景（5 个实体，v2：带静态物理碰撞体的旋转精灵 + 贴图立方体 + 相机 + UI 按钮）
@@ -232,7 +231,7 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
 | `assets/shaders/gl/mesh.vert` + `.frag`（OpenGL） | `CreateMeshRenderer()` 失败返回 nullptr，3D 画面不可用（2D 不受影响） |
 | `assets/shaders/vk/mesh.vert.spv` + `.frag.spv`（Vulkan） | 同上（`tools/compile_shaders.bat` 重新生成） |
 | `assets/textures/ui_atlas.png` | UI 面板/光标/九宫格画不出来 |
-| `assets/fonts/yahei16.fnt` + `.png` | 控制台与 UI 文本一个字都没有（`pixel8` 只有 ASCII，不能画中文） |
+| `assets/fonts/gui/noto16.fnt` + `.png` | 控制台与 UI 文本一个字都没有（`pixel8` 只有 ASCII，不能画中文） |
 | `assets/fonts/NotoSansSC-Regular.otf` | 仅影响编辑器：ImGui 回退默认字体，界面中文显示为问号（仍可运行） |
 | `assets/scenes/demo.scene` | 仅影响编辑器：首次启动没有可打开的样例场景，回退为空场景（仍可运行） |
 | `assets/data/input.json` | 按键映射为空，所有 `InputAction` 都读不到 |
@@ -240,8 +239,8 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
 | `third_party/licenses/box2d.txt` | 仅影响合规发布：缺失 Box2D v3.2.0（MIT）许可与版权声明（不影响编译运行） |
 | `third_party/licenses/jolt.txt` | 仅影响合规发布：缺失 Jolt Physics 5.7.0（MIT）许可与版权声明（不影响编译运行） |
 
-> 字体说明：`yahei16` 是从系统字体烘焙出的**位图产物**，仓库里不含 TTF。
-> 若要公开发布，请换成 OFL/CC0 授权的字体重新烘焙（母工程的 `tools/fonts/FontBaker` 可以做这件事）。
+> 字体说明：`noto16` 是用 `tools/bake_bmfont.py` 从 OFL 授权的 Noto Sans SC 烘焙出的**位图产物**，
+> 运行时不依赖字体库；旧的 `yahei16`（系统字体烘焙、有商用授权风险）已删除。
 
 ---
 

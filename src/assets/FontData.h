@@ -49,7 +49,7 @@ public:
     [[nodiscard]] std::string_view Face() const noexcept { return m_Face; }
     [[nodiscard]] std::string_view PageFile() const noexcept { return m_PageFile; }
 
-    // 图集图相对 assets/ 的路径（例如 "fonts/yahei16.png"），直接喂给
+    // 图集图相对 assets/ 的路径（例如 "fonts/gui/noto16.png"），直接喂给
     // ResourceManager::LoadTexture。用 Parse 而非 LoadFromFile 构造时为空。
     [[nodiscard]] std::string_view PagePath() const noexcept { return m_PagePath; }
 

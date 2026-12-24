@@ -99,8 +99,6 @@
     <None Include="assets\shaders\vk\mesh_instanced.vert.spv" />
     <None Include="assets\shaders\vk\mesh_instanced.frag.spv" />
     <None Include="assets\textures\ui_atlas.png" />
-    <None Include="assets\fonts\yahei16.fnt" />
-    <None Include="assets\fonts\yahei16.png" />
     <None Include="assets\fonts\NotoSansSC-Regular.otf" />
     <None Include="assets\fonts\NotoSansSC-LICENSE.txt" />
   </ItemGroup>
@@ -172,13 +170,6 @@
     <ClCompile Include="src\framework\gui\UISystem.cpp" />
     <ClCompile Include="src\framework\gui\UIText.cpp" />
     <ClCompile Include="src\framework\gui\UIToggle.cpp" />
-    <ClCompile Include="src\framework\ui\UIBar.cpp" />
-    <ClCompile Include="src\framework\ui\UIDialogue.cpp" />
-    <ClCompile Include="src\framework\ui\UIElement.cpp" />
-    <ClCompile Include="src\framework\ui\UILabel.cpp" />
-    <ClCompile Include="src\framework\ui\UIList.cpp" />
-    <ClCompile Include="src\framework\ui\UIManager.cpp" />
-    <ClCompile Include="src\framework\ui\UIPanel.cpp" />
     <ClCompile Include="src\platform\FileSystem.cpp" />
     <ClCompile Include="src\platform\FileWatcher.cpp" />
     <ClCompile Include="src\platform\backend\SDLAudio.cpp" />
@@ -292,14 +283,6 @@
     <ClInclude Include="src\framework\tilemap\Tilemap.h" />
     <ClInclude Include="src\framework\tilemap\TilemapRenderer.h" />
     <ClInclude Include="src\framework\tilemap\Tileset.h" />
-    <ClInclude Include="src\framework\ui\UIBar.h" />
-    <ClInclude Include="src\framework\ui\UIDialogue.h" />
-    <ClInclude Include="src\framework\ui\UIElement.h" />
-    <ClInclude Include="src\framework\ui\UILabel.h" />
-    <ClInclude Include="src\framework\ui\UIList.h" />
-    <ClInclude Include="src\framework\ui\UIManager.h" />
-    <ClInclude Include="src\framework\ui\UIPanel.h" />
-    <ClInclude Include="src\framework\ui\UITheme.h" />
     <ClInclude Include="src\platform\Audio.h" />
     <ClInclude Include="src\platform\Console.h" />
     <ClInclude Include="src\platform\FileSystem.h" />

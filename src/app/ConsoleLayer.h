@@ -54,8 +54,8 @@ public:
     static constexpr int kScrollStep = 3;
 
     // 字体必须含中文：输出里的错误提示、"N 个匹配"都是中文，
-    // 内置 pixel8 只有 ASCII，会把它们整段抹掉。默认用 16px 雅黑。
-    explicit ConsoleLayer(std::string_view fontPath = "fonts/yahei16.fnt");
+    // 内置 pixel8 只有 ASCII，会把它们整段抹掉。默认用 16px Noto Sans SC。
+    explicit ConsoleLayer(std::string_view fontPath = "fonts/gui/noto16.fnt");
     ~ConsoleLayer() override;
 
     ConsoleLayer(const ConsoleLayer&) = delete;

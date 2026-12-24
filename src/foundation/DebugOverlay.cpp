@@ -42,7 +42,7 @@ bool DebugOverlay::Init(const FontData& font, const ITexture* atlas) {
     }
 
     // pixel8 只有 95 个 ASCII 字形。HUD 内容全是 ASCII，够用；
-    // 真需要显示中文（比如关卡名）时再换成 yahei16。
+    // 真需要显示中文（比如关卡名）时再换成 noto16。
     GS_LOG_INFO("DebugOverlay: 已就绪 | 字形 {} 个 | 图集 {}x{}", font.GlyphCount(),
                  font.AtlasSize().width, font.AtlasSize().height);
     return true;

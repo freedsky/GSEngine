@@ -22,7 +22,7 @@ namespace gs {
 //   两个 Set* 各自把模式切到自己；GetProjection 按当前模式分支。
 //
 // 朝向有两种给法（M8.3，C2）：
-//   - 旧 API：SetPosition + SetTarget + SetUp（shell 历史代码与编辑器兜底相机仍在用）；
+//   - 旧 API：SetPosition + SetTarget + SetUp（编辑器兜底相机仍在用）；
 //   - 朝向注入：SetLookDir(dir, up)——供「位置 + quat 旋转」驱动的场景 Camera 组件用
 //     （forward = quat * (0,0,-1)、up = quat * (0,1,0)）；调用 SetTarget 会切回旧模式。
 //

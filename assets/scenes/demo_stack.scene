@@ -5,9 +5,9 @@
       "components": [
         {
           "color": [
-            0.32,
-            0.37,
-            0.45,
+            0.3199999928474426,
+            0.3700000047683716,
+            0.44999998807907104,
             1.0
           ],
           "layer": 1,
@@ -25,38 +25,39 @@
           ]
         },
         {
-          "type": "Rigidbody2D",
+          "angularDamping": 0.0,
           "bodyType": "static",
+          "bullet": false,
+          "fixedRotation": false,
           "gravityScale": 0.0,
           "linearDamping": 0.0,
-          "angularDamping": 0.0,
-          "fixedRotation": false,
           "lockLinearX": false,
           "lockLinearY": false,
-          "bullet": false,
-          "mass": 0.0
+          "mass": 0.0,
+          "type": "Rigidbody2D"
         },
         {
-          "type": "Collider2D",
-          "shape": "box",
-          "size": [
-            900.0,
-            32.0
-          ],
-          "radius": 16.0,
+          "density": 1.0,
+          "extraShapes": [],
+          "friction": 0.75,
           "height": 32.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
           "offset": [
             0.0,
             0.0
           ],
           "radians": 0.0,
-          "isTrigger": false,
-          "layer": 4294967295,
-          "mask": 4294967295,
-          "density": 1.0,
-          "friction": 0.75,
+          "radius": 16.0,
           "restitution": 0.0,
-          "extraShapes": []
+          "shape": "box",
+          "size": [
+            900.0,
+            32.0
+          ],
+          "type": "Collider2D",
+          "vertices": []
         }
       ],
       "id": 1,
@@ -82,9 +83,9 @@
       "components": [
         {
           "color": [
-            0.94,
-            0.35,
-            0.32,
+            0.9399999976158142,
+            0.3499999940395355,
+            0.3199999928474426,
             1.0
           ],
           "layer": 2,
@@ -102,38 +103,39 @@
           ]
         },
         {
-          "type": "Rigidbody2D",
+          "angularDamping": 0.07999999821186066,
           "bodyType": "dynamic",
-          "gravityScale": 1.0,
-          "linearDamping": 0.02,
-          "angularDamping": 0.08,
+          "bullet": false,
           "fixedRotation": false,
+          "gravityScale": 1.0,
+          "linearDamping": 0.019999999552965164,
           "lockLinearX": false,
           "lockLinearY": false,
-          "bullet": false,
-          "mass": 0.0
+          "mass": 0.0,
+          "type": "Rigidbody2D"
         },
         {
-          "type": "Collider2D",
-          "shape": "box",
-          "size": [
-            52.0,
-            52.0
-          ],
-          "radius": 16.0,
+          "density": 1.0,
+          "extraShapes": [],
+          "friction": 0.550000011920929,
           "height": 32.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
           "offset": [
             0.0,
             0.0
           ],
           "radians": 0.0,
-          "isTrigger": false,
-          "layer": 4294967295,
-          "mask": 4294967295,
-          "density": 1.0,
-          "friction": 0.55,
-          "restitution": 0.02,
-          "extraShapes": []
+          "radius": 16.0,
+          "restitution": 0.019999999552965164,
+          "shape": "box",
+          "size": [
+            52.0,
+            52.0
+          ],
+          "type": "Collider2D",
+          "vertices": []
         }
       ],
       "id": 2,
@@ -159,9 +161,9 @@
       "components": [
         {
           "color": [
-            0.32,
-            0.58,
-            0.95,
+            0.3199999928474426,
+            0.5799999833106995,
+            0.949999988079071,
             1.0
           ],
           "layer": 2,
@@ -179,38 +181,39 @@
           ]
         },
         {
-          "type": "Rigidbody2D",
+          "angularDamping": 0.07999999821186066,
           "bodyType": "dynamic",
-          "gravityScale": 1.0,
-          "linearDamping": 0.02,
-          "angularDamping": 0.08,
+          "bullet": false,
           "fixedRotation": false,
+          "gravityScale": 1.0,
+          "linearDamping": 0.019999999552965164,
           "lockLinearX": false,
           "lockLinearY": false,
-          "bullet": false,
-          "mass": 0.0
+          "mass": 0.0,
+          "type": "Rigidbody2D"
         },
         {
-          "type": "Collider2D",
-          "shape": "box",
-          "size": [
-            52.0,
-            52.0
-          ],
-          "radius": 16.0,
+          "density": 1.0,
+          "extraShapes": [],
+          "friction": 0.550000011920929,
           "height": 32.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
           "offset": [
             0.0,
             0.0
           ],
           "radians": 0.0,
-          "isTrigger": false,
-          "layer": 4294967295,
-          "mask": 4294967295,
-          "density": 1.0,
-          "friction": 0.55,
-          "restitution": 0.02,
-          "extraShapes": []
+          "radius": 16.0,
+          "restitution": 0.019999999552965164,
+          "shape": "box",
+          "size": [
+            52.0,
+            52.0
+          ],
+          "type": "Collider2D",
+          "vertices": []
         }
       ],
       "id": 3,
@@ -236,9 +239,9 @@
       "components": [
         {
           "color": [
-            0.45,
-            0.85,
-            0.48,
+            0.44999998807907104,
+            0.8500000238418579,
+            0.47999998927116394,
             1.0
           ],
           "layer": 2,
@@ -256,38 +259,39 @@
           ]
         },
         {
-          "type": "Rigidbody2D",
+          "angularDamping": 0.07999999821186066,
           "bodyType": "dynamic",
-          "gravityScale": 1.0,
-          "linearDamping": 0.02,
-          "angularDamping": 0.08,
+          "bullet": false,
           "fixedRotation": false,
+          "gravityScale": 1.0,
+          "linearDamping": 0.019999999552965164,
           "lockLinearX": false,
           "lockLinearY": false,
-          "bullet": false,
-          "mass": 0.0
+          "mass": 0.0,
+          "type": "Rigidbody2D"
         },
         {
-          "type": "Collider2D",
-          "shape": "box",
-          "size": [
-            52.0,
-            52.0
-          ],
-          "radius": 16.0,
+          "density": 1.0,
+          "extraShapes": [],
+          "friction": 0.550000011920929,
           "height": 32.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
           "offset": [
             0.0,
             0.0
           ],
           "radians": 0.0,
-          "isTrigger": false,
-          "layer": 4294967295,
-          "mask": 4294967295,
-          "density": 1.0,
-          "friction": 0.55,
-          "restitution": 0.02,
-          "extraShapes": []
+          "radius": 16.0,
+          "restitution": 0.019999999552965164,
+          "shape": "box",
+          "size": [
+            52.0,
+            52.0
+          ],
+          "type": "Collider2D",
+          "vertices": []
         }
       ],
       "id": 4,
@@ -313,9 +317,9 @@
       "components": [
         {
           "color": [
-            0.98,
-            0.8,
-            0.32,
+            0.9800000190734863,
+            0.800000011920929,
+            0.3199999928474426,
             1.0
           ],
           "layer": 2,
@@ -333,38 +337,39 @@
           ]
         },
         {
-          "type": "Rigidbody2D",
+          "angularDamping": 0.07999999821186066,
           "bodyType": "dynamic",
-          "gravityScale": 1.0,
-          "linearDamping": 0.02,
-          "angularDamping": 0.08,
+          "bullet": false,
           "fixedRotation": false,
+          "gravityScale": 1.0,
+          "linearDamping": 0.019999999552965164,
           "lockLinearX": false,
           "lockLinearY": false,
-          "bullet": false,
-          "mass": 0.0
+          "mass": 0.0,
+          "type": "Rigidbody2D"
         },
         {
-          "type": "Collider2D",
-          "shape": "box",
-          "size": [
-            52.0,
-            52.0
-          ],
-          "radius": 16.0,
+          "density": 1.0,
+          "extraShapes": [],
+          "friction": 0.550000011920929,
           "height": 32.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
           "offset": [
             0.0,
             0.0
           ],
           "radians": 0.0,
-          "isTrigger": false,
-          "layer": 4294967295,
-          "mask": 4294967295,
-          "density": 1.0,
-          "friction": 0.55,
-          "restitution": 0.02,
-          "extraShapes": []
+          "radius": 16.0,
+          "restitution": 0.019999999552965164,
+          "shape": "box",
+          "size": [
+            52.0,
+            52.0
+          ],
+          "type": "Collider2D",
+          "vertices": []
         }
       ],
       "id": 5,
@@ -390,9 +395,9 @@
       "components": [
         {
           "color": [
-            0.72,
-            0.45,
-            0.95,
+            0.7200000286102295,
+            0.44999998807907104,
+            0.949999988079071,
             1.0
           ],
           "layer": 2,
@@ -410,38 +415,39 @@
           ]
         },
         {
-          "type": "Rigidbody2D",
+          "angularDamping": 0.07999999821186066,
           "bodyType": "dynamic",
-          "gravityScale": 1.0,
-          "linearDamping": 0.02,
-          "angularDamping": 0.08,
+          "bullet": false,
           "fixedRotation": false,
+          "gravityScale": 1.0,
+          "linearDamping": 0.019999999552965164,
           "lockLinearX": false,
           "lockLinearY": false,
-          "bullet": false,
-          "mass": 0.0
+          "mass": 0.0,
+          "type": "Rigidbody2D"
         },
         {
-          "type": "Collider2D",
-          "shape": "box",
-          "size": [
-            52.0,
-            52.0
-          ],
-          "radius": 16.0,
+          "density": 1.0,
+          "extraShapes": [],
+          "friction": 0.550000011920929,
           "height": 32.0,
+          "isTrigger": false,
+          "layer": 4294967295,
+          "mask": 4294967295,
           "offset": [
             0.0,
             0.0
           ],
           "radians": 0.0,
-          "isTrigger": false,
-          "layer": 4294967295,
-          "mask": 4294967295,
-          "density": 1.0,
-          "friction": 0.55,
-          "restitution": 0.02,
-          "extraShapes": []
+          "radius": 16.0,
+          "restitution": 0.019999999552965164,
+          "shape": "box",
+          "size": [
+            52.0,
+            52.0
+          ],
+          "type": "Collider2D",
+          "vertices": []
         }
       ],
       "id": 6,
@@ -467,9 +473,9 @@
       "components": [
         {
           "color": [
-            0.36,
-            0.92,
-            0.55,
+            0.36000001430511475,
+            0.9200000166893005,
+            0.550000011920929,
             1.0
           ],
           "layer": 3,
@@ -487,18 +493,18 @@
           ]
         },
         {
-          "type": "CharacterController2D",
-          "radius": 14.0,
-          "height": 48.0,
-          "moveSpeed": 260.0,
-          "jumpHeight": 64.0,
-          "maxSlopeAngle": 45.0,
-          "stepHeight": 14.0,
-          "skinWidth": 2.0,
-          "coyoteTime": 0.1,
           "airControl": 0.75,
+          "coyoteTime": 0.10000000149011612,
+          "height": 48.0,
+          "jumpHeight": 64.0,
           "layer": 1073741824,
-          "mask": 4294967295
+          "mask": 4294967295,
+          "maxSlopeAngle": 45.0,
+          "moveSpeed": 260.0,
+          "radius": 14.0,
+          "skinWidth": 2.0,
+          "stepHeight": 14.0,
+          "type": "CharacterController2D"
         }
       ],
       "id": 7,
@@ -509,6 +515,263 @@
         "pos": [
           520.0,
           468.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "defaultTexture": "",
+          "match": 0.5,
+          "reference": [
+            1280.0,
+            720.0
+          ],
+          "renderMode": "overlay",
+          "scaleMode": "constantPixel",
+          "type": "UIRoot"
+        },
+        {
+          "anchorMax": [
+            1.0,
+            1.0
+          ],
+          "anchorMin": [
+            0.0,
+            0.0
+          ],
+          "offset": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "type": "UILayout"
+        }
+      ],
+      "id": 8,
+      "name": "Canvas",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "anchorMax": [
+            1.0,
+            1.0
+          ],
+          "anchorMin": [
+            0.0,
+            0.0
+          ],
+          "offset": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "type": "UILayout"
+        },
+        {
+          "allowSwitchOff": false,
+          "type": "UIToggleGroup"
+        }
+      ],
+      "id": 9,
+      "name": "ToggleGroup",
+      "tag": "",
+      "transform": {
+        "parent": 8,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "anchorMax": [
+            0.5,
+            0.5
+          ],
+          "anchorMin": [
+            0.5,
+            0.5
+          ],
+          "offset": [
+            -392.0,
+            -87.0,
+            32.0,
+            32.0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "type": "UILayout"
+        },
+        {
+          "checkColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "disabledColor": [
+            0.2800000011920929,
+            0.2800000011920929,
+            0.2800000011920929,
+            1.0
+          ],
+          "highlightedColor": [
+            0.30000001192092896,
+            0.3700000047683716,
+            0.46000000834465027,
+            1.0
+          ],
+          "interactable": true,
+          "isOn": false,
+          "normalColor": [
+            0.2199999988079071,
+            0.27000001072883606,
+            0.3400000035762787,
+            1.0
+          ],
+          "pressedColor": [
+            0.15000000596046448,
+            0.1899999976158142,
+            0.23999999463558197,
+            1.0
+          ],
+          "type": "UIToggle"
+        }
+      ],
+      "id": 10,
+      "name": "Toggle",
+      "tag": "",
+      "transform": {
+        "parent": 9,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "anchorMax": [
+            0.5,
+            0.5
+          ],
+          "anchorMin": [
+            0.5,
+            0.5
+          ],
+          "offset": [
+            -390.0,
+            -48.0,
+            32.0,
+            32.0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "type": "UILayout"
+        },
+        {
+          "checkColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "disabledColor": [
+            0.2800000011920929,
+            0.2800000011920929,
+            0.2800000011920929,
+            1.0
+          ],
+          "highlightedColor": [
+            0.30000001192092896,
+            0.3700000047683716,
+            0.46000000834465027,
+            1.0
+          ],
+          "interactable": true,
+          "isOn": false,
+          "normalColor": [
+            0.2199999988079071,
+            0.27000001072883606,
+            0.3400000035762787,
+            1.0
+          ],
+          "pressedColor": [
+            0.15000000596046448,
+            0.1899999976158142,
+            0.23999999463558197,
+            1.0
+          ],
+          "type": "UIToggle"
+        }
+      ],
+      "id": 11,
+      "name": "Toggle",
+      "tag": "",
+      "transform": {
+        "parent": 9,
+        "pos": [
+          0.0,
+          0.0,
           0.0
         ],
         "rot": 0.0,

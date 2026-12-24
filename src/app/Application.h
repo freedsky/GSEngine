@@ -56,7 +56,7 @@ struct AppConfig {
     //   Auto（默认） = 优先 Vulkan，初始化失败自动回退 OpenGL；
     //   Vulkan       = 只用 Vulkan，失败则启动失败（不静默回退）；
     //   OpenGL       = 只用 OpenGL。
-    // 宿主可用命令行 --api=auto|vulkan|opengl 覆盖（见 shell/main.cpp）。
+    // 宿主可用命令行 --api=auto|vulkan|opengl 覆盖。
     GraphicsApi api = GraphicsApi::Auto;
 
     // 固定步长（M9.7）：Application 的 OnFixedUpdate 与编辑器播放期物理共用同一组参数，

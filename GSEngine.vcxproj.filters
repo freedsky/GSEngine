@@ -43,6 +43,33 @@
     <Filter Include="framework\physics">
       <UniqueIdentifier>{A3B6D1E0-1111-4C2A-9E10-000000000004}</UniqueIdentifier>
     </Filter>
+    <Filter Include="assets\loaders">
+      <UniqueIdentifier>{3EF927B4-F6C3-47FC-AB67-9D18D4328760}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="framework\data">
+      <UniqueIdentifier>{27A35B50-32C3-4C2A-8718-12DF242A912B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="framework\grid">
+      <UniqueIdentifier>{0B1DF761-6BD1-444B-938A-FCE90F12FFFC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="framework\save">
+      <UniqueIdentifier>{6A10935B-5F30-46AD-832D-25FFEAE593C6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="framework\tilemap">
+      <UniqueIdentifier>{F67349E2-5009-40D0-B4DE-970BBF1CBB6B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="platform\backend">
+      <UniqueIdentifier>{2DDB3972-2513-4DBC-8BD9-AA40AA20EA20}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="render\backend">
+      <UniqueIdentifier>{4DF96A7D-5365-41F1-90D8-7B3D627D3CDF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="render\backend\gl">
+      <UniqueIdentifier>{7170C9EA-D7E2-43B3-96DC-4873F1B75081}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="render\backend\vk">
+      <UniqueIdentifier>{B9ABD5CE-D367-4617-90A0-729C9A106505}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\app\AppCommands.cpp">
@@ -61,13 +88,13 @@
       <Filter>assets</Filter>
     </ClCompile>
     <ClCompile Include="src\assets\loaders\ModelLoader.cpp">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClCompile>
     <ClCompile Include="src\assets\loaders\ObjModelLoader.cpp">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClCompile>
     <ClCompile Include="src\assets\loaders\GltfModelLoader.cpp">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClCompile>
     <ClCompile Include="src\assets\FontData.cpp">
       <Filter>assets</Filter>
@@ -79,10 +106,10 @@
       <Filter>assets</Filter>
     </ClCompile>
     <ClCompile Include="src\assets\loaders\BmFontLoader.cpp">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClCompile>
     <ClCompile Include="src\assets\loaders\StbImageLoader.cpp">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClCompile>
     <ClCompile Include="src\core\Log.cpp">
       <Filter>core</Filter>
@@ -163,19 +190,19 @@
       <Filter>framework</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\data\DataTable.cpp">
-      <Filter>framework</Filter>
+      <Filter>framework\data</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\save\SaveGame.cpp">
-      <Filter>framework</Filter>
+      <Filter>framework\save</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\save\SaveMigrations.cpp">
-      <Filter>framework</Filter>
+      <Filter>framework\save</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\tilemap\TiledJsonLoader.cpp">
-      <Filter>framework</Filter>
+      <Filter>framework\tilemap</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\tilemap\TilemapRenderer.cpp">
-      <Filter>framework</Filter>
+      <Filter>framework\tilemap</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\gui\GuiComponents.cpp">
       <Filter>framework\gui</Filter>
@@ -222,27 +249,6 @@
     <ClCompile Include="src\framework\gui\UIToggle.cpp">
       <Filter>framework\gui</Filter>
     </ClCompile>
-    <ClCompile Include="src\framework\ui\UIBar.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\ui\UIDialogue.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\ui\UIElement.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\ui\UILabel.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\ui\UIList.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\ui\UIManager.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\ui\UIPanel.cpp">
-      <Filter>framework</Filter>
-    </ClCompile>
     <ClCompile Include="src\platform\FileSystem.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -250,19 +256,19 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="src\platform\backend\SDLAudio.cpp">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClCompile>
     <ClCompile Include="src\platform\backend\SDLInput.cpp">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClCompile>
     <ClCompile Include="src\platform\backend\SDLWindow.cpp">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClCompile>
     <ClCompile Include="src\platform\backend\Win32Console.cpp">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClCompile>
     <ClCompile Include="src\platform\backend\Win32Timing.cpp">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClCompile>
     <ClCompile Include="src\render\Camera2D.cpp">
       <Filter>render</Filter>
@@ -283,67 +289,67 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\BackendRegistry.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLBackend.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLBuffer.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLDevice.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLFramebuffer.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLPresenter.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLRenderer2D.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLRenderer3D.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLShader.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\gl\GLTexture.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKBackend.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKBuffer.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKCommon.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKDevice.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKFramebuffer.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKPresenter.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKRenderer2D.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKRenderer3D.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKShader.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKSwapchain.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="src\render\backend\vk\VKTexture.cpp">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClCompile>
     <ClCompile Include="third_party\src\glad.c">
       <Filter>第三方</Filter>
@@ -396,13 +402,13 @@
       <Filter>assets</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\loaders\ModelLoader.h">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\loaders\ObjModelLoader.h">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\loaders\GltfModelLoader.h">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\FontData.h">
       <Filter>assets</Filter>
@@ -417,10 +423,10 @@
       <Filter>assets</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\loaders\BmFontLoader.h">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClInclude>
     <ClInclude Include="src\assets\loaders\StbImageLoader.h">
-      <Filter>assets</Filter>
+      <Filter>assets\loaders</Filter>
     </ClInclude>
     <ClInclude Include="src\core\Assert.h">
       <Filter>core</Filter>
@@ -585,52 +591,28 @@
       <Filter>framework\gui</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\data\DataTable.h">
-      <Filter>framework</Filter>
+      <Filter>framework\data</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\grid\GridMover.h">
-      <Filter>framework</Filter>
+      <Filter>framework\grid</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\save\SaveGame.h">
-      <Filter>framework</Filter>
+      <Filter>framework\save</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\save\SaveMigrations.h">
-      <Filter>framework</Filter>
+      <Filter>framework\save</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\tilemap\TiledJsonLoader.h">
-      <Filter>framework</Filter>
+      <Filter>framework\tilemap</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\tilemap\Tilemap.h">
-      <Filter>framework</Filter>
+      <Filter>framework\tilemap</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\tilemap\TilemapRenderer.h">
-      <Filter>framework</Filter>
+      <Filter>framework\tilemap</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\tilemap\Tileset.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UIBar.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UIDialogue.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UIElement.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UILabel.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UIList.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UIManager.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UIPanel.h">
-      <Filter>framework</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\ui\UITheme.h">
-      <Filter>framework</Filter>
+      <Filter>framework\tilemap</Filter>
     </ClInclude>
     <ClInclude Include="src\platform\Audio.h">
       <Filter>platform</Filter>
@@ -654,13 +636,13 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="src\platform\backend\SDLAudio.h">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClInclude>
     <ClInclude Include="src\platform\backend\SDLInput.h">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClInclude>
     <ClInclude Include="src\platform\backend\SDLWindow.h">
-      <Filter>platform</Filter>
+      <Filter>platform\backend</Filter>
     </ClInclude>
     <ClInclude Include="src\render\Buffer.h">
       <Filter>render</Filter>
@@ -714,46 +696,46 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\gl\GLBackend.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\gl\GLDevice.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\gl\GLInternal.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\gl</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKBackend.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKBuffer.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKCommon.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKDevice.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKFramebuffer.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKPresenter.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKRenderer2D.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKRenderer3D.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKShader.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKSwapchain.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
     <ClInclude Include="src\render\backend\vk\VKTexture.h">
-      <Filter>render</Filter>
+      <Filter>render\backend\vk</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -818,12 +800,6 @@
       <Filter>资源文件</Filter>
     </None>
     <None Include="assets\textures\ui_atlas.png">
-      <Filter>资源文件</Filter>
-    </None>
-    <None Include="assets\fonts\yahei16.fnt">
-      <Filter>资源文件</Filter>
-    </None>
-    <None Include="assets\fonts\yahei16.png">
       <Filter>资源文件</Filter>
     </None>
     <ClCompile Include="src\framework\physics\Collider2D.cpp">
