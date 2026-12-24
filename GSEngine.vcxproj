@@ -117,6 +117,7 @@
     <ClCompile Include="src\app\ConsoleLayer.cpp" />
     <ClCompile Include="src\app\Layer.cpp" />
     <ClCompile Include="src\assets\AssetPaths.cpp" />
+    <ClCompile Include="src\assets\AssetManifest.cpp" />
     <ClCompile Include="src\assets\loaders\ModelLoader.cpp" />
     <ClCompile Include="src\assets\loaders\ObjModelLoader.cpp" />
     <ClCompile Include="src\assets\loaders\GltfModelLoader.cpp" />
@@ -131,6 +132,8 @@
     <ClCompile Include="src\core\Utf8.cpp" />
     <ClCompile Include="src\foundation\AudioSystem.cpp" />
     <ClCompile Include="src\foundation\AssetRegistry.cpp" />
+    <ClCompile Include="src\foundation\AssetManager.cpp" />
+    <ClCompile Include="src\foundation\AsyncLoader.cpp" />
     <ClCompile Include="src\foundation\Console.cpp" />
     <ClCompile Include="src\foundation\ConsoleRenderer.cpp" />
     <ClCompile Include="src\foundation\DebugDraw.cpp" />
@@ -150,6 +153,7 @@
     <ClCompile Include="src\framework\Scene.cpp" />
     <ClCompile Include="src\framework\ResourceBinder.cpp" />
     <ClCompile Include="src\framework\SceneManager.cpp" />
+    <ClCompile Include="src\framework\SceneLoadTask.cpp" />
     <ClCompile Include="src\framework\SceneSerializer.cpp" />
     <ClCompile Include="src\framework\Transform.cpp" />
     <ClCompile Include="src\framework\data\DataTable.cpp" />
@@ -214,6 +218,7 @@
     <ClInclude Include="src\app\EngineContext.h" />
     <ClInclude Include="src\app\Layer.h" />
     <ClInclude Include="src\assets\AssetPaths.h" />
+    <ClInclude Include="src\assets\AssetManifest.h" />
     <ClInclude Include="src\assets\ModelData.h" />
     <ClInclude Include="src\assets\loaders\ModelLoader.h" />
     <ClInclude Include="src\assets\loaders\ObjModelLoader.h" />
@@ -236,6 +241,8 @@
     <ClInclude Include="src\core\Utf8.h" />
     <ClInclude Include="src\foundation\AudioSystem.h" />
     <ClInclude Include="src\foundation\AssetRegistry.h" />
+    <ClInclude Include="src\foundation\AssetManager.h" />
+    <ClInclude Include="src\foundation\AsyncLoader.h" />
     <ClInclude Include="src\foundation\Console.h" />
     <ClInclude Include="src\foundation\ConsoleRenderer.h" />
     <ClInclude Include="src\foundation\DebugDraw.h" />
@@ -261,6 +268,7 @@
     <ClInclude Include="src\framework\SpriteBatchSceneVisitor.h" />
     <ClInclude Include="src\framework\SceneDrawVisitor.h" />
     <ClInclude Include="src\framework\SceneManager.h" />
+    <ClInclude Include="src\framework\SceneLoadTask.h" />
     <ClInclude Include="src\framework\SceneSerializer.h" />
     <ClInclude Include="src\framework\Transform.h" />
     <ClInclude Include="src\framework\gui\GuiComponents.h" />

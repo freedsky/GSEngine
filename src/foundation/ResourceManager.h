@@ -112,6 +112,10 @@ public:
     // 是否已加载（用于调试面板；不影响缓存行为）。
     [[nodiscard]] bool HasTexture(std::string_view relativePath) const;
 
+    // 按 key 卸载单个纹理（shared_ptr 归零则释放 GPU）。供资产管理器自动回收使用。
+    // 前提：无人再借用该指针（引用计数由上层保证）。返回是否命中缓存。
+    bool UnloadTexture(std::string_view relativePath);
+
 private:
     [[nodiscard]] const ITexture* LoadTextureInternal(std::string_view relativePath,
                                                       std::string_view cacheKey,

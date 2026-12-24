@@ -335,4 +335,16 @@ const ITexture* ResourceManager::GetMissingTexturePlaceholder() {
     return LoadTextureFromImage(kKey, image);
 }
 
+bool ResourceManager::UnloadTexture(std::string_view relativePath) {
+    if (relativePath.empty()) {
+        return false;
+    }
+    const auto it = m_Textures.find(std::string(relativePath));
+    if (it == m_Textures.end()) {
+        return false;
+    }
+    m_Textures.erase(it);
+    return true;
+}
+
 } // namespace gs

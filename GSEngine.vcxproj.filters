@@ -87,6 +87,9 @@
     <ClCompile Include="src\assets\AssetPaths.cpp">
       <Filter>assets</Filter>
     </ClCompile>
+    <ClCompile Include="src\assets\AssetManifest.cpp">
+      <Filter>assets</Filter>
+    </ClCompile>
     <ClCompile Include="src\assets\loaders\ModelLoader.cpp">
       <Filter>assets\loaders</Filter>
     </ClCompile>
@@ -127,6 +130,12 @@
       <Filter>foundation</Filter>
     </ClCompile>
     <ClCompile Include="src\foundation\AssetRegistry.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\AssetManager.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\foundation\AsyncLoader.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
     <ClCompile Include="src\foundation\Console.cpp">
@@ -187,6 +196,9 @@
       <Filter>framework</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\SceneManager.cpp">
+      <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\framework\SceneLoadTask.cpp">
       <Filter>framework</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\SceneSerializer.cpp">
@@ -404,6 +416,9 @@
     <ClInclude Include="src\assets\AssetPaths.h">
       <Filter>assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\assets\AssetManifest.h">
+      <Filter>assets</Filter>
+    </ClInclude>
     <ClInclude Include="src\assets\ModelData.h">
       <Filter>assets</Filter>
     </ClInclude>
@@ -468,6 +483,12 @@
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\AssetRegistry.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\AssetManager.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\AsyncLoader.h">
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\Console.h">
@@ -549,6 +570,9 @@
       <Filter>framework</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\SceneManager.h">
+      <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\framework\SceneLoadTask.h">
       <Filter>framework</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\SceneSerializer.h">
