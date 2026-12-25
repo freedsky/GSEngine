@@ -147,20 +147,23 @@ LaunchResult StartProcess(const std::string& exePath, const std::string& args,
 
 namespace {
 
-std::string BuildEditorArgs(const std::string& projectDir, const std::string& startupScene) {
+std::string BuildEditorArgs(const std::string& projectDir, const std::string& startupScene,
+                            const std::string& editorApi) {
     const std::string scene = startupScene.empty() ? "scenes/main.scene" : startupScene;
     const std::wstring projectArg = QuoteWinArg(Utf8ToWide("--project=" + projectDir));
     const std::wstring openArg = QuoteWinArg(Utf8ToWide("--open=" + scene));
-    return WideToUtf8(projectArg + L" " + openArg + L" --api=opengl");
+    const std::string api = NormalizeEditorApi(editorApi);
+    return WideToUtf8(projectArg + L" " + openArg) + " --api=" + api;
 }
 
 } // namespace
 
 std::string Launcher::BuildEditorCommandLine(const std::string& editorExe,
                                              const std::string& projectDir,
-                                             const std::string& startupScene) {
+                                             const std::string& startupScene,
+                                             const std::string& editorApi) {
     return WideToUtf8(QuoteWinArg(Utf8ToWide(editorExe))) + " " +
-           BuildEditorArgs(projectDir, startupScene);
+           BuildEditorArgs(projectDir, startupScene, editorApi);
 }
 
 LaunchResult Launcher::LaunchGame(const ProjectInfo& project, const std::string& config) {
@@ -207,10 +210,12 @@ LaunchResult Launcher::LaunchEditor(const ProjectInfo& project, const ManagerSet
     }
     // M4：--project 让编辑器自行把资源根切到 <项目>/assets、状态写 <项目>/.editor；
     // 这里仍剔除父进程遗留的 GS_ASSETS，避免环境变量越权覆盖。
-    result = StartProcess(settings.editorExe, BuildEditorArgs(project.dir, project.startupScene),
-                          project.dir, {L"GS_ASSETS"}, {}, "编辑器");
+    const std::string api = NormalizeEditorApi(settings.editorApi);
+    result = StartProcess(settings.editorExe,
+                          BuildEditorArgs(project.dir, project.startupScene, api), project.dir,
+                          {L"GS_ASSETS"}, {}, "编辑器");
     if (result.ok) {
-        GS_LOG_INFO("启动器: {} --project={}", result.message, project.dir);
+        GS_LOG_INFO("启动器: {} --project={} --api={}", result.message, project.dir, api);
     } else {
         GS_LOG_WARN("启动器: {}", result.message);
     }

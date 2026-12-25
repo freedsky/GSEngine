@@ -27,6 +27,7 @@ private:
     void RefreshAll();
     void SyncEditBuffers();
     void AddOrTouchRecent(const std::string& dir, const std::string& name);
+    void RemoveRecent(const std::string& dir);
 
     ImGuiBackend m_ImGui;
     UiState m_Ui;

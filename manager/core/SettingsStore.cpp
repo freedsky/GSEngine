@@ -13,6 +13,26 @@
 namespace gs::manager {
 namespace {
 
+bool EqualsIgnoreCase(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        unsigned char ca = static_cast<unsigned char>(a[i]);
+        unsigned char cb = static_cast<unsigned char>(b[i]);
+        if (ca >= 'A' && ca <= 'Z') {
+            ca = static_cast<unsigned char>(ca - 'A' + 'a');
+        }
+        if (cb >= 'A' && cb <= 'Z') {
+            cb = static_cast<unsigned char>(cb - 'A' + 'a');
+        }
+        if (ca != cb) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::string ReadString(const nlohmann::json& object, const char* key, const std::string& fallback) {
     if (!object.is_object()) {
         return fallback;
@@ -27,12 +47,37 @@ std::string ReadString(const nlohmann::json& object, const char* key, const std:
 
 } // namespace
 
+std::string NormalizeEditorApi(std::string_view value) {
+    if (EqualsIgnoreCase(value, "vulkan") || EqualsIgnoreCase(value, "vk")) {
+        return "vulkan";
+    }
+    if (EqualsIgnoreCase(value, "auto")) {
+        return "auto";
+    }
+    return "opengl";
+}
+
+int EditorApiIndexOf(std::string_view value) {
+    const std::string normalized = NormalizeEditorApi(value);
+    for (int i = 0; i < kEditorApiOptionCount; ++i) {
+        if (normalized == kEditorApiOptions[i].value) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+const char* EditorApiLabel(std::string_view value) {
+    return kEditorApiOptions[EditorApiIndexOf(value)].label;
+}
+
 ManagerSettings ManagerSettings::Defaults() {
     ManagerSettings settings;
     settings.engineDir = "D:/GSEngine";
     settings.sdkRepo = settings.engineDir + "/gs-sdk";
     settings.projectsDir = "D:/games";
     settings.editorExe = settings.engineDir + "/x64/Debug/GSEngineEditor.exe";
+    settings.editorApi = "opengl";
     return settings;
 }
 
@@ -43,6 +88,7 @@ void ManagerSettings::Normalize() {
     sdkRepo = NormalizePath(sdkRepo.empty() ? (engineDir + "/gs-sdk") : sdkRepo);
     editorExe = NormalizePath(editorExe.empty() ? (engineDir + "/x64/Debug/GSEngineEditor.exe")
                                                 : editorExe);
+    editorApi = NormalizeEditorApi(editorApi);
 }
 
 ManagerSettings ManagerSettings::Load(const std::string& path) {
@@ -67,6 +113,7 @@ ManagerSettings ManagerSettings::Load(const std::string& path) {
     settings.sdkRepo = ReadString(root, "sdkRepo", "");
     settings.projectsDir = ReadString(root, "projectsDir", defaults.projectsDir);
     settings.editorExe = ReadString(root, "editorExe", "");
+    settings.editorApi = ReadString(root, "editorApi", defaults.editorApi);
     settings.Normalize();
     return settings;
 }
@@ -78,6 +125,7 @@ bool ManagerSettings::Save(const std::string& path) const {
     root["sdkRepo"] = sdkRepo;
     root["projectsDir"] = projectsDir;
     root["editorExe"] = editorExe;
+    root["editorApi"] = editorApi;
     const std::string text = root.dump(2);
     if (!gs::FileSystem::WriteText(path, text)) {
         GS_LOG_WARN("管理器设置写入失败: {}", path);

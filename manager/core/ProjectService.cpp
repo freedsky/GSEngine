@@ -39,6 +39,34 @@ std::string UpperAscii(std::string text) {
     return text;
 }
 
+std::string LowerAscii(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
+// ancestor 是否为 path 本身或其上级目录（两者均为规范化 '/' 路径；Windows 路径大小写不敏感，
+// 统一按小写 ASCII 比较，中文等非 ASCII 字节原样比较）。
+bool IsAncestorOrSame(const std::string& ancestor, const std::string& path) {
+    if (ancestor.empty() || path.empty()) {
+        return false;
+    }
+    const std::string na = LowerAscii(ancestor);
+    const std::string np = LowerAscii(path);
+    if (na == np) {
+        return true;
+    }
+    if (na.back() == '/') {
+        return np.rfind(na, 0) == 0;
+    }
+    return np.size() > na.size() && np.compare(0, na.size(), na) == 0 && np[na.size()] == '/';
+}
+
+bool IsDiskRoot(const std::string& normalized) {
+    return normalized == "/" ||
+           (normalized.size() == 3 && normalized[1] == ':' && normalized[2] == '/');
+}
+
 } // namespace
 
 bool ProjectService::ValidateName(const std::string& name, std::string& error) {
@@ -229,6 +257,57 @@ bool ProjectService::Create(const ManagerSettings& settings, const std::string& 
         GS_LOG_ERROR("项目服务: 创建项目失败（exitCode={}）: {}", exitCode, name);
     }
     return ok;
+}
+
+bool ProjectService::Delete(const ManagerSettings& settings, const std::string& projectDir,
+                            std::string& error) {
+    const std::string target = NormalizePath(AbsolutePath(projectDir));
+    if (target.empty()) {
+        error = "项目路径为空";
+        return false;
+    }
+    if (IsDiskRoot(target)) {
+        error = "拒绝删除磁盘根目录: " + target;
+        return false;
+    }
+    const std::string engineDir = NormalizePath(AbsolutePath(settings.engineDir));
+    const std::string sdkRepo = NormalizePath(AbsolutePath(settings.sdkRepo));
+    const std::string projectsDir = NormalizePath(AbsolutePath(settings.projectsDir));
+
+    // 1) 目标不能是受保护目录本身，也不能是它们的上级目录（例如 D:/games 的父目录 D:/）。
+    struct ProtectedPath {
+        const char* label;
+        const std::string* path;
+    };
+    const ProtectedPath protectedPaths[] = {
+        {"引擎目录", &engineDir},
+        {"SDK 仓库", &sdkRepo},
+        {"默认项目位置", &projectsDir},
+    };
+    for (const ProtectedPath& item : protectedPaths) {
+        if (!item.path->empty() && IsAncestorOrSame(target, *item.path)) {
+            error = std::string("拒绝删除受保护目录（") + item.label + "）或其上级目录: " + target;
+            return false;
+        }
+    }
+    // 2) 只删真实存在的项目目录，且必须带 project.json（不碰任意目录，也不碰无清单引擎源码树）。
+    if (!IsDirectory(target)) {
+        error = "项目目录不存在: " + target;
+        return false;
+    }
+    if (!IsRegularFile(JoinPath(target, "project.json"))) {
+        error = "目录缺少 project.json，拒绝删除: " + target;
+        return false;
+    }
+    // embed 项目的 engine-sdk 快照是只读文件：先清只读属性再递归删除。
+    ClearReadOnlyRecursive(target);
+    if (!RemoveAll(target)) {
+        error = "删除项目目录失败（文件可能被占用，请先关闭使用该项目的编辑器/进程）: " + target;
+        GS_LOG_WARN("项目服务: 删除项目目录失败: {}", target);
+        return false;
+    }
+    GS_LOG_INFO("项目服务: 已删除项目目录: {}", target);
+    return true;
 }
 
 std::string ProjectService::NowIso8601() {

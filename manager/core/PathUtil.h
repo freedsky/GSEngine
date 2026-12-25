@@ -30,6 +30,9 @@ namespace gs::manager {
 [[nodiscard]] bool CreateDirectories(std::string_view path);
 [[nodiscard]] bool CopyTree(std::string_view src, std::string_view dst);
 [[nodiscard]] bool RemoveFile(std::string_view path);
+// 递归清除只读属性（Windows；其它平台无操作）。删含只读文件的目录（如 embed 的 engine-sdk 快照）
+// 前先调用，否则 remove_all 会因权限失败。
+void ClearReadOnlyRecursive(std::string_view path);
 // 递归删除目录/文件；不存在视为成功。只接受非空且非根路径（防误删）。
 [[nodiscard]] bool RemoveAll(std::string_view path);
 [[nodiscard]] std::uintmax_t FileSize(std::string_view path);

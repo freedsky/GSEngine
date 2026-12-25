@@ -160,11 +160,11 @@ third_party/include/imgui/
 ```
 
 删掉的是用不上的部分：`examples/`、`docs/`、`misc/`，以及 dx9–dx12 / vulkan / metal / glfw / win32 / sdlgpu3 等
-其它平台后端（本引擎图形后端是 `render/backend/gl` 与 `render/backend/vk`；编辑器的 Vulkan 对接留到 M5，届时再摘 `imgui_impl_vulkan`）。`LICENSE.txt` 保留在原处。
+其它平台后端（本引擎图形后端是 `render/backend/gl` 与 `render/backend/vk`；编辑器已编入 `imgui_impl_vulkan`，支持 GL / Vulkan 切换）。`LICENSE.txt` 保留在原处。
 
 编辑器工程（`GSEngineEditor`，源码在 `editor/`）现状（M4 体验 —— 好用）：
 
-- 独立 exe，仅支持 `--api=opengl`（其它值记一条 WARN 并强制 OpenGL）；`virtualWidth=0` 直接画窗口默认帧缓冲；
+- 独立 exe，支持 `--api=gl|opengl|vk|vulkan|auto`（默认 `opengl`；`auto` 为 Vulkan 优先、初始化失败回退 GL；无法识别记 WARN 并回退 OpenGL）；`virtualWidth=0` 直接画窗口默认帧缓冲；
 - 支持 `--open=<path>`（相对 `assets/` 或绝对路径）；未指定时按 `editor.settings.json` 的 `lastScene` → `assets/scenes/` 首个 `.scene` → 空场景；
 - 支持 `--project=<项目根>`（M4 项目模式）：进程内把资源根切到 `<项目>/assets`，`editor.settings.json` 与 `imgui.ini` 落 `<项目>/.editor/`，打开/保存/最近场景全在项目内，多项目互不串目录；路径无效时告警并回退传统模式，无 `--project` 行为不变；
 - `ImGuiBackend` 收口初始化/帧序/销毁（Docking 开、多视口关，`imgui.ini` 写在 exe 同目录；启动时校验 `imgui.ini`，损坏/乱码自动删除并重建默认布局 + WARN）；
@@ -215,8 +215,8 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
 
 - **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。
 - **创建项目**：`tools/create_project.ps1 -Name <名> -Location <目录> [-SdkVersion <版本>] [-Embed] [-GitInit]`；也可用管理器「新建项目」页。默认位置 `D:/games`，可任意改；生成物中 SDK 引用只出现在 vcxproj 的 `<GSSDK_DIR>` 一行（同盘相对、跨盘绝对）与 project.json 的 `sdk`。
-- **项目管理器**：启动 `x64/<Config>/GSEngineManager.exe`（四页签：项目 / 新建项目 / 引擎版本 / 设置）；全局状态写 exe 同目录 `manager.settings.json`、`recent_projects.json`、`manager.imgui.ini`，绝对路径只集中在这份设置里。启动编辑器时传 `"<编辑器exe>" "--project=<项目根>" "--open=<启动场景>" --api=opengl`，**不再注入 `GS_ASSETS`**。
-- **编辑器项目模式**：`GSEngineEditor.exe --project=<项目根> [--open=<scene>] --api=opengl`；资源根与保存路径落在项目内，状态写 `<项目>/.editor/`（已由模板 `.gitignore.tmpl` 忽略）。无 `--project` 启动行为与旧版一致。
+- **项目管理器**：启动 `x64/<Config>/GSEngineManager.exe`（四页签：项目 / 新建项目 / 引擎版本 / 设置）；全局状态写 exe 同目录 `manager.settings.json`、`recent_projects.json`、`manager.imgui.ini`，绝对路径只集中在这份设置里。启动编辑器时传 `"<编辑器exe>" "--project=<项目根>" "--open=<启动场景>" --api=<editorApi>`（`manager.settings.json` 的 `editorApi` 默认 `opengl`，可在项目页顶部「编辑器后端」或设置页切 `vulkan` / `auto`），**不再注入 `GS_ASSETS`**；项目页每行「删除...」经确认弹窗后连同本地项目目录（含 embed 的只读 `engine-sdk`）一并删除。
+- **编辑器项目模式**：`GSEngineEditor.exe --project=<项目根> [--open=<scene>] [--api=opengl|vulkan|auto]`（默认 `opengl`）；资源根与保存路径落在项目内，状态写 `<项目>/.editor/`（已由模板 `.gitignore.tmpl` 忽略）。无 `--project` 启动行为与旧版一致。
 - **依赖边界**：`manager/core/` 只依赖引擎 `core/Log`、`platform/FileSystem`、nlohmann 与标准库（不 include imgui，可脱离窗口单测）；`manager/ui/` 才接触 ImGui；`editor/core/` 同样不依赖 imgui/SDL/GL；`src/` 仅在 `assets/AssetPaths.cpp` 的 `GetEnv` 改用 Win32 `GetEnvironmentVariableW`（使进程内 `SetEnvironmentVariableW` 的 `GS_ASSETS` 生效）。
 - 方案与验收记录：`docs/游戏工程隔离方案计划书.md`、`log/项目管理器.md`（M0–M4 逐阶段构建/探针/界面走查证据与偏离项）、关键截图 `log/shots_manager/`。
 
@@ -253,8 +253,8 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
 
 图形后端的切换是**启动期**行为：`AppConfig.api` 默认 `Auto`（优先 Vulkan，初始化失败回退 OpenGL），
 下游宿主可用命令行 `--api=auto|vulkan|opengl` 覆盖；不支持运行中热切。
-注意：当前 `GSEngineEditor` 只接受 `--api=opengl`（其它值记 WARN 并强制 OpenGL），Vulkan 的运行时冒烟测试
-需要另建宿主——原 `GSEngineShell` 曾承担这个角色，现已移出解决方案，可作为参考。
+编辑器支持 `--api=gl|vulkan|auto`（默认 GL；管理器设置 `editorApi` 决定启动编辑器时传入的值），
+Vulkan 后端在编辑器中已打通 2D/3D/3D UI 与 ImGui 界面（含交换链重建）。
 
 命名空间是 `gs`（2026-12-18 由历史命名 `eva` 整体替换）。下游宿主工程与引擎共用同一个命名空间，
 这样写 `gs::Application` 时不用再切上下文。

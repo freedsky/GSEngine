@@ -70,6 +70,7 @@ void ManagerLayer::BindActions() {
         candidate.sdkRepo = m_Ui.editSdkRepo;
         candidate.projectsDir = m_Ui.editProjectsDir;
         candidate.editorExe = m_Ui.editEditorExe;
+        candidate.editorApi = m_Ui.editEditorApi;
         candidate.Normalize();
         if (!candidate.Save(m_Ui.settingsPath)) {
             m_Ui.SetToast("设置写入失败: " + m_Ui.settingsPath, true, ImGui::GetTime());
@@ -84,9 +85,10 @@ void ManagerLayer::BindActions() {
             CopyToBuffer(m_Ui.newLocation, sizeof(m_Ui.newLocation), candidate.projectsDir);
         }
         RefreshAll();
-        GS_LOG_INFO("管理器: 设置已保存（engineDir={} sdkRepo={} projectsDir={} editorExe={}）",
-                    m_Ui.settings.engineDir, m_Ui.settings.sdkRepo, m_Ui.settings.projectsDir,
-                    m_Ui.settings.editorExe);
+        GS_LOG_INFO(
+            "管理器: 设置已保存（engineDir={} sdkRepo={} projectsDir={} editorExe={} editorApi={}）",
+            m_Ui.settings.engineDir, m_Ui.settings.sdkRepo, m_Ui.settings.projectsDir,
+            m_Ui.settings.editorExe, m_Ui.settings.editorApi);
         m_Ui.SetToast("设置已保存并重新扫描", false, ImGui::GetTime());
     };
 
@@ -96,7 +98,26 @@ void ManagerLayer::BindActions() {
         CopyToBuffer(m_Ui.editSdkRepo, sizeof(m_Ui.editSdkRepo), defaults.sdkRepo);
         CopyToBuffer(m_Ui.editProjectsDir, sizeof(m_Ui.editProjectsDir), defaults.projectsDir);
         CopyToBuffer(m_Ui.editEditorExe, sizeof(m_Ui.editEditorExe), defaults.editorExe);
+        m_Ui.editEditorApi = defaults.editorApi;
         m_Ui.SetToast("已填入默认值，点击「保存设置」生效", false, ImGui::GetTime());
+    };
+
+    // 项目页顶部快速切换编辑器后端：立即写 manager.settings.json（与设置页保存共用同一字段）。
+    m_Actions.setEditorApi = [this](const std::string& api) {
+        const std::string normalized = NormalizeEditorApi(api);
+        if (m_Ui.settings.editorApi == normalized) {
+            return;
+        }
+        m_Ui.settings.editorApi = normalized;
+        m_Ui.editEditorApi = normalized;
+        if (!m_Ui.settingsPath.empty() && !m_Ui.settings.Save(m_Ui.settingsPath)) {
+            m_Ui.SetToast("设置写入失败: " + m_Ui.settingsPath, true, ImGui::GetTime());
+            return;
+        }
+        GS_LOG_INFO("管理器: 编辑器图形后端已切换为 {}（--api={}）", normalized, normalized);
+        m_Ui.SetToast(std::string("编辑器图形后端: ") + EditorApiLabel(normalized) +
+                          "（启动编辑器时传入 --api=" + normalized + "）",
+                      false, ImGui::GetTime());
     };
 
     m_Actions.createProject = [this]() {
@@ -207,6 +228,67 @@ void ManagerLayer::BindActions() {
         m_Ui.SetToast("已删除 SDK 版本: " + version, false, ImGui::GetTime());
     };
 
+    m_Actions.requestDeleteProject = [this](const ProjectInfo& project) {
+        m_Ui.modalTarget = project.dir;
+        std::string warning;
+        const bool dirExists = IsDirectory(project.dir);
+        const bool hasManifest = dirExists && IsRegularFile(JoinPath(project.dir, "project.json"));
+        if (!dirExists) {
+            warning = "本地目录不存在：确认后仅移除最近项目记录，不会删除任何文件。";
+        } else if (!hasManifest) {
+            warning = "目录内缺少 project.json：不会删除任何文件，确认后仅移除这条最近项目记录。";
+        } else {
+            if (IsDirectory(JoinPath(project.dir, "engine-sdk"))) {
+                warning = "该项目为 embed：目录内包含 engine-sdk 快照（只读，约 861 MB），将一并删除。";
+            }
+            if (!project.valid) {
+                if (!warning.empty()) {
+                    warning += "\n";
+                }
+                warning += "项目清单当前无效（" + project.error + "）；仍将删除整个项目目录。";
+            }
+        }
+        m_Ui.modalWarning = warning;
+        m_Ui.modal = ManagerModal::DeleteProject;
+        m_Ui.modalPopupOpened = false;
+        GS_LOG_INFO("管理器: 请求删除项目: {}", project.dir);
+    };
+
+    m_Actions.deleteProjectConfirmed = [this](const std::string& dir) {
+        const std::string target = NormalizePath(dir);
+        bool removedDir = false;
+        if (IsDirectory(target)) {
+            if (!IsRegularFile(JoinPath(target, "project.json"))) {
+                // 目录还在但已不是项目：只移除记录，不删任意目录文件。
+                RemoveRecent(target);
+                if (NormalizePath(m_Ui.selectedProjectDir) == target) {
+                    m_Ui.selectedProjectDir.clear();
+                }
+                RefreshAll();
+                GS_LOG_WARN("管理器: 删除项目跳过（目录缺少 project.json，未删文件）: {}", target);
+                m_Ui.SetToast("目录缺少 project.json，仅移除最近记录（未删除本地文件）: " + target, true,
+                              ImGui::GetTime());
+                return;
+            }
+            std::string error;
+            if (!ProjectService::Delete(m_Ui.settings, target, error)) {
+                GS_LOG_WARN("管理器: 删除项目失败 {}: {}", target, error);
+                m_Ui.SetToast("删除失败: " + error, true, ImGui::GetTime());
+                return;
+            }
+            removedDir = true;
+        }
+        RemoveRecent(target);
+        if (NormalizePath(m_Ui.selectedProjectDir) == target) {
+            m_Ui.selectedProjectDir.clear();
+        }
+        RefreshAll();
+        GS_LOG_INFO("管理器: 已删除项目: {}（删除目录={}）", target, removedDir ? "是" : "否（记录失效）");
+        m_Ui.SetToast(removedDir ? ("已删除项目及本地目录: " + target)
+                                 : ("本地目录不存在，已移除失效记录: " + target),
+                      false, ImGui::GetTime());
+    };
+
     m_Actions.requestEmbed = [this]() {
         const ProjectInfo* project = SelectedProject(m_Ui);
         if (project == nullptr || !project->valid) {
@@ -274,6 +356,7 @@ void ManagerLayer::SyncEditBuffers() {
     CopyToBuffer(m_Ui.editSdkRepo, sizeof(m_Ui.editSdkRepo), m_Ui.settings.sdkRepo);
     CopyToBuffer(m_Ui.editProjectsDir, sizeof(m_Ui.editProjectsDir), m_Ui.settings.projectsDir);
     CopyToBuffer(m_Ui.editEditorExe, sizeof(m_Ui.editEditorExe), m_Ui.settings.editorExe);
+    m_Ui.editEditorApi = m_Ui.settings.editorApi;
     if (m_Ui.newLocation[0] == '\0') {
         CopyToBuffer(m_Ui.newLocation, sizeof(m_Ui.newLocation), m_Ui.settings.projectsDir);
     }
@@ -318,6 +401,18 @@ void ManagerLayer::AddOrTouchRecent(const std::string& dir, const std::string& n
     (void)RecentStore::Save(m_Ui.recentPath, m_Ui.recent);
 }
 
+void ManagerLayer::RemoveRecent(const std::string& dir) {
+    const std::string normalized = NormalizePath(dir);
+    const std::size_t before = m_Ui.recent.size();
+    m_Ui.recent.erase(
+        std::remove_if(m_Ui.recent.begin(), m_Ui.recent.end(),
+                       [&](const RecentProject& e) { return e.path == normalized; }),
+        m_Ui.recent.end());
+    if (m_Ui.recent.size() != before && !m_Ui.recentPath.empty()) {
+        (void)RecentStore::Save(m_Ui.recentPath, m_Ui.recent);
+    }
+}
+
 void ManagerLayer::OnAttach(EngineContext& ctx) {
     Layer::OnAttach(ctx);
     m_Ui.exeDir = ImGuiBackend::ExeDirectory();
@@ -338,9 +433,9 @@ void ManagerLayer::OnAttach(EngineContext& ctx) {
     ctx.window.SetRawEventListener(&ImGuiBackend::OnRawEvent, nullptr);
     RefreshAll();
     m_Ready = true;
-    GS_LOG_INFO("管理器就绪 | engineDir={} sdkRepo={} projectsDir={} | 项目 {} 个，SDK 版本 {} 个",
+    GS_LOG_INFO("管理器就绪 | engineDir={} sdkRepo={} projectsDir={} editorApi={} | 项目 {} 个，SDK 版本 {} 个",
                 m_Ui.settings.engineDir, m_Ui.settings.sdkRepo, m_Ui.settings.projectsDir,
-                m_Ui.projects.size(), m_Ui.sdkVersions.size());
+                m_Ui.settings.editorApi, m_Ui.projects.size(), m_Ui.sdkVersions.size());
 }
 
 void ManagerLayer::OnDetach() {

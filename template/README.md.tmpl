@@ -54,7 +54,7 @@ assets/
 
 ## 用编辑器打开项目（项目模式）
 
-- 项目管理器点「启动编辑器」会以项目模式启动：`GSEngineEditor.exe --project=<项目根> --open=<startupScene> --api=opengl`。
+- 项目管理器点「启动编辑器」会以项目模式启动：`GSEngineEditor.exe --project=<项目根> --open=<startupScene> --api=<editorApi>`（图形后端默认 `opengl`，可在管理器项目页顶部「编辑器后端」或设置页切换 `vulkan` / `auto`）。
 - 也可手工启动：`GSEngineEditor.exe --project=<项目根> --open=scenes/main.scene`。
 - 项目模式下资源根 = `<项目>/assets`，编辑器的运行态（`editor.settings.json`、`imgui.ini`）写在 `<项目>/.editor/`（已进 `.gitignore`）；场景打开/保存/另存为的相对路径都相对 `<项目>/assets/`，多个项目互不串目录。
 - 不带 `--project` 启动时行为与旧版一致：资源按工作目录向上找 `assets/`，运行态写编辑器 exe 同目录。

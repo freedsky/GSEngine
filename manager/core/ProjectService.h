@@ -49,6 +49,12 @@ public:
                                      const std::function<void(const std::string&)>& onLine,
                                      std::string* createdDir = nullptr);
 
+    // 删除项目：安全校验后递归删除项目目录（含 embed 的只读 engine-sdk 快照，先清只读再删）。
+    // 拒绝空/磁盘根、引擎目录/SDK 仓库/默认项目位置本身及其上级目录；要求目录内存在 project.json
+    // （避免误删任意目录）。二次确认由界面负责。
+    [[nodiscard]] static bool Delete(const ManagerSettings& settings,
+                                     const std::string& projectDir, std::string& error);
+
     // 当前本地时间 ISO8601（如 2026-12-22T11:30:00+08:00），用于最近记录的 lastOpened。
     [[nodiscard]] static std::string NowIso8601();
 };

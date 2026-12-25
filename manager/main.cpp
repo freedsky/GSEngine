@@ -1,7 +1,8 @@
 // GSEngine 项目管理器入口：Application + ManagerLayer（独立 exe，链接 GSEngine.lib）。
 //
 // 方案书 §6.1 形态 B：与编辑器分进程，不阻塞编辑器；M4 起通过 --project 协议打开项目编辑器。
-// 仅支持 OpenGL（与编辑器一致）。
+// 管理器自身界面只有 OpenGL（ImGui 后端）；启动编辑器时的图形后端由设置 editorApi 决定
+// （opengl 默认 / vulkan / auto → 编辑器 --api=...）。
 
 #include <memory>
 

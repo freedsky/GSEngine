@@ -203,6 +203,31 @@ bool RemoveFile(std::string_view path) {
     return fs::remove(ToFsPath(path), ec) && !ec;
 }
 
+void ClearReadOnlyRecursive(std::string_view path) {
+#if defined(_WIN32)
+    if (path.empty() || !IsDirectory(path)) {
+        return;
+    }
+    std::error_code ec;
+    fs::recursive_directory_iterator it(ToFsPath(path),
+                                        fs::directory_options::skip_permission_denied, ec);
+    const fs::recursive_directory_iterator end;
+    while (!ec && it != end) {
+        std::error_code entryEc;
+        if (it->is_regular_file(entryEc) && !entryEc) {
+            const std::wstring wide = it->path().wstring();
+            const DWORD attrs = GetFileAttributesW(wide.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
+                SetFileAttributesW(wide.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
+            }
+        }
+        it.increment(ec);
+    }
+#else
+    (void)path;
+#endif
+}
+
 bool RemoveAll(std::string_view path) {
     const std::string normalized = NormalizePath(path);
     if (IsRootPath(normalized)) {

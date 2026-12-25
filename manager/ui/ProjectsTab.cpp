@@ -17,14 +17,37 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
         }
     }
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(130.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("启动配置");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110.0f);
     const char* configs[] = {"Debug", "Release"};
     int configIndex = ui.launchConfigIndex == 1 ? 1 : 0;
-    if (ImGui::Combo("启动配置", &configIndex, configs, 2)) {
+    if (ImGui::Combo("##launch_config", &configIndex, configs, 2)) {
         ui.launchConfigIndex = configIndex;
     }
     ImGui::SameLine();
-    widgets::HintText("双击行选中后在「引擎版本」页可锁定到项目（embed）");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("编辑器后端");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(175.0f);
+    const char* apiLabels[kEditorApiOptionCount] = {};
+    for (int i = 0; i < kEditorApiOptionCount; ++i) {
+        apiLabels[i] = kEditorApiOptions[i].label;
+    }
+    int apiIndex = EditorApiIndexOf(ui.settings.editorApi);
+    if (ImGui::Combo("##editor_api", &apiIndex, apiLabels, kEditorApiOptionCount)) {
+        if (actions.setEditorApi) {
+            actions.setEditorApi(kEditorApiOptions[apiIndex].value);
+        }
+    }
+    if (ImGui::IsItemHovered()) {
+        const EditorApiOption& option = kEditorApiOptions[EditorApiIndexOf(ui.settings.editorApi)];
+        ImGui::SetTooltip("%s\n启动编辑器时传入 --api=%s（立即写入 manager.settings.json）",
+                          option.hint, option.value);
+    }
+    ImGui::SameLine();
+    widgets::HintText("双击行选中后可在「引擎版本」页锁定到项目（embed）");
 
     const float footerHeight = 88.0f;
     const float tableHeight = ImGui::GetContentRegionAvail().y - footerHeight;
@@ -42,7 +65,7 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
         ImGui::TableSetupColumn("路径", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("SDK 版本", ImGuiTableColumnFlags_WidthFixed, 170.0f);
         ImGui::TableSetupColumn("状态", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-        ImGui::TableSetupColumn("操作", ImGuiTableColumnFlags_WidthFixed, 330.0f);
+        ImGui::TableSetupColumn("操作", ImGuiTableColumnFlags_WidthFixed, 400.0f);
         ImGui::TableHeadersRow();
 
         const char* configName = ui.launchConfigIndex == 1 ? "Release" : "Debug";
@@ -124,6 +147,15 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
                 }
             }
             ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("删除...")) {
+                if (actions.requestDeleteProject) {
+                    actions.requestDeleteProject(info);
+                }
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("删除项目及本地全部文件（弹出二次确认；embed 的 engine-sdk 一并删除）");
+            }
             ImGui::PopID();
         }
         ImGui::EndTable();

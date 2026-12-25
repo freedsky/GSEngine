@@ -89,6 +89,39 @@ void DrawModals(UiState& ui, const ManagerActions& actions) {
         return;
     }
 
+    if (ui.modal == ManagerModal::DeleteProject) {
+        OpenIfNeeded(ui, "删除项目###modal_delete_project");
+        if (ImGui::BeginPopupModal("删除项目###modal_delete_project", nullptr, kModalFlags)) {
+            ImGui::TextUnformatted("即将删除整个项目目录（含本地全部文件，操作不可撤销）：");
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.65f, 0.25f, 1.0f));
+            ImGui::TextWrapped("%s", ui.modalTarget.c_str());
+            ImGui::PopStyleColor();
+            if (!ui.modalWarning.empty()) {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.65f, 0.25f, 1.0f));
+                ImGui::TextWrapped("%s", ui.modalWarning.c_str());
+                ImGui::PopStyleColor();
+            }
+            ImGui::Spacing();
+            ImGui::TextDisabled("assets、build、.editor 等目录将全部删除；若正在被编辑器占用，删除会失败。");
+            ImGui::Spacing();
+            if (ImGui::Button("确认删除", ImVec2(120.0f, 0.0f))) {
+                const std::string target = ui.modalTarget;
+                CloseModal(ui);
+                if (actions.deleteProjectConfirmed) {
+                    actions.deleteProjectConfirmed(target);
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("取消", ImVec2(120.0f, 0.0f))) {
+                CloseModal(ui);
+            }
+            ImGui::EndPopup();
+        }
+        return;
+    }
+
     if (ui.modal == ManagerModal::EmbedProject) {
         OpenIfNeeded(ui, "锁定到项目###modal_embed");
         if (ImGui::BeginPopupModal("锁定到项目###modal_embed", nullptr, kModalFlags)) {

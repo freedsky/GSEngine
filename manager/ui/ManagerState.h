@@ -35,6 +35,7 @@ struct PublishJob {
 enum class ManagerModal {
     None = 0,
     DeleteSdk,
+    DeleteProject,
     EmbedProject,
     About,
 };
@@ -71,6 +72,7 @@ struct UiState {
     char editSdkRepo[1024] = {};
     char editProjectsDir[1024] = {};
     char editEditorExe[1024] = {};
+    std::string editEditorApi = "opengl";
 
     // 引擎版本页
     bool publishAllowDirty = false;
@@ -78,8 +80,8 @@ struct UiState {
     bool publishHandled = true;
     std::shared_ptr<PublishJob> publishJob;
     std::string verifyMessage;
-    std::string modalTarget;   // 删除版本：版本号；embed：项目目录
-    std::string modalWarning;  // 删除版本时仍引用该版本的项目提示
+    std::string modalTarget;   // 删除版本：版本号；删除/embed 项目：项目目录
+    std::string modalWarning;  // 删除版本：仍引用该版本的项目；删除项目：embed/无效等提示
 
     // 底部状态提示
     std::string toast;
@@ -94,12 +96,15 @@ struct ManagerActions {
     std::function<void()> refreshAll;
     std::function<void()> applySettings;
     std::function<void()> resetSettings;
+    std::function<void(const std::string&)> setEditorApi;
     std::function<void()> createProject;
     std::function<void()> startPublish;
     std::function<void()> requestDeleteSdk;
     std::function<void()> requestEmbed;
     std::function<void(const std::string&)> deleteSdkConfirmed;
     std::function<void()> embedConfirmed;
+    std::function<void(const ProjectInfo&)> requestDeleteProject;
+    std::function<void(const std::string&)> deleteProjectConfirmed;
     std::function<void(const ProjectInfo&, const std::string&)> launchGame;
     std::function<void(const ProjectInfo&)> launchEditor;
     std::function<void(const ProjectInfo&)> openFolder;

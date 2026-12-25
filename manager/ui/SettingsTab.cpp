@@ -21,6 +21,19 @@ void DrawSettingsTab(UiState& ui, const ManagerActions& actions) {
     widgets::PathInput("编辑器可执行文件", ui.editEditorExe, sizeof(ui.editEditorExe), inputWidth);
     widgets::HintText("「启动编辑器」使用的 GSEngineEditor.exe（默认 <引擎目录>/x64/Debug/GSEngineEditor.exe）。");
 
+    ImGui::TextUnformatted("编辑器图形后端");
+    ImGui::SetNextItemWidth(260.0f);
+    const char* apiLabels[kEditorApiOptionCount] = {};
+    for (int i = 0; i < kEditorApiOptionCount; ++i) {
+        apiLabels[i] = kEditorApiOptions[i].label;
+    }
+    int apiIndex = EditorApiIndexOf(ui.editEditorApi);
+    if (ImGui::Combo("##edit_editor_api", &apiIndex, apiLabels, kEditorApiOptionCount)) {
+        ui.editEditorApi = kEditorApiOptions[apiIndex].value;
+    }
+    widgets::HintText("启动编辑器时传入 --api=...：OpenGL（默认稳定）/ Vulkan / 自动（Vulkan 优先，失败回退 GL）；"
+                      "「项目」页顶部也可直接切换并立即保存。");
+
     ImGui::Spacing();
     if (ImGui::Button("保存设置", ImVec2(140.0f, 32.0f))) {
         if (actions.applySettings) {
@@ -44,6 +57,7 @@ void DrawSettingsTab(UiState& ui, const ManagerActions& actions) {
     ImGui::Text("          sdkRepo=%s", ui.settings.sdkRepo.c_str());
     ImGui::Text("          projectsDir=%s", ui.settings.projectsDir.c_str());
     ImGui::Text("          editorExe=%s", ui.settings.editorExe.c_str());
+    ImGui::Text("          editorApi=%s", ui.settings.editorApi.c_str());
 }
 
 } // namespace gs::manager

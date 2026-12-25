@@ -351,24 +351,6 @@ std::string ReadJsonString(const nlohmann::json& object, const char* key) {
     return it->get<std::string>();
 }
 
-void ClearReadOnlyRecursive(const std::string& path) {
-    std::error_code ec;
-    std::filesystem::recursive_directory_iterator it(
-        ToFsPath(path), std::filesystem::directory_options::skip_permission_denied, ec);
-    const std::filesystem::recursive_directory_iterator end;
-    while (!ec && it != end) {
-        std::error_code entryEc;
-        if (it->is_regular_file(entryEc) && !entryEc) {
-            const std::wstring wide = it->path().wstring();
-            const DWORD attrs = GetFileAttributesW(wide.c_str());
-            if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
-                SetFileAttributesW(wide.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
-            }
-        }
-        it.increment(ec);
-    }
-}
-
 bool MarkTreeReadOnly(const std::string& path) {
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(
