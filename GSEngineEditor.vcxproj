@@ -163,14 +163,14 @@
   </ItemGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul</Command>
-      <Message>拷贝 SDL3.dll 到输出目录（缺它 exe 起不来）</Message>
+      <Command>fc /b "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)SDL3.dll" &gt;nul 2&gt;&amp;1 || copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul 2&gt;&amp;1 || (ping -n 2 127.0.0.1 &gt;nul &amp; fc /b "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)SDL3.dll" &gt;nul 2&gt;&amp;1)</Command>
+      <Message>拷贝 SDL3.dll 到输出目录（内容相同则跳过；缺它 exe 起不来）</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul</Command>
-      <Message>拷贝 SDL3.dll 到输出目录（缺它 exe 起不来）</Message>
+      <Command>fc /b "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)SDL3.dll" &gt;nul 2&gt;&amp;1 || copy /Y "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)" &gt;nul 2&gt;&amp;1 || (ping -n 2 127.0.0.1 &gt;nul &amp; fc /b "$(ProjectDir)third_party\bin\SDL3.dll" "$(OutDir)SDL3.dll" &gt;nul 2&gt;&amp;1)</Command>
+      <Message>拷贝 SDL3.dll 到输出目录（内容相同则跳过；缺它 exe 起不来）</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
