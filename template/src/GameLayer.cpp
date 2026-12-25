@@ -9,45 +9,10 @@
 #include "framework/Components.h"
 #include "framework/Scene.h"
 #include "framework/SceneManager.h"
-#include "physics/GamePhysics.h"
 #include "render/Device.h"
 #include "render/Renderer2D.h"
 
 namespace gs {
-
-namespace {
-
-// 物理门面冒烟：3D 盒体自由落体 1 秒应明显下降，向下射线应命中地面。
-// 结果只写日志，不在画面上展示——门面的用途是"引擎物理重构时这里改一处"。
-bool SmokeTestPhysicsFacade() {
-    if (!PhysicsInit(Vec3{0.0f, -9.8f, 0.0f})) {
-        GS_LOG_WARN("GameLayer: 物理门面初始化失败（画面不受影响）");
-        return false;
-    }
-    const BodyId ground = AddBoxBody(Vec3{0.0f, -0.5f, 0.0f}, Vec3{10.0f, 0.5f, 10.0f}, 0.0f);
-    const BodyId box = AddBoxBody(Vec3{0.0f, 4.0f, 0.0f}, Vec3{0.5f, 0.5f, 0.5f}, 1.0f);
-    if (ground < 0 || box < 0) {
-        GS_LOG_WARN("GameLayer: 物理门面创建刚体失败（ground={}, box={}）", ground, box);
-        PhysicsShutdown();
-        return false;
-    }
-    for (int i = 0; i < 90; ++i) {
-        PhysicsStep(1.0f / 60.0f);
-    }
-    Vec3 boxPos{};
-    const bool gotPos = GetBodyPosition(box, boxPos);
-    RayHit hit{};
-    const bool rayHit = Raycast(Vec3{0.0f, 2.0f, 0.0f}, Vec3{0.0f, -1.0f, 0.0f}, 10.0f, hit);
-    PhysicsShutdown();
-
-    const bool fell = gotPos && boxPos.y < 3.5f;
-    const bool ok = fell && rayHit && hit.hit;
-    GS_LOG_INFO("GameLayer: 物理门面冒烟 {}（box.y={:.3f}，rayHit={}，dist={:.3f}）",
-                ok ? "PASS" : "FAIL", boxPos.y, hit.hit, hit.distance);
-    return ok;
-}
-
-} // namespace
 
 GameLayer::GameLayer() = default;
 GameLayer::~GameLayer() = default;
@@ -64,7 +29,7 @@ void GameLayer::OnAttach(EngineContext& ctx) {
     m_Scenes = std::make_unique<SceneManager>();
     // T1-A：物理固定步从 EngineContext 的权威时间配置派生，避免与逻辑固定步分叉。
     m_Scenes->ConfigureTime(ctx.time);
-    // 模板起步只用 SpriteRenderer + 物理门面；需要组件式物理时再打开（会在场景上挂物理世界）。
+    // 模板起步只用 SpriteRenderer；需要组件式物理时再打开（会在场景上挂物理世界）。
     m_Scenes->SetPhysicsEnabled(false);
 
     auto scene = std::make_unique<Scene>("Main");
@@ -85,7 +50,6 @@ void GameLayer::OnAttach(EngineContext& ctx) {
     m_Camera.SetPosition({static_cast<float>(ctx.renderSize.width) * 0.5f,
                           static_cast<float>(ctx.renderSize.height) * 0.5f});
 
-    SmokeTestPhysicsFacade();
     GS_LOG_INFO("GameLayer: 已挂载（窗口 {}x{}，Player 实体已创建）",
                 ctx.renderSize.width, ctx.renderSize.height);
 }

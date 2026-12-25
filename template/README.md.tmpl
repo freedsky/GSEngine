@@ -25,7 +25,6 @@ project.json               项目身份 + SDK 版本引用 + 启动场景
 src/
   main.cpp                 入口：Application + GameLayer + 调试控制台 overlay
   GameLayer.h/.cpp         第一个 Layer：一个 SpriteRenderer 实体在场景里巡游
-  physics/GamePhysics.*    物理门面（项目代码唯一允许接触物理的地方）
 assets/
   scenes/main.scene        默认场景（v2，1 个 SpriteRenderer 实体）
   shaders/ textures/ fonts/ data/
@@ -59,11 +58,10 @@ assets/
 - 项目模式下资源根 = `<项目>/assets`，编辑器的运行态（`editor.settings.json`、`imgui.ini`）写在 `<项目>/.editor/`（已进 `.gitignore`）；场景打开/保存/另存为的相对路径都相对 `<项目>/assets/`，多个项目互不串目录。
 - 不带 `--project` 启动时行为与旧版一致：资源按工作目录向上找 `assets/`，运行态写编辑器 exe 同目录。
 
-## 物理门面
+## 物理
 
-- 项目代码只 `#include "physics/GamePhysics.h"`，用 `Vec3 / BodyId / RayHit` 值类型与句柄；
-  不直接包含引擎物理头，也不使用 Box2D/Jolt 的任何类型（SDK 里也没有它们的头）。
-- 引擎物理重构时，只需要改 `src/physics/GamePhysics.cpp` 里的转调实现。
+- 物理能力随 SDK 快照提供，模板工程不再自带物理封装层。
+- 需要时直接包含 SDK 头使用：`#include "physics/IPhysicsWorld3D.h"`、`#include "physics/IPhysicsWorld2D.h"` 与 `#include "foundation/PhysicsFactory.h"`；场景级组件物理则打开 `SceneManager::SetPhysicsEnabled(true)` 后挂碰撞体/刚体组件。
 
 ## 约定
 

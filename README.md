@@ -67,7 +67,7 @@ GSEngine/
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
 ├── manager/                 项目管理器源码（core 纯文件/进程逻辑不依赖 imgui；ui 只在这里 include imgui）
-├── template/                游戏项目模板（project.json.tmpl、vcxproj/slnx、GameLayer、物理门面、README）
+├── template/                游戏项目模板（project.json.tmpl、vcxproj/slnx、GameLayer、README）
 ├── tools/export_sdk.ps1     SDK 快照发布唯一通道（调用 sdk_pack.py 打包 + include 边界自检 + SHA256 + registry）
 ├── tools/sdk_pack.py        SDK 打包/边界扫描/SHA256/registry 写入（Python 3 标准库）
 ├── tools/create_project.ps1 从模板创建独立游戏项目（替换占位符、复制资源基线，支持 -Embed / -GitInit）
