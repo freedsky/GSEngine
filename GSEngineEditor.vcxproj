@@ -112,6 +112,8 @@
     <ClCompile Include="editor\ui\HierarchyPanel.cpp" />
     <ClCompile Include="editor\ui\InspectorPanel.cpp" />
     <ClCompile Include="editor\ui\SceneViewPanel.cpp" />
+    <ClCompile Include="editor\ui\SceneGizmo.cpp" />
+    <ClCompile Include="third_party\include\imgui\ImGuizmo.cpp" />
     <ClCompile Include="editor\ui\ProjectPanel.cpp" />
     <ClCompile Include="editor\ui\EditorModals.cpp" />
     <ClCompile Include="editor\ui\Toolbar.cpp" />
@@ -142,6 +144,7 @@
     <ClInclude Include="editor\ui\HierarchyPanel.h" />
     <ClInclude Include="editor\ui\InspectorPanel.h" />
     <ClInclude Include="editor\ui\SceneViewPanel.h" />
+    <ClInclude Include="editor\ui\SceneGizmo.h" />
     <ClInclude Include="editor\ui\ProjectPanel.h" />
     <ClInclude Include="editor\ui\EditorModals.h" />
     <ClInclude Include="editor\ui\Toolbar.h" />

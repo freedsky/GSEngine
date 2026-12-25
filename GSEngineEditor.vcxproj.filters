@@ -13,6 +13,9 @@
     <Filter Include="assets">
       <UniqueIdentifier>{A1B2C3D4-1111-4A1B-9C2D-000000000004}</UniqueIdentifier>
     </Filter>
+    <Filter Include="third_party">
+      <UniqueIdentifier>{A1B2C3D4-1111-4A1B-9C2D-000000000005}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="editor\main.cpp">
@@ -166,6 +169,15 @@
     </ClInclude>
     <ClInclude Include="editor\ui\SceneViewPanel.h">
       <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\ui\SceneGizmo.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
+    <ClCompile Include="third_party\include\imgui\ImGuizmo.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClInclude Include="third_party\include\imgui\ImGuizmo.h">
+      <Filter>third_party</Filter>
     </ClInclude>
     <ClInclude Include="editor\ui\ProjectPanel.h">
       <Filter>editor\ui</Filter>

@@ -8,6 +8,7 @@
 #include "core/SlotMap.h"
 #include "framework/Entity.h"
 #include "editor/core/SceneCommands.h"
+#include "editor/ui/SceneGizmo.h"
 #include "foundation/DebugDraw.h"
 #include "foundation/DebugDraw3D.h"
 #include "foundation/TextRenderer.h"
@@ -116,6 +117,11 @@ private:
     float m_OrbitPitch = 0.3948f; // asin(2.5 / 6.5)：与 M8.2 兜底视角 (0, 2.5, 6) 重合
     bool m_OrbitDragging = false;
     bool m_ThreeDPanning = false;
+    // Unity 式场景相机（M14）：右键环视 + WASD/QE 飞行（速度滚轮可调）、中键平移。
+    bool m_LookDragging = false;
+    float m_FlySpeed = 6.0f;
+    // 变换手柄（M14，ImGuizmo 封装）：2D/3D 选中实体的移动/旋转/缩放。
+    SceneGizmo m_Gizmo;
     // 本帧 3D 段相机来源（叠加文字用）：播放态命中场景 Camera 组件时为 true。
     bool m_UsingSceneCamera = false;
     std::string m_ActiveCameraName;

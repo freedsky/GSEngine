@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "imgui.h"
+#include "ImGuizmo.h"
 
 #include "core/Color.h"
 #include "core/Event.h"
@@ -329,6 +330,9 @@ void EditorLayer::OnRender() {
     if (!m_ImGui.BeginFrame()) {
         return;
     }
+    // ImGuizmo 每帧初始化（内部起一个 NoInputs 隐藏窗口并清空手柄状态）：约定在
+    // ImGui::NewFrame() 之后立刻调用；场景视图的 Manipulate 再覆盖成自己的 DrawList。
+    ImGuizmo::BeginFrame();
 
     // 顺序有讲究：Viewport Side Bar 先提交（它们决定本帧工作区）：
     // 顶部主菜单栏 → 工具栏 → 底部状态栏；DockSpace 再占据剩余区域，最后各面板以普通窗口 Begin 进停靠节点。

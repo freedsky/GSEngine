@@ -28,6 +28,7 @@
 #include <glm/glm.hpp>
 
 #include "core/Types.h"
+#include "framework/Camera.h"
 #include "framework/Components.h"
 #include "framework/Entity.h"
 #include "framework/MeshRenderer.h"
@@ -203,6 +204,54 @@ inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera
     return best;
 }
 
+// 场景相机图标拾取（Unity 风格 Gizmos）：Camera 实体在场景视图画成图标（选中时加视锥），
+// 点击图标即选中相机（优先于场景网格/精灵，与 Unity 的 gizmo 图标一致）。图标中心：
+//   3D 视图 = 相机世界位置经场景相机投影到 FBO 像素；
+//   2D 视图 = Camera2D::WorldToScreen（FBO 像素）。
+// 命中半径按 FBO 像素（约 18px）；多台相机取最近，并列取创建序靠后。
+inline gs::Entity* PickCameraEntity(gs::Scene& scene, const glm::vec2& mouseFb, bool view3D,
+                                    const gs::Camera2D& camera2D, const gs::Camera3D& camera3D,
+                                    const gs::Extent2D& fbSize) {
+    if (fbSize.width <= 0 || fbSize.height <= 0) {
+        return nullptr;
+    }
+    constexpr float kIconPickRadiusPx = 18.0f;
+    const float radiusSq = kIconPickRadiusPx * kIconPickRadiusPx;
+    const glm::mat4 viewProjection = view3D ? camera3D.GetViewProjection() : glm::mat4{1.0f};
+    gs::Entity* best = nullptr;
+    float bestDistSq = radiusSq;
+    u64 bestOrder = 0;
+    scene.ForEachEntity([&](gs::Entity& entity) {
+        if (entity.Get<gs::Camera>() == nullptr) {
+            return;
+        }
+        glm::vec2 center{0.0f, 0.0f};
+        if (view3D) {
+            const glm::vec3 world = entity.transform.WorldPosition3D();
+            const glm::vec4 clip = viewProjection * glm::vec4{world, 1.0f};
+            if (clip.w <= 1.0e-4f) {
+                return; // 相机在场景相机背后
+            }
+            center = glm::vec2{(clip.x / clip.w * 0.5f + 0.5f) * static_cast<float>(fbSize.width),
+                               (0.5f - clip.y / clip.w * 0.5f) * static_cast<float>(fbSize.height)};
+        } else {
+            center = camera2D.WorldToScreen(entity.transform.WorldPosition());
+        }
+        const glm::vec2 delta = mouseFb - center;
+        const float distSq = delta.x * delta.x + delta.y * delta.y;
+        if (distSq > radiusSq) {
+            return;
+        }
+        if (best == nullptr || distSq < bestDistSq ||
+            (distSq == bestDistSq && entity.order > bestOrder)) {
+            best = &entity;
+            bestDistSq = distSq;
+            bestOrder = entity.order;
+        }
+    });
+    return best;
+}
+
 struct PickAtResult {
     EntityId uiEntity{};
     gs::Entity* worldEntity = nullptr;
@@ -227,7 +276,11 @@ inline PickAtResult PickEntityAt(gs::Scene& scene, const glm::vec2& mouseFb, boo
                 return result;
             }
         }
-        result.worldEntity = PickMeshEntity3D(scene, camera3D, mouseFb, fbSize);
+        // 相机图标（Gizmos）优先于网格：点中相机图标直接选中相机实体。
+        result.worldEntity = PickCameraEntity(scene, mouseFb, true, camera2D, camera3D, fbSize);
+        if (result.worldEntity == nullptr) {
+            result.worldEntity = PickMeshEntity3D(scene, camera3D, mouseFb, fbSize);
+        }
     } else {
         // WorldSpace 画布拾取（E5：世界 2D 平面）：屏幕→世界点后逆变换到画布 UI 空间命中。
         const glm::vec2 worldPoint = camera2D.ScreenToWorld(mouseFb);
@@ -235,7 +288,10 @@ inline PickAtResult PickEntityAt(gs::Scene& scene, const glm::vec2& mouseFb, boo
         if (!result.uiEntity.IsNull()) {
             return result;
         }
-        result.worldEntity = PickSpriteEntity2D(scene, worldPoint);
+        result.worldEntity = PickCameraEntity(scene, mouseFb, false, camera2D, camera3D, fbSize);
+        if (result.worldEntity == nullptr) {
+            result.worldEntity = PickSpriteEntity2D(scene, worldPoint);
+        }
     }
     return result;
 }
