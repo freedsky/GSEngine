@@ -160,9 +160,6 @@
     <ClCompile Include="src\framework\SceneLoadTask.cpp" />
     <ClCompile Include="src\framework\SceneSerializer.cpp" />
     <ClCompile Include="src\framework\Transform.cpp" />
-    <ClCompile Include="src\framework\data\DataTable.cpp" />
-    <ClCompile Include="src\framework\save\SaveGame.cpp" />
-    <ClCompile Include="src\framework\save\SaveMigrations.cpp" />
     <ClCompile Include="src\framework\tilemap\TiledJsonLoader.cpp" />
     <ClCompile Include="src\framework\tilemap\TilemapRenderer.cpp" />
     <ClCompile Include="src\framework\gui\GuiComponents.cpp" />
@@ -293,10 +290,6 @@
     <ClInclude Include="src\framework\gui\UISystem.h" />
     <ClInclude Include="src\framework\gui\UIText.h" />
     <ClInclude Include="src\framework\gui\UIToggle.h" />
-    <ClInclude Include="src\framework\data\DataTable.h" />
-    <ClInclude Include="src\framework\grid\GridMover.h" />
-    <ClInclude Include="src\framework\save\SaveGame.h" />
-    <ClInclude Include="src\framework\save\SaveMigrations.h" />
     <ClInclude Include="src\framework\tilemap\TiledJsonLoader.h" />
     <ClInclude Include="src\framework\tilemap\Tilemap.h" />
     <ClInclude Include="src\framework\tilemap\TilemapRenderer.h" />

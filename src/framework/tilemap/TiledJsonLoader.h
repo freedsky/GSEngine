@@ -30,7 +30,7 @@ struct TiledLoadReport {
 // 导出成数字数组）。base64 / base64+zlib 需要解码器与解压库，
 // 为一个能靠导出设置解决的问题拖进依赖不值得；遇到时会明确报错并指出改哪里。
 //
-// 路径约定：一律相对 assets/（"maps/town.tmj"），与 TextureAtlas / DataTable 一致。
+// 路径约定：一律相对 assets/（"maps/town.tmj"），与 TextureAtlas 一致。
 // 外部 tileset 的 source 相对**地图文件**解析，这是 Tiled 的规则。
 class TiledJsonLoader {
 public:

@@ -46,15 +46,6 @@
     <Filter Include="assets\loaders">
       <UniqueIdentifier>{3EF927B4-F6C3-47FC-AB67-9D18D4328760}</UniqueIdentifier>
     </Filter>
-    <Filter Include="framework\data">
-      <UniqueIdentifier>{27A35B50-32C3-4C2A-8718-12DF242A912B}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="framework\grid">
-      <UniqueIdentifier>{0B1DF761-6BD1-444B-938A-FCE90F12FFFC}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="framework\save">
-      <UniqueIdentifier>{6A10935B-5F30-46AD-832D-25FFEAE593C6}</UniqueIdentifier>
-    </Filter>
     <Filter Include="framework\tilemap">
       <UniqueIdentifier>{F67349E2-5009-40D0-B4DE-970BBF1CBB6B}</UniqueIdentifier>
     </Filter>
@@ -209,15 +200,6 @@
     </ClCompile>
     <ClCompile Include="src\framework\Transform.cpp">
       <Filter>framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\data\DataTable.cpp">
-      <Filter>framework\data</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\save\SaveGame.cpp">
-      <Filter>framework\save</Filter>
-    </ClCompile>
-    <ClCompile Include="src\framework\save\SaveMigrations.cpp">
-      <Filter>framework\save</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\tilemap\TiledJsonLoader.cpp">
       <Filter>framework\tilemap</Filter>
@@ -640,18 +622,6 @@
     </ClInclude>
     <ClInclude Include="src\framework\gui\UIToggle.h">
       <Filter>framework\gui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\data\DataTable.h">
-      <Filter>framework\data</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\grid\GridMover.h">
-      <Filter>framework\grid</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\save\SaveGame.h">
-      <Filter>framework\save</Filter>
-    </ClInclude>
-    <ClInclude Include="src\framework\save\SaveMigrations.h">
-      <Filter>framework\save</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\tilemap\TiledJsonLoader.h">
       <Filter>framework\tilemap</Filter>
