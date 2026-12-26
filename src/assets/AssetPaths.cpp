@@ -71,7 +71,19 @@ std::optional<std::string> DetectRoot() {
     for (int level = 0; level <= kMaxUpLevels; ++level) {
         const fs::path candidate = dir / "assets";
         if (fs::is_directory(candidate, error) && !error) {
-            return candidate.generic_string();   // 统一 '/' 分隔
+            // path::generic_string() 在 Windows 按系统代码页（中文 Windows 为 GBK）转窄串，
+            // 而引擎路径约定一律 UTF-8；含非 ASCII 字符时下游按 UTF-8 解码会找不到文件。
+            const std::wstring wide = candidate.generic_wstring();
+            const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                                   static_cast<int>(wide.size()), nullptr, 0,
+                                                   nullptr, nullptr);
+            if (length > 0) {
+                std::string utf8(static_cast<std::size_t>(length), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                    utf8.data(), length, nullptr, nullptr);
+                return utf8;   // 统一 '/' 分隔
+            }
+            return std::nullopt;
         }
         error.clear();
 
@@ -93,8 +105,17 @@ std::optional<std::string> ResolveRoot() {
     // 环境变量优先，但必须真的是目录，否则退回自动探测。
     if (const auto env = GetEnv("GS_ASSETS"); env && !env->empty()) {
         std::error_code error;
-        if (fs::is_directory(fs::path(*env), error) && !error) {
-            return env;
+        // GetEnv 返回 UTF-8，必须显式按 UTF-8 转宽字符；直接 fs::path(std::string)
+        // 在 Windows 会按系统代码页解释，含中文/非 ASCII 的 GS_ASSETS 会被误判为不存在。
+        const int wideLength =
+            MultiByteToWideChar(CP_UTF8, 0, env->data(), static_cast<int>(env->size()), nullptr, 0);
+        if (wideLength > 0) {
+            std::wstring wide(static_cast<std::size_t>(wideLength), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, env->data(), static_cast<int>(env->size()), wide.data(),
+                                wideLength);
+            if (fs::is_directory(fs::path(wide), error) && !error) {
+                return env;
+            }
         }
         GS_LOG_WARN("GS_ASSETS 指向的目录不存在，忽略: {}", *env);
     }

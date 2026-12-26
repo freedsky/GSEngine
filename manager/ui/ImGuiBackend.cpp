@@ -202,6 +202,8 @@ void ImGuiBackend::Shutdown() {
         ImGui::DestroyContext();
         m_ContextCreated = false;
     }
+    m_FontData.clear();
+    m_FontData.shrink_to_fit();
     m_Ready = false;
 }
 
@@ -243,15 +245,26 @@ bool ImGuiBackend::LoadFonts(const std::string& fontPathArg) {
     // exe/assets 位于中文路径下也能找到字体（后者按系统代码页解码 UTF-8 窄串会找不到）。
     const bool exists = !fontPath.empty() && gs::FileSystem::Exists(fontPath);
     if (exists) {
-        // 文件存在才调用：AddFontFromFileTTF 在文件缺失时会触发断言（IM_ASSERT_USER_ERROR）。
-        if (ImFont* font = io.Fonts->AddFontFromFileTTF(
-                fontPath.c_str(), kFontPixelSize, nullptr,
-                io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-            font != nullptr) {
-            GS_LOG_INFO("管理器字体已加载: {}", fontPath);
-            return true;
+        // 不能直接 AddFontFromFileTTF：它在 Windows 内部用窄字符 fopen(filename, "rb")，
+        // UTF-8 路径只要含非 ASCII 字符就按系统代码页解码失败并触发断言。
+        // 先用 FileSystem::ReadBinary（UTF-8→宽字符）读入字节，再走 AddFontFromMemoryTTF；
+        // 数据由 m_FontData 持有，设置 FontDataOwnedByAtlas=false 避免 ImGui 释放非它分配的内存。
+        std::optional<std::vector<gs::u8>> bytes = gs::FileSystem::ReadBinary(fontPath);
+        if (bytes && bytes->size() > 100) {
+            m_FontData = std::move(*bytes);
+            ImFontConfig config;
+            config.FontDataOwnedByAtlas = false;
+            if (ImFont* font = io.Fonts->AddFontFromMemoryTTF(
+                    m_FontData.data(), static_cast<int>(m_FontData.size()), kFontPixelSize, &config,
+                    io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+                font != nullptr) {
+                GS_LOG_INFO("管理器字体已加载: {}", fontPath);
+                return true;
+            }
+            GS_LOG_ERROR("管理器字体解析失败: {}（回退 ImGui 默认字体）", fontPath);
+        } else {
+            GS_LOG_ERROR("管理器字体读取失败: {}（回退 ImGui 默认字体）", fontPath);
         }
-        GS_LOG_ERROR("管理器字体解析失败: {}（回退 ImGui 默认字体）", fontPath);
     }
 
     io.Fonts->AddFontDefault();

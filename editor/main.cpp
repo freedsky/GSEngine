@@ -19,6 +19,22 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+#include <shellapi.h>
+#pragma comment(lib, "Shell32.lib")
+#endif
 
 #include "app/Application.h"
 #include "core/Log.h"
@@ -28,7 +44,42 @@
 #include "platform/Console.h"
 #include "render/GraphicsApi.h"
 
+namespace {
+
+// 取 UTF-8 命令行参数：CRT 的窄字符 argv 按系统 ANSI 代码页（中文 Windows 为 GBK）转码，
+// 项目路径含非 ASCII 字符（中文、— 等）时会变成 GBK 字节，下游一律按 UTF-8 解析就找不到目录。
+// Windows 侧直接取 UTF-16 命令行并转 UTF-8，保证从第一行起路径就是 UTF-8。
+std::vector<std::string> CollectUtf8Args(int argc, char** argv) {
+#if defined(_WIN32)
+    int wideCount = 0;
+    LPWSTR* wideArgs = CommandLineToArgvW(GetCommandLineW(), &wideCount);
+    if (wideArgs != nullptr) {
+        std::vector<std::string> args;
+        args.reserve(static_cast<std::size_t>(wideCount));
+        for (int i = 0; i < wideCount; ++i) {
+            const std::wstring_view wide = wideArgs[i];
+            const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                                   static_cast<int>(wide.size()), nullptr, 0,
+                                                   nullptr, nullptr);
+            std::string arg;
+            if (length > 0) {
+                arg.resize(static_cast<std::size_t>(length), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                    arg.data(), length, nullptr, nullptr);
+            }
+            args.push_back(std::move(arg));
+        }
+        LocalFree(wideArgs);
+        return args;
+    }
+#endif
+    return std::vector<std::string>(argv, argv + argc);
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
+    const std::vector<std::string> args = CollectUtf8Args(argc, argv);
     // 必须早于任何日志输出：否则建窗前的日志会按系统代码页（GBK）解码。
     gs::EnableUtf8Console();
     gs::Log::Init();
@@ -42,8 +93,8 @@ int main(int argc, char** argv) {
     bool hasMaxFixedSteps = false;
     int maxFixedSteps = 5;
     gs::GraphicsApi requestedApi = gs::GraphicsApi::OpenGL; // 默认 GL（不传 --api 行为不变）
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const std::string_view arg = args[i];
         constexpr std::string_view kApiPrefix = "--api=";
         constexpr std::string_view kOpenPrefix = "--open=";
         constexpr std::string_view kProjectPrefix = "--project=";

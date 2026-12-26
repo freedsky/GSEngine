@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "imgui.h"
 
@@ -57,6 +58,10 @@ public:
 private:
     // 加载中文字体；文件缺失/解析失败时回退 ImGui 默认字体并返回 false（不致命）。
     bool LoadFonts(const std::string& fontPath);
+
+    // 字体文件字节：走 FileSystem 按 UTF-8→宽字符读入再交 AddFontFromMemoryTTF，
+    // 避开 AddFontFromFileTTF 的窄字符 fopen 打不开非 ASCII 路径（引擎/项目位于中文目录等）的问题。
+    std::vector<unsigned char> m_FontData;
 
     bool m_ContextCreated = false;
     bool m_SdlBackendInited = false;

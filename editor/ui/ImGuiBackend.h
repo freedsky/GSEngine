@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "imgui.h"
 
@@ -61,6 +62,11 @@ public:
 private:
     // 加载中文字体；文件缺失/解析失败时回退 ImGui 默认字体并返回 false（不致命）。
     bool LoadFonts();
+
+    // 字体文件字节：走 FileSystem 按 UTF-8→宽字符读入再交 AddFontFromMemoryTTF，
+    // 避开 AddFontFromFileTTF 的窄字符 fopen 打不开非 ASCII 路径（中文项目目录等）的问题。
+    // ImGui 1.92+ 要求字体数据在 atlas 生命周期内持续有效（FontDataOwnedByAtlas=false）。
+    std::vector<unsigned char> m_FontData;
 
     // Vulkan：交换链重建（窗口改尺寸等）后默认 render pass 换新，按新 pass 重建 ImGui 主管线。
     void RefreshVulkanSwapchainDependentState();
