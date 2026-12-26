@@ -1,0 +1,103 @@
+# {{PROJECT_NAME}}
+
+由 **JRPG 框架模板**（`{{TEMPLATE_ID}}` v{{TEMPLATE_VERSION}}）创建的独立游戏工程。
+本工程自带通用 JRPG 框架 M0 骨架（纯项目侧资产：不修改引擎源码，只依赖 SDK 快照）。
+
+| 项 | 值 |
+| --- | --- |
+| 项目名 | {{PROJECT_NAME}} |
+| SDK 引用 | `{{SDK_REF}}`（见 `project.json`） |
+| SDK 版本 | `{{SDK_VERSION}}` |
+| 项目模板 | `{{TEMPLATE_ID}}` v{{TEMPLATE_VERSION}} |
+| 默认启动场景 | `assets/scenes/main.scene` |
+
+## 当前范围（M0）
+
+- ✅ 目录规范落地：`src/{core,systems,game,tools}`、`tests/`、`assets/{data,scenes,textures,fonts}`
+- ✅ F0 核心骨架（`src/core`）：`GameContext` / `EventBus` / `LogicClock` / `Rng` / `GameStateStack` / `SaveManager + ISaveFragment` / `TableLoader` / `Registry<T>`
+- ✅ 无头测试工程（`tests/Tests.vcxproj`）：独立编译目标，只编译 `src/core` + `tests`，不包含 `src/game`
+- ✅ 最小运行壳（`src/game/JRPGRuntime`）：随 Layer 生命周期创建/销毁 `GameContext`，把引擎固定步喂给 `LogicClock`
+- ⏳ 未包含（后续阶段在游戏项目内自行建立）：十类数据表 schema 与数据（`assets/data/*.json`）、F1 领域系统（M1 起进 `src/systems`）、F2 表现层（M2 起进 `src/game`）
+
+## 目录结构与依赖规则
+
+```
+project.json / {{PROJECT_NAME}}.slnx / {{PROJECT_NAME}}.vcxproj
+src/
+  main.cpp                 入口：只组装 JRPGRuntime + 调试控制台 overlay
+  core/                    F0 框架运行时基础（零项目词汇、零渲染依赖）
+  systems/                 F1 领域系统（M1 起；纯逻辑、无头可测、零项目词汇）
+  game/                    F2 表现与玩法装配（JRPGRuntime 等）
+  tools/                   项目自带工具（数据迁移、对照表等；禁止把项目特例混入 core/systems）
+tests/
+  Tests.vcxproj            无头测试工程（只依赖 core + SDK，独立编译目标）
+  TestMain.cpp / TestHarness.* / test_core_*.cpp
+assets/
+  scenes/main.scene        默认场景（v2，1 个 SpriteRenderer 实体）
+  data/ shaders/ textures/ fonts/   （资源基线由 create_project.ps1 从 SDK 快照复制）
+```
+
+单向依赖（违反即为越界，评审/回归时直接按此判定）：
+
+```
+game → systems → core → SDK 公开头
+tests → core（+ 系统落地后的 systems），永不可见 game
+src/systems 禁止 include src/game 或任何渲染头（render/、Renderer2D/3D 等）
+```
+
+## F0 核心模块速查
+
+| 模块 | 文件 | 职责 |
+| --- | --- | --- |
+| `GameContext` | `core/GameContext.h/.cpp` | 框架上下文：持有 EventBus / LogicClock / Rng / GameStateStack / SaveManager 与各 system 实例；随 Layer 创建销毁，无全局单例 |
+| `EventBus` | `core/EventBus.h/.cpp` | 类型安全发布/订阅；事件 ID 框架自管；发布中退订安全 |
+| `LogicClock` | `core/LogicClock.h/.cpp` | 统一逻辑时间：暂停 / 倍速 / 固定步累积（包装引擎 fixedDt），防掉帧雪球 |
+| `Rng` | `core/Rng.h/.cpp` | 确定性 PCG32：可播种、状态存档（Capture/Restore）、可记录/可重放 |
+| `GameStateStack` | `core/GameStateStack.h/.cpp` | 游戏状态栈（title/field/battle/menu/dialogue）：push 挂起上层、pop 恢复下层；独立于场景 |
+| `SaveManager + ISaveFragment` | `core/SaveManager.h/.cpp` | 整档外壳 `{structureVersion,gameVersion,savedAt,payload}`；原子落盘；N→N+1 迁移链；各系统一节 |
+| `TableLoader` | `core/TableLoader.h/.cpp` | 数据表 JSON 装载：版本号/外壳校验、必填列、类型、枚举白名单、未声明键反查 → 只读行视图 |
+| `Registry<T>` | `core/Registry.h` | 轻量类型工厂注册表（策略位/op/条件/公式阶段的注册） |
+
+约定：框架命名空间为 `jrpg`，游戏层（`src/game`）在 `game` 命名空间；
+文件 IO 复用 SDK `platform/FileSystem`，JSON 复用 SDK 导出的 `nlohmann::json`。
+
+## 编译与运行
+
+- Visual Studio 打开 `{{PROJECT_NAME}}.slnx`（含主工程与 `tests/Tests.vcxproj`），选 `x64` + `Debug`/`Release` 构建。
+- 命令行（不依赖 MSBuild）：
+  ```
+  python <引擎仓库>\tools\vcxproj_build.py {{PROJECT_NAME}}.vcxproj -c Debug
+  python <引擎仓库>\tools\vcxproj_build.py tests\Tests.vcxproj -c Debug
+  ```
+- 主程序输出：`build\<Config>\{{PROJECT_NAME}}.exe`（工作目录 = 项目根；启动日志应出现 `JRPGRuntime: F0 骨架已挂载`）。
+- 无头测试输出：`build\<Config>\tests\Tests.exe`，全部通过时打印 `RESULT checks=<n> failures=0` 且退出码 0。
+- `SDL3.dll` 由生成后事件从 SDK 拷到输出目录。
+
+## 数据表与存档约定
+
+- 数据表（`assets/data/*.json`）外壳固定为 `{ "version": N, "rows": [ { "id": "...", ... } ] }`，用 `jrpg::TableLoader` + 本工程定义的 `TableSchema` 装载校验（schema 由项目/框架数据层定义，模板不预置十类表）。
+- 存档结构与引擎无关：每个系统实现 `jrpg::ISaveFragment`（`Section()/Save()/Restore()`），由 `SaveManager` 装配、原子落盘、按 `structureVersion` 迁移；引擎的 `SaveGame`/`DataTable` 旧接口不要在项目里使用。
+
+## SDK 引用与升级
+
+- 版本引用在 `project.json` 的 `sdk` 字段；构建路径只在 `{{PROJECT_NAME}}.vcxproj` 的 `GSSDK_DIR` 一行（测试工程也各有一行 `GSSDK_DIR`，用 `{{GSSDK_DIR_TESTS}}` 规则指向同一快照）。
+- 切换 SDK 版本：用项目管理器改，或手工改 `GSSDK_DIR` 后删除 `build/` 与 `.vs/` 重编。
+- 不要修改 SDK 快照目录里的任何文件。
+
+## 用编辑器打开项目（项目模式）
+
+- 项目管理器点「启动编辑器」会以项目模式启动：`GSEngineEditor.exe --project=<项目根> --open=<startupScene> --api=<editorApi>`。
+- 项目模式下资源根 = `<项目>/assets`，编辑器运行态写在 `<项目>/.editor/`（已进 `.gitignore`）。
+
+## 资源自检表
+
+| 资源 | 缺失后果 |
+| --- | --- |
+| `assets/shaders/gl/sprite.vert` + `.frag` | OpenGL 2D 渲染器创建失败，画面全黑 |
+| `assets/shaders/gl/mesh.vert` + `.frag` | 3D 网格渲染不可用 |
+| `assets/shaders/vk/sprite.vert.spv` + `.frag.spv` | Vulkan 后端 2D 渲染不可用 |
+| `assets/shaders/vk/mesh.vert.spv` + `.frag.spv` | Vulkan 后端 3D 渲染不可用 |
+| `assets/textures/ui_atlas.png` | UI/精灵贴图缺失 |
+| `assets/fonts/gui/noto16.fnt` + `.png` | 调试控制台文字不可见 |
+| `assets/fonts/NotoSansSC-Regular.otf` | 文本排版无后备字体 |
+| `assets/data/input.json` / `audio.json` | 输入/音频映射缺失（引擎有默认值，行为可能不符预期） |

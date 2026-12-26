@@ -97,6 +97,53 @@ bool ProjectService::ValidateName(const std::string& name, std::string& error) {
     return true;
 }
 
+std::vector<TemplateInfo> ProjectService::ListTemplates(const ManagerSettings& settings) {
+    std::vector<TemplateInfo> templates;
+    const std::string root = JoinPath(settings.engineDir, "template");
+    if (!IsDirectory(root)) {
+        return templates;
+    }
+    for (const std::string& sub : ListSubdirectories(root)) {
+        const std::string metaPath = JoinPath(JoinPath(root, sub), "template.json");
+        if (!IsRegularFile(metaPath)) {
+            continue;
+        }
+        const auto text = gs::FileSystem::ReadText(metaPath);
+        if (!text) {
+            continue;
+        }
+        const nlohmann::json meta = nlohmann::json::parse(*text, nullptr, false);
+        if (meta.is_discarded() || !meta.is_object()) {
+            GS_LOG_WARN("项目服务: 模板元信息解析失败: {}", metaPath);
+            continue;
+        }
+        TemplateInfo info;
+        info.id = ReadJsonString(meta, "id");
+        if (info.id.empty()) {
+            continue;
+        }
+        info.name = ReadJsonString(meta, "name");
+        if (info.name.empty()) {
+            info.name = info.id;
+        }
+        info.description = ReadJsonString(meta, "description");
+        const auto versionIt = meta.find("version");
+        if (versionIt != meta.end() && versionIt->is_number_integer()) {
+            info.version = versionIt->get<int>();
+        }
+        templates.push_back(std::move(info));
+    }
+    std::sort(templates.begin(), templates.end(), [](const TemplateInfo& a, const TemplateInfo& b) {
+        const bool aBase = a.id == "game-template";
+        const bool bBase = b.id == "game-template";
+        if (aBase != bBase) {
+            return aBase;
+        }
+        return a.id < b.id;
+    });
+    return templates;
+}
+
 ProjectInfo ProjectService::Load(const std::string& projectDir, const ManagerSettings& settings) {
     ProjectInfo info;
     info.dir = AbsolutePath(projectDir);
@@ -192,7 +239,7 @@ std::vector<std::string> ProjectService::FindReferencing(const ManagerSettings& 
 
 bool ProjectService::Create(const ManagerSettings& settings, const std::string& name,
                             const std::string& location, const std::string& sdkVersion,
-                            bool embed, bool gitInit,
+                            bool embed, bool gitInit, const std::string& templateId,
                             const std::function<void(const std::string&)>& onLine,
                             std::string* createdDir) {
     std::string nameError;
@@ -220,9 +267,11 @@ bool ProjectService::Create(const ManagerSettings& settings, const std::string& 
         return false;
     }
     const std::string script = JoinPath(settings.engineDir, "tools/create_project.ps1");
+    const std::string effectiveTemplate = templateId.empty() ? "game-template" : templateId;
     std::vector<std::string> args = {"-Name", name, "-Location", normalizedLocation,
                                      "-EngineDir", settings.engineDir,
-                                     "-SdkRepo", settings.sdkRepo};
+                                     "-SdkRepo", settings.sdkRepo,
+                                     "-Template", effectiveTemplate};
     if (!sdkVersion.empty()) {
         args.push_back("-SdkVersion");
         args.push_back(sdkVersion);
@@ -248,8 +297,8 @@ bool ProjectService::Create(const ManagerSettings& settings, const std::string& 
     const bool ok = started && exitCode == 0;
     if (ok) {
         const std::string dir = JoinPath(normalizedLocation, name);
-        GS_LOG_INFO("项目服务: 项目已创建: {}（sdk={} embed={} gitInit={}）", dir, sdkVersion,
-                    embed, gitInit);
+        GS_LOG_INFO("项目服务: 项目已创建: {}（sdk={} embed={} gitInit={} template={}）", dir,
+                    sdkVersion, embed, gitInit, effectiveTemplate);
         if (createdDir != nullptr) {
             *createdDir = dir;
         }

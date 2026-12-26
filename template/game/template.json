@@ -1,0 +1,6 @@
+{
+  "id": "game-template",
+  "version": 2,
+  "name": "基础游戏模板",
+  "description": "最小可运行工程：GameLayer 精灵巡游 + 引擎资源基线，适合快速试玩/非 JRPG 项目。"
+}

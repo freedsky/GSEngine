@@ -51,6 +51,7 @@ struct UiState {
     std::vector<RecentProject> recent;
     std::vector<ProjectInfo> projects;
     std::vector<SdkVersionInfo> sdkVersions;
+    std::vector<TemplateInfo> templates;
 
     std::string exeDir;
     std::string settingsPath;
@@ -65,6 +66,7 @@ struct UiState {
     bool newEmbed = false;
     bool newGitInit = false;
     int newSdkIndex = 0;
+    int newTemplateIndex = 0;
     std::string createLog;
 
     // 设置页编辑缓冲

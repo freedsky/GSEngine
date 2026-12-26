@@ -23,11 +23,22 @@ struct ProjectInfo {
     bool embedded = false;    // sdk 引用为 local://engine-sdk
 };
 
+// 管理器视角下的项目创建模板元信息（来自 <引擎>/template/<目录>/template.json）。
+struct TemplateInfo {
+    std::string id;          // 模板 id（如 game-template / jrpg-template），传给 create_project.ps1 -Template
+    std::string name;        // 界面显示名（缺省回退 id）
+    std::string description; // 模板说明
+    int version = 0;
+};
+
 // 项目服务：扫描、校验、通过 tools/create_project.ps1 创建项目（保持模板替换逻辑单一来源）。
 class ProjectService {
 public:
     // 与 create_project.ps1 同口径的项目名校验。
     [[nodiscard]] static bool ValidateName(const std::string& name, std::string& error);
+
+    // 扫描 <引擎>/template/<目录>/template.json，返回可用模板（game-template 排第一，其余按 id 字典序）。
+    [[nodiscard]] static std::vector<TemplateInfo> ListTemplates(const ManagerSettings& settings);
 
     // 加载单个项目；目录不存在/缺 project.json/JSON 损坏都返回 valid=false 的 ProjectInfo（不崩溃）。
     [[nodiscard]] static ProjectInfo Load(const std::string& projectDir,
@@ -42,10 +53,10 @@ public:
         const ManagerSettings& settings, const std::vector<RecentProject>& recent,
         const std::string& version);
 
-    // 调 tools/create_project.ps1 创建项目；output 收集脚本输出（逐行也回调 onLine）。
+    // 调 tools/create_project.ps1 创建项目；templateId 为空时用 game-template；output 收集脚本输出（逐行也回调 onLine）。
     [[nodiscard]] static bool Create(const ManagerSettings& settings, const std::string& name,
                                      const std::string& location, const std::string& sdkVersion,
-                                     bool embed, bool gitInit,
+                                     bool embed, bool gitInit, const std::string& templateId,
                                      const std::function<void(const std::string&)>& onLine,
                                      std::string* createdDir = nullptr);
 

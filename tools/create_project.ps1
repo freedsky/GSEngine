@@ -1,10 +1,11 @@
 ﻿#requires -Version 5.1
 <#
 .SYNOPSIS
-  用模板创建游戏项目（读 template/、替换占位符、从 SDK 快照复制资源基线）。
+  用模板创建游戏项目（读 template/<模板>/、替换占位符、从 SDK 快照复制资源基线）。
 
 .DESCRIPTION
   - 项目引用已发布的 SDK 快照（默认取 registry.json 最新版本，可用 -SdkVersion 指定）；
+  - 模板取自 <引擎>/template/<目录>/template.json，-Template 传模板 id（默认 game-template，可选 jrpg-template 等）；
   - 生成的 vcxproj 只在 GSSDK_DIR 一行出现 SDK 路径：同盘用相对路径，跨盘用绝对路径；
   - -Embed 会把快照复制进 <项目>\engine-sdk\（文件只读）并把引用切成 local://engine-sdk；
   - -Location 默认 D:\games（可在创建时改）。
@@ -12,6 +13,7 @@
 .EXAMPLE
   tools\create_project.ps1 -Name Demo2
   tools\create_project.ps1 -Name "Demo Two" -Location "D:\games\测试 目录\深度"
+  tools\create_project.ps1 -Name JrpgDemo -Template jrpg-template
   tools\create_project.ps1 -Name Demo2 -SdkVersion 607fd9e
 #>
 [CmdletBinding()]
@@ -22,6 +24,7 @@ param(
     [string]$SdkVersion = '',
     [string]$SdkRepo = '',
     [string]$EngineDir = '',
+    [string]$Template = 'game-template',
     [switch]$Embed,
     [switch]$GitInit,
     [string]$GitExe = ''
@@ -80,17 +83,41 @@ function Invoke-Main {
         $EngineDir = Split-Path -Parent $PSScriptRoot
     }
     $EngineDir = (Resolve-Path -LiteralPath $EngineDir).Path
-    $templateDir = Join-Path $EngineDir 'template'
-    if (-not (Test-Path -LiteralPath $templateDir)) { throw "找不到模板目录: $templateDir" }
+    $templateRoot = Join-Path $EngineDir 'template'
+    if (-not (Test-Path -LiteralPath $templateRoot)) { throw "找不到模板根目录: $templateRoot" }
+    # 模板布局：template/<目录>/template.json（可放多个模板，按 id 匹配 -Template）
+    $templateDirs = @()
+    foreach ($child in Get-ChildItem -LiteralPath $templateRoot -Directory -ErrorAction SilentlyContinue) {
+        if (Test-Path -LiteralPath (Join-Path $child.FullName 'template.json')) {
+            $templateDirs += $child.FullName
+        }
+    }
+    if ($templateDirs.Count -eq 0) { throw "模板根目录下没有任何模板（缺少 <目录>/template.json）: $templateRoot" }
+
+    $templateDir = $null
+    $templateMeta = $null
+    $available = @()
+    foreach ($dir in $templateDirs) {
+        $meta = Get-Content -LiteralPath (Join-Path $dir 'template.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $metaId = [string]$meta.id
+        if (-not [string]::IsNullOrWhiteSpace($metaId)) { $available += $metaId }
+        if ($metaId -eq $Template) {
+            $templateDir = $dir
+            $templateMeta = $meta
+        }
+    }
+    if ($null -eq $templateDir) {
+        throw "模板不存在: $Template（可用: $($available -join ', ')）"
+    }
     if ([string]::IsNullOrWhiteSpace($SdkRepo)) {
         $SdkRepo = Join-Path $EngineDir 'gs-sdk'
     }
     $SdkRepo = [System.IO.Path]::GetFullPath($SdkRepo)
 
     # 模板元信息
-    $templateMeta = Get-Content -LiteralPath (Join-Path $templateDir 'template.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $templateId = [string]$templateMeta.id
     $templateVersion = [string]$templateMeta.version
+    $templateName = if (-not [string]::IsNullOrWhiteSpace([string]$templateMeta.name)) { [string]$templateMeta.name } else { $templateId }
 
     # ---- SDK 版本解析 ----
     $registryPath = Join-Path $SdkRepo 'registry.json'
@@ -127,20 +154,28 @@ function Invoke-Main {
     if ($Embed) {
         $sdkRef = 'local://engine-sdk'
         $gsSdkDir = '$(ProjectDir)engine-sdk\'
+        $gsSdkDirTests = '$(ProjectDir)..\engine-sdk\'
     } else {
         $sdkRef = "gs-sdk://$SdkVersion"
         $rel = Get-RelativeOrAbsolute $projectDir $snapshotDir
         $gsSdkDir = ($rel.TrimEnd('\')) + '\'
+        # 子目录工程（tests/Tests.vcxproj）的 ProjectDir 在 tests\ 下，需按 tests 目录重新求相对路径
+        $testsProjectDir = Join-Path $projectDir 'tests'
+        $relTests = Get-RelativeOrAbsolute $testsProjectDir $snapshotDir
+        $gsSdkDirTests = ($relTests.TrimEnd('\')) + '\'
     }
 
     $placeholders = @{
         '{{PROJECT_NAME}}'     = $Name
         '{{GUID}}'             = ([guid]::NewGuid().ToString().ToUpper())
+        '{{TESTS_GUID}}'       = ([guid]::NewGuid().ToString().ToUpper())
         '{{GSSDK_DIR}}'        = $gsSdkDir
+        '{{GSSDK_DIR_TESTS}}'  = $gsSdkDirTests
         '{{SDK_REF}}'          = $sdkRef
         '{{SDK_VERSION}}'      = $SdkVersion
         '{{TEMPLATE_ID}}'      = $templateId
         '{{TEMPLATE_VERSION}}' = $templateVersion
+        '{{TEMPLATE_NAME}}'    = $templateName
         '{{DATE}}'             = (Get-Date).ToString('yyyy-MM-dd')
     }
 
@@ -213,7 +248,7 @@ function Invoke-Main {
     }
 
     Write-Step "项目已创建: $projectDir"
-    Write-Step "  项目名: $Name | 模板: $templateId v$templateVersion | 文件: $written 个模板文件 + 资源基线"
+    Write-Step "  项目名: $Name | 模板: $templateId v$templateVersion（$templateName） | 文件: $written 个模板文件 + 资源基线"
     Write-Step "  SDK 引用: $sdkRef（版本 $SdkVersion，$($sdkMeta.engineCommit.Substring(0, 7))，工具集 $($sdkMeta.toolset)）"
     Write-Step "  GSSDK_DIR: $gsSdkDir"
     Write-Step "  下一步: 用 VS 打开 $projectDir\$Name.slnx 直接 F5；切换 SDK 版本后删除 build\ 与 .vs\ 重编"

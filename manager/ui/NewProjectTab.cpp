@@ -10,7 +10,7 @@ namespace gs::manager {
 
 void DrawNewProjectTab(UiState& ui, const ManagerActions& actions) {
     ImGui::TextUnformatted("新建游戏项目");
-    widgets::HintText("从模板 game-template v1 生成独立项目目录（模板替换、资源基线复制由 create_project.ps1 完成）。");
+    widgets::HintText("从所选模板生成独立项目目录（模板替换、资源基线复制由 create_project.ps1 完成）。");
     ImGui::Separator();
 
     const float labelColumn = 120.0f;
@@ -26,7 +26,50 @@ void DrawNewProjectTab(UiState& ui, const ManagerActions& actions) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("模板");
     ImGui::SameLine(labelColumn + 4.0f);
-    ImGui::TextUnformatted("game-template v1（固定）");
+    auto selectedTemplate = [&ui]() -> const TemplateInfo* {
+        if (ui.newTemplateIndex < 0 ||
+            static_cast<std::size_t>(ui.newTemplateIndex) >= ui.templates.size()) {
+            return nullptr;
+        }
+        return &ui.templates[static_cast<std::size_t>(ui.newTemplateIndex)];
+    };
+    std::string templatePreview = "（无可用模板）";
+    if (const TemplateInfo* current = selectedTemplate()) {
+        templatePreview = current->name + "（" + current->id + " v" +
+                          std::to_string(current->version) + "）";
+    }
+    ImGui::SetNextItemWidth(inputWidth);
+    ImGui::BeginDisabled(ui.templates.empty());
+    if (ImGui::BeginCombo("##new_project_template", templatePreview.c_str())) {
+        for (std::size_t i = 0; i < ui.templates.size(); ++i) {
+            const TemplateInfo& info = ui.templates[i];
+            const bool selected = (static_cast<int>(i) == ui.newTemplateIndex);
+            const std::string label = info.name + "（" + info.id + " v" +
+                                      std::to_string(info.version) + "）";
+            if (ImGui::Selectable(label.c_str(), selected)) {
+                ui.newTemplateIndex = static_cast<int>(i);
+            }
+            if (selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+            if (ImGui::IsItemHovered() && !info.description.empty()) {
+                ImGui::SetTooltip("%s", info.description.c_str());
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    if (ui.templates.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.68f, 0.28f, 1.0f));
+        ImGui::TextUnformatted("  未发现可用模板：请检查引擎目录下 template/<模板>/template.json。");
+        ImGui::PopStyleColor();
+    } else if (const TemplateInfo* current = selectedTemplate();
+               current != nullptr && !current->description.empty()) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelColumn);
+        ImGui::PushTextWrapPos(0.0f);
+        widgets::HintText(current->description.c_str());
+        ImGui::PopTextWrapPos();
+    }
 
     // SDK 版本下拉：默认最新（registry 列表第一个）。
     ImGui::AlignTextToFramePadding();
@@ -83,7 +126,9 @@ void DrawNewProjectTab(UiState& ui, const ManagerActions& actions) {
     const bool targetExists = !targetDir.empty() && PathExists(targetDir);
     const bool sdkValid = hasSdk && ui.newSdkIndex >= 0 &&
                           static_cast<std::size_t>(ui.newSdkIndex) < ui.sdkVersions.size();
-    const bool canCreate = nameValid && locationValid && !targetExists && sdkValid;
+    const bool templateValid = ui.newTemplateIndex >= 0 &&
+                               static_cast<std::size_t>(ui.newTemplateIndex) < ui.templates.size();
+    const bool canCreate = nameValid && locationValid && !targetExists && sdkValid && templateValid;
     if (!nameValid && ui.newName[0] != '\0') {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.42f, 0.42f, 1.0f));
         ImGui::TextWrapped("%s", nameError.c_str());

@@ -18,7 +18,7 @@
 | `assets/` | 资源根寻址、图片解码、BMFont、图集、模型导入器（OBJ / glTF·GLB） | `AssetPaths.h` `TextureAtlas.h` `loaders/ModelLoader.cpp` `loaders/GltfModelLoader.cpp` |
 | `foundation/` | 资源管理、模型缓存、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
-| `framework/` | 场景与实体、动画、瓦片地图、网格移动、数据表、存档设施、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、GUI 组件体系 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UISystem.h` |
+| `framework/` | 场景与实体、动画、瓦片地图、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、GUI 组件体系 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UISystem.h` |
 
 | 留在游戏侧（**没有搬**） | 为什么 |
 |---|---|
@@ -41,7 +41,7 @@ GSEngine/
 ├── src/
 │   ├── core/  platform/  render/  assets/  foundation/  app/
 │   ├── physics/             物理抽象层：IPhysicsWorld2D/3D、设置、查询、碰撞事件；backend/{box2d,jolt} 是唯一接触第三方物理库的地方
-│   └── framework/           场景、瓦片、UI 组件、数据表、存档设施、物理组件（physics/：刚体/碰撞体/角色控制器/平台移动器）
+│   └── framework/           场景、瓦片、UI 组件、物理组件（physics/：刚体/碰撞体/角色控制器/平台移动器）
 ├── shell/                   历史宿主层（保留在磁盘，未纳入解决方案、不参与构建）：main.cpp + EngineShellLayer（2D 自检）+ Scene3DLayer（原 --scene=3d 的 3D 示例 + 2D HUD）
 ├── editor/                  编辑器源码：main.cpp + EditorLayer + core/（不依赖 imgui）+ ui/（只在这里 include imgui）
 ├── assets/                  引擎运行时需要的最小资源
@@ -67,10 +67,10 @@ GSEngine/
 │   └── data/input.json              动作绑定表（改键不用重编译）
 │       data/audio.json              音频登记表（默认是空的，游戏工程替换）
 ├── manager/                 项目管理器源码（core 纯文件/进程逻辑不依赖 imgui；ui 只在这里 include imgui）
-├── template/                游戏项目模板（project.json.tmpl、vcxproj/slnx、GameLayer、README）
+├── template/                游戏项目模板（game/ 基础模板、jrpg/ JRPG 框架模板；project.json.tmpl、vcxproj/slnx、README 与源码骨架）
 ├── tools/export_sdk.ps1     SDK 快照发布唯一通道（调用 sdk_pack.py 打包 + include 边界自检 + SHA256 + registry）
 ├── tools/sdk_pack.py        SDK 打包/边界扫描/SHA256/registry 写入（Python 3 标准库）
-├── tools/create_project.ps1 从模板创建独立游戏项目（替换占位符、复制资源基线，支持 -Embed / -GitInit）
+├── tools/create_project.ps1 从模板创建独立游戏项目（-Template 选模板 id，替换占位符、复制资源基线，支持 -Embed / -GitInit）
 ├── tools/vcxproj_build.py   无 MSBuild 的 vcxproj 直编（解析 ProjectReference / 生成后事件，供发布脚本与 CI）
 ├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）
 ├── docs/游戏工程隔离方案计划书.md   引擎 → SDK 快照 → 游戏工程单向流水与项目管理器方案（M0–M4）
@@ -214,7 +214,7 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
 ```
 
 - **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。
-- **创建项目**：`tools/create_project.ps1 -Name <名> -Location <目录> [-SdkVersion <版本>] [-Embed] [-GitInit]`；也可用管理器「新建项目」页。默认位置 `D:/games`，可任意改；生成物中 SDK 引用只出现在 vcxproj 的 `<GSSDK_DIR>` 一行（同盘相对、跨盘绝对）与 project.json 的 `sdk`。
+- **创建项目**：`tools/create_project.ps1 -Name <名> -Location <目录> [-Template <模板id>] [-SdkVersion <版本>] [-Embed] [-GitInit]`；也可用管理器「新建项目」页（模板下拉：`基础游戏模板 game-template` / `JRPG 框架模板 jrpg-template`）。默认模板 `game-template`，默认位置 `D:/games`，可任意改；生成物中 SDK 引用只出现在 vcxproj 的 `<GSSDK_DIR>` 一行（同盘相对、跨盘绝对；JRPG 模板的 `tests/Tests.vcxproj` 另有一行按 tests 目录求值）与 project.json 的 `sdk`。模板目录布局 `template/<目录>/template.json`（按 `id` 匹配 `-Template`，管理器新建页动态读取）。`jrpg-template` 为纯项目侧资产（不改引擎源码）：落地 `src/{core,systems,game,tools}` + `tests/` 目录规范、F0 全套骨架（`GameContext` / `EventBus` / `LogicClock` / `Rng` / `GameStateStack` / `SaveManager+ISaveFragment` / `TableLoader` / `Registry<T>`）与不依赖 `src/game` 的无头测试工程（`Tests.vcxproj`）；十类表 schema 与数据由项目自建，模板不预置。
 - **项目管理器**：启动 `x64/<Config>/GSEngineManager.exe`（四页签：项目 / 新建项目 / 引擎版本 / 设置）；全局状态写 exe 同目录 `manager.settings.json`、`recent_projects.json`、`manager.imgui.ini`，绝对路径只集中在这份设置里。启动编辑器时传 `"<编辑器exe>" "--project=<项目根>" "--open=<启动场景>" --api=<editorApi>`（`manager.settings.json` 的 `editorApi` 默认 `opengl`，可在项目页顶部「编辑器后端」或设置页切 `vulkan` / `auto`），**不再注入 `GS_ASSETS`**；项目页每行「删除...」经确认弹窗后连同本地项目目录（含 embed 的只读 `engine-sdk`）一并删除。
 - **编辑器项目模式**：`GSEngineEditor.exe --project=<项目根> [--open=<scene>] [--api=opengl|vulkan|auto]`（默认 `opengl`）；资源根与保存路径落在项目内，状态写 `<项目>/.editor/`（已由模板 `.gitignore.tmpl` 忽略）。无 `--project` 启动行为与旧版一致。
 - **依赖边界**：`manager/core/` 只依赖引擎 `core/Log`、`platform/FileSystem`、nlohmann 与标准库（不 include imgui，可脱离窗口单测）；`manager/ui/` 才接触 ImGui；`editor/core/` 同样不依赖 imgui/SDL/GL；`src/` 仅在 `assets/AssetPaths.cpp` 的 `GetEnv` 改用 Win32 `GetEnvironmentVariableW`（使进程内 `SetEnvironmentVariableW` 的 `GS_ASSETS` 生效）。

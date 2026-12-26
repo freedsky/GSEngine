@@ -1,0 +1,43 @@
+// 游戏入口：main 只组装 JRPGRuntime（+ 调试控制台 overlay）。
+//
+// 约定（见 README）：
+//   - main 里不写玩法逻辑，也不直接操作框架内部模块；
+//   - 视觉与调试输出走 gs::Log（GS_LOG_INFO / WARN / ERROR）；
+//   - 换 SDK 版本：改 vcxproj 里的 GSSDK_DIR，删 build/ 与 .vs/ 后重编。
+
+#include <memory>
+
+#include "app/Application.h"
+#include "app/ConsoleLayer.h"
+#include "core/Log.h"
+#include "platform/Console.h"
+
+#include "game/JRPGRuntime.h"
+
+int main() {
+    gs::EnableUtf8Console(); // 必须早于任何日志输出
+    gs::Log::Init();
+
+    gs::AppConfig config{
+        .width = 1280,
+        .height = 720,
+        .title = "{{PROJECT_NAME}}",
+        .api = gs::GraphicsApi::OpenGL,
+    };
+
+    int exitCode = 0;
+    {
+        gs::Application app(config);
+        if (!app.IsValid()) {
+            GS_LOG_ERROR("应用初始化失败，退出");
+            exitCode = 1;
+        } else {
+            app.PushLayer(std::make_unique<game::JRPGRuntime>());
+            app.PushOverlay(std::make_unique<gs::ConsoleLayer>());
+            app.Run();
+        }
+    }
+
+    gs::Log::Shutdown();
+    return exitCode;
+}

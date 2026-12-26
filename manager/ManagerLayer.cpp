@@ -129,12 +129,17 @@ void ManagerLayer::BindActions() {
             sdk = &m_Ui.sdkVersions[static_cast<std::size_t>(m_Ui.newSdkIndex)];
         }
         const std::string sdkVersion = sdk != nullptr ? sdk->version : std::string{};
+        std::string templateId = "game-template";
+        if (m_Ui.newTemplateIndex >= 0 &&
+            static_cast<std::size_t>(m_Ui.newTemplateIndex) < m_Ui.templates.size()) {
+            templateId = m_Ui.templates[static_cast<std::size_t>(m_Ui.newTemplateIndex)].id;
+        }
         m_Ui.createLog.clear();
-        GS_LOG_INFO("管理器: 请求创建项目 name={} location={} sdk={} embed={} gitInit={}", name,
-                    location, sdkVersion, m_Ui.newEmbed, m_Ui.newGitInit);
+        GS_LOG_INFO("管理器: 请求创建项目 name={} location={} sdk={} template={} embed={} gitInit={}",
+                    name, location, sdkVersion, templateId, m_Ui.newEmbed, m_Ui.newGitInit);
         std::string createdDir;
         const bool ok = ProjectService::Create(
-            m_Ui.settings, name, location, sdkVersion, m_Ui.newEmbed, m_Ui.newGitInit,
+            m_Ui.settings, name, location, sdkVersion, m_Ui.newEmbed, m_Ui.newGitInit, templateId,
             [this](const std::string& line) {
                 m_Ui.createLog += line;
                 m_Ui.createLog.push_back('\n');
@@ -366,6 +371,12 @@ void ManagerLayer::RefreshAll() {
     m_Ui.settings.Normalize();
     m_Ui.projects = ProjectService::Scan(m_Ui.settings, m_Ui.recent);
     m_Ui.sdkVersions = SdkService::LoadRegistry(m_Ui.settings.sdkRepo);
+    m_Ui.templates = ProjectService::ListTemplates(m_Ui.settings);
+
+    if (m_Ui.newTemplateIndex < 0 ||
+        static_cast<std::size_t>(m_Ui.newTemplateIndex) >= m_Ui.templates.size()) {
+        m_Ui.newTemplateIndex = 0;
+    }
 
     if (m_Ui.selectedSdkIndex < 0 ||
         static_cast<std::size_t>(m_Ui.selectedSdkIndex) >= m_Ui.sdkVersions.size()) {

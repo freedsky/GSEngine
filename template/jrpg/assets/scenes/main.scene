@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "id": 1,
+      "name": "Player",
+      "tag": "player",
+      "active": true,
+      "transform": {
+        "pos": [
+          640.0,
+          380.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "parent": 0
+      },
+      "components": [
+        {
+          "type": "SpriteRenderer",
+          "texture": "textures/ui_atlas.png",
+          "uv": [
+            0.0,
+            0.0,
+            0.25,
+            0.25
+          ],
+          "size": [
+            96.0,
+            96.0
+          ],
+          "layer": 1,
+          "color": [
+            1.0,
+            0.9,
+            0.75,
+            1.0
+          ]
+        }
+      ]
+    }
+  ]
+}

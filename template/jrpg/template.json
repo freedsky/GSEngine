@@ -1,0 +1,6 @@
+{
+  "id": "jrpg-template",
+  "version": 1,
+  "name": "JRPG 框架模板",
+  "description": "通用 JRPG 框架 M0 骨架：目录规范（src/{core,systems,game,tools}+tests）、F0 核心（GameContext/EventBus/LogicClock/Rng/GameStateStack/SaveManager/TableLoader/Registry）与无头测试工程。"
+}
