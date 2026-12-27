@@ -228,6 +228,35 @@ void ClearReadOnlyRecursive(std::string_view path) {
 #endif
 }
 
+bool MarkTreeReadOnly(std::string_view path) {
+#if defined(_WIN32)
+    if (path.empty() || !IsDirectory(path)) {
+        return false;
+    }
+    std::error_code ec;
+    fs::recursive_directory_iterator it(ToFsPath(path),
+                                        fs::directory_options::skip_permission_denied, ec);
+    const fs::recursive_directory_iterator end;
+    bool allOk = true;
+    while (!ec && it != end) {
+        std::error_code entryEc;
+        if (it->is_regular_file(entryEc) && !entryEc) {
+            const std::wstring wide = it->path().wstring();
+            const DWORD attrs = GetFileAttributesW(wide.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES &&
+                !SetFileAttributesW(wide.c_str(), attrs | FILE_ATTRIBUTE_READONLY)) {
+                allOk = false;
+            }
+        }
+        it.increment(ec);
+    }
+    return allOk && !ec;
+#else
+    (void)path;
+    return true;
+#endif
+}
+
 bool RemoveAll(std::string_view path) {
     const std::string normalized = NormalizePath(path);
     if (IsRootPath(normalized)) {

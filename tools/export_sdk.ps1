@@ -4,9 +4,12 @@
   显式发布引擎 SDK 快照（引擎 -> gs-sdk/<commit7> 的唯一通道）。
 
 .DESCRIPTION
-  流程：版本号 -> dirty 检查 -> 目标存在检查 -> 磁盘余量检查 -> 构建引擎库 ->
-  staging 打包（公开头 / third_party 白名单 / 库 / DLL / assets / 边界自检 / SHA256 / sdk.json）->
+  流程：版本号 -> dirty 检查 -> 目标存在检查 -> 磁盘余量检查 -> 构建引擎库与编辑器 ->
+  staging 打包（公开头 / third_party 白名单 / 库 / DLL / 编辑器 / assets / 边界自检 / SHA256 / sdk.json）->
   同卷原子重命名 -> 更新 registry.json。
+
+  编辑器绑定：快照内含 bin/x64/<Cfg>/GSEngineEditor.exe（+ 同目录 SDL3.dll），sdk.json 记
+  hasEditor=true，registry 透传；项目选哪个快照就用哪个快照自带的编辑器。
 
   git 探测：-GitExe / GS_GIT_EXE > PATH > 注册表 > 常见安装目录；找不到 git 时
   只读解析 .git/HEAD 获取版本号，dirty 检查无法执行，必须显式 -AllowDirty（sdk.json 记 dirty=true）。
@@ -19,7 +22,8 @@
     -Force                      允许覆盖同版本快照（默认同版本拒绝：快照不可变）
     -Builder auto|script|msbuild|none
                                 auto=有 msbuild 用 msbuild 否则 python 直编；script=恒用 tools/vcxproj_build.py
-    -SkipBuild                  跳过构建（必须已有 x64\<Config>\GSEngine.lib，调试用）
+    -SkipBuild                  跳过构建（必须已有 lib/编辑器 exe，调试用；仍会打包校验）
+    -SkipEditor                 不构建也不打包编辑器（快照 hasEditor=false，仅调试发布用）
 
 .EXAMPLE
   pwsh:  tools\export_sdk.ps1
@@ -36,6 +40,7 @@ param(
     [ValidateSet('auto', 'script', 'msbuild', 'none')]
     [string]$Builder = 'auto',
     [switch]$SkipBuild,
+    [switch]$SkipEditor,
     [string]$GitExe = ''
 )
 
@@ -142,8 +147,10 @@ function Invoke-Main {
     $packScript = Join-Path $EngineDir 'tools\sdk_pack.py'
     $buildScript = Join-Path $EngineDir 'tools\vcxproj_build.py'
     $vcxproj = Join-Path $EngineDir 'GSEngine.vcxproj'
+    $editorVcxproj = Join-Path $EngineDir 'GSEngineEditor.vcxproj'
     if (-not (Test-Path -LiteralPath $packScript)) { throw "缺少 $packScript" }
     if (-not (Test-Path -LiteralPath $vcxproj)) { throw "缺少 $vcxproj" }
+    if (-not (Test-Path -LiteralPath $editorVcxproj)) { throw "缺少 $editorVcxproj" }
 
     # 1) 版本号：优先 git；无 git 时降级只读 .git/HEAD（不依赖任何外部程序）
     $git = Find-GitExe $GitExe
@@ -169,8 +176,9 @@ function Invoke-Main {
     # 2) dirty 检查：只关心会进入快照或影响构建的路径（docs/log 等无关目录不算）
     $dirtyLines = @()
     if ($git) {
+        # editor/ 源码同样会决定快照里的编辑器 exe；tools/ 决定打包内容。两者都纳入 dirty 约束。
         $dirtyPaths = @(
-            'src', 'third_party', 'assets',
+            'src', 'third_party', 'assets', 'editor', 'tools',
             'GSEngine.vcxproj', 'GSEngine.vcxproj.filters',
             'GSEngineEditor.vcxproj', 'GSEngineEditor.vcxproj.filters', 'GSEngine.slnx'
         )
@@ -203,10 +211,11 @@ function Invoke-Main {
         Write-Step "警告：-Force 将覆盖已存在的版本 $commit7"
     }
 
-    # 4) 磁盘余量（同卷 staging + 重命名，峰值约为 1 份快照；要求剩余 >= 2.5 GB）
+    # 4) 磁盘余量（同卷 staging + 重命名，峰值约为 1 份快照；要求剩余 >= 4 GB，
+    #    快照含 Debug/Release 两套 lib + 编辑器 exe 与 SDL3.dll 影子副本）
     $rootPath = [System.IO.Path]::GetPathRoot($SdkRepo)
     $avail = ([System.IO.DriveInfo]::new($rootPath)).AvailableFreeSpace
-    $minFree = 2684354560
+    $minFree = 4294967296
     if ($avail -lt $minFree) {
         throw ("磁盘余量不足：{0} 剩余 {1:N2} GB，发布至少需要 {2:N2} GB" -f $rootPath, ($avail / 1GB), ($minFree / 1GB))
     }
@@ -225,6 +234,10 @@ function Invoke-Main {
         $useMsbuild = ($null -ne $msb)
     }
 
+    if ($SkipEditor) {
+        Write-Step '警告：-SkipEditor 生效，快照将不含编辑器（hasEditor=false）；管理器对这些版本只能走全局兜底编辑器'
+    }
+
     foreach ($cfg in $configs) {
         if ($SkipBuild -or $Builder -eq 'none') {
             Write-Step "跳过构建（$cfg）"
@@ -239,6 +252,25 @@ function Invoke-Main {
         }
         $lib = Join-Path $EngineDir ("x64\{0}\GSEngine.lib" -f $cfg)
         if (-not (Test-Path -LiteralPath $lib)) { throw "构建后仍找不到 $lib" }
+
+        if ($SkipEditor) {
+            Write-Step "跳过编辑器构建（$cfg，-SkipEditor）"
+        } elseif ($SkipBuild -or $Builder -eq 'none') {
+            $editorExeCheck = Join-Path $EngineDir ("x64\{0}\GSEngineEditor.exe" -f $cfg)
+            if (-not (Test-Path -LiteralPath $editorExeCheck)) { throw "跳过了构建但仍找不到 $editorExeCheck（可加 -SkipEditor 显式排除编辑器）" }
+        } elseif ($useMsbuild) {
+            Write-Step "构建 GSEngineEditor（$cfg）via MSBuild"
+            & $msb.Source $editorVcxproj "/p:Configuration=$cfg" "/p:Platform=x64" "/p:GsEngineCommit=$commit7" /m /nologo /v:minimal
+            if ($LASTEXITCODE -ne 0) { throw "MSBuild 构建编辑器失败（$cfg，退出码 $LASTEXITCODE）" }
+        } else {
+            Write-Step "构建 GSEngineEditor（$cfg）via tools\vcxproj_build.py（MSVC 直编，无需 MSBuild）"
+            & $python $buildScript $editorVcxproj -c $cfg --define "GS_ENGINE_COMMIT=$commit7"
+            if ($LASTEXITCODE -ne 0) { throw "编辑器构建失败（$cfg，退出码 $LASTEXITCODE）" }
+        }
+        if (-not $SkipEditor) {
+            $editorExe = Join-Path $EngineDir ("x64\{0}\GSEngineEditor.exe" -f $cfg)
+            if (-not (Test-Path -LiteralPath $editorExe)) { throw "构建后仍找不到 $editorExe" }
+        }
     }
 
     # 6) 工具集标识（v145 / MSVC x.y）
@@ -271,9 +303,13 @@ function Invoke-Main {
 
     $published = $false
     try {
-        & $python $packScript pack --engine $EngineDir --stage $stage --version $commit7 `
-            --configs ($configs -join ',') --dirty $dirtyStr --commit $fullHash `
-            --branch $branch --toolset $toolset --build-date $buildDate
+        $packArgs = @(
+            $packScript, 'pack', '--engine', $EngineDir, '--stage', $stage, '--version', $commit7,
+            '--configs', ($configs -join ','), '--dirty', $dirtyStr, '--commit', $fullHash,
+            '--branch', $branch, '--toolset', $toolset, '--build-date', $buildDate
+        )
+        if ($SkipEditor) { $packArgs += '--skip-editor' }
+        & $python @packArgs
         if ($LASTEXITCODE -ne 0) { throw "打包/边界自检失败（退出码 $LASTEXITCODE），未发布任何内容" }
 
         # 8) 同卷原子重命名
@@ -287,7 +323,10 @@ function Invoke-Main {
         # 9) 更新 registry
         & $python $packScript register --registry (Join-Path $SdkRepo 'registry.json') --sdk-dir $target
         if ($LASTEXITCODE -ne 0) { throw 'registry.json 更新失败' }
-        Write-Step "发布完成：版本 $commit7（branch=$branch，dirty=$dirtyStr，toolset=$toolset）"
+        Write-Step "发布完成：版本 $commit7（branch=$branch，dirty=$dirtyStr，hasEditor=$(-not $SkipEditor)，toolset=$toolset）"
+        if ($SkipEditor) {
+            Write-Host '[export_sdk] 警告：该快照不含编辑器（hasEditor=false），仅供调试；正式发布请勿使用 -SkipEditor' -ForegroundColor Yellow
+        }
     } finally {
         if (-not $published -and (Test-Path -LiteralPath $stage)) {
             try { Remove-DirForce $stage } catch { Write-Host "[export_sdk] 清理 staging 失败：$($_.Exception.Message)" }

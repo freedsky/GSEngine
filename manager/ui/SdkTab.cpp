@@ -36,7 +36,7 @@ void DrawSdkTab(UiState& ui, const ManagerActions& actions) {
     if (ui.sdkVersions.empty()) {
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
         widgets::HintText("registry.json 中还没有已发布版本；点击下方「从引擎发布」生成第一个快照。");
-    } else if (ImGui::BeginTable("##sdk_table", 7,
+    } else if (ImGui::BeginTable("##sdk_table", 8,
                                  ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                      ImGuiTableFlags_ScrollY |
                                      ImGuiTableFlags_SizingStretchProp,
@@ -48,6 +48,7 @@ void DrawSdkTab(UiState& ui, const ManagerActions& actions) {
         ImGui::TableSetupColumn("工具集", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("占用", ImGuiTableColumnFlags_WidthFixed, 100.0f);
         ImGui::TableSetupColumn("dirty", ImGuiTableColumnFlags_WidthFixed, 64.0f);
+        ImGui::TableSetupColumn("编辑器", ImGuiTableColumnFlags_WidthFixed, 64.0f);
         ImGui::TableSetupColumn("状态", ImGuiTableColumnFlags_WidthFixed, 90.0f);
         ImGui::TableHeadersRow();
         for (std::size_t i = 0; i < ui.sdkVersions.size(); ++i) {
@@ -78,6 +79,19 @@ void DrawSdkTab(UiState& ui, const ManagerActions& actions) {
                 ImGui::TextDisabled("否");
             }
             ImGui::TableSetColumnIndex(6);
+            if (info.hasEditor) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 0.52f, 1.0f));
+                ImGui::TextUnformatted("含");
+                ImGui::PopStyleColor();
+            } else {
+                ImGui::TextDisabled("—");
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip(info.hasEditor
+                                      ? "快照 bin/x64/<Cfg>/ 内含 GSEngineEditor.exe：项目启动编辑器时直接使用该 exe"
+                                      : "快照不含编辑器（历史快照或 -SkipEditor 发布）：启动编辑器将走全局兜底并二次确认");
+            }
+            ImGui::TableSetColumnIndex(7);
             if (info.snapshotValid) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 0.52f, 1.0f));
                 ImGui::TextUnformatted("可用");
@@ -147,6 +161,46 @@ void DrawSdkTab(UiState& ui, const ManagerActions& actions) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.80f, 0.86f, 0.90f, 1.0f));
         ImGui::TextWrapped("%s", ui.verifyMessage.c_str());
         ImGui::PopStyleColor();
+    }
+
+    // ---- 引用该版本的项目 / 批量升级（P5）----
+    ImGui::Separator();
+    if (selectedSdk == nullptr) {
+        widgets::HintText("未选中版本：在列表中点击某个版本可查看引用它的项目并批量升级。");
+    } else {
+        if (ui.sdkRefForIndex != ui.selectedSdkIndex) {
+            ui.sdkRefForIndex = ui.selectedSdkIndex;
+            ui.sdkRefProjects =
+                ProjectService::FindReferencing(ui.settings, ui.recent, selectedSdk->version);
+        }
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("引用 %s 的项目: %zu 个", selectedSdk->version.c_str(), ui.sdkRefProjects.size());
+        if (!ui.sdkRefProjects.empty()) {
+            ImGui::SameLine();
+            ImGui::BeginDisabled(publishing);
+            if (ImGui::Button("批量升级...")) {
+                if (actions.requestBatchMigrate) {
+                    actions.requestBatchMigrate();
+                }
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("把引用该版本的项目逐个升级到更新快照（各项目独立备份与回滚，仅低 → 高）");
+            }
+            ImGui::SameLine();
+            std::string names;
+            for (std::size_t i = 0; i < ui.sdkRefProjects.size() && i < 6; ++i) {
+                if (i != 0) {
+                    names += "、";
+                }
+                const ProjectInfo* p = FindProject(ui, ui.sdkRefProjects[i]);
+                names += p != nullptr ? p->name : ui.sdkRefProjects[i];
+            }
+            if (ui.sdkRefProjects.size() > 6) {
+                names += "…";
+            }
+            widgets::HintText(names.c_str());
+        }
     }
 
     // ---- 锁定到项目（embed）----

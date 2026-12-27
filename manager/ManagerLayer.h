@@ -28,11 +28,13 @@ private:
     void SyncEditBuffers();
     void AddOrTouchRecent(const std::string& dir, const std::string& name);
     void RemoveRecent(const std::string& dir);
+    void UpdateMigrationPreview();
 
     ImGuiBackend m_ImGui;
     UiState m_Ui;
     ManagerActions m_Actions;
     std::thread m_PublishThread;
+    std::thread m_MigrationThread;
     bool m_Ready = false;
 };
 

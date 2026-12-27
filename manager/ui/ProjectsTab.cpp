@@ -3,6 +3,7 @@
 #include <string>
 
 #include "imgui.h"
+#include "manager/core/Launcher.h"
 #include "manager/ui/Widgets.h"
 
 namespace gs::manager {
@@ -49,7 +50,7 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
     ImGui::SameLine();
     widgets::HintText("双击行选中后可在「引擎版本」页锁定到项目（embed）");
 
-    const float footerHeight = 88.0f;
+    const float footerHeight = 112.0f;
     const float tableHeight = ImGui::GetContentRegionAvail().y - footerHeight;
     const bool hasProjects = !ui.projects.empty();
 
@@ -65,7 +66,7 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
         ImGui::TableSetupColumn("路径", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("SDK 版本", ImGuiTableColumnFlags_WidthFixed, 170.0f);
         ImGui::TableSetupColumn("状态", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-        ImGui::TableSetupColumn("操作", ImGuiTableColumnFlags_WidthFixed, 400.0f);
+        ImGui::TableSetupColumn("操作", ImGuiTableColumnFlags_WidthFixed, 470.0f);
         ImGui::TableHeadersRow();
 
         const char* configName = ui.launchConfigIndex == 1 ? "Release" : "Debug";
@@ -148,6 +149,16 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
+            if (ImGui::Button("升级 SDK...")) {
+                if (actions.requestMigrateProject) {
+                    actions.requestMigrateProject(info);
+                }
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("把项目迁移到更新的 SDK 快照（仅低 → 高）：展示 SHA256 差异报告，"
+                                  "迁移前备份，编译验证失败自动回滚");
+            }
+            ImGui::SameLine();
             if (ImGui::Button("删除...")) {
                 if (actions.requestDeleteProject) {
                     actions.requestDeleteProject(info);
@@ -176,6 +187,17 @@ void DrawProjectsTab(UiState& ui, const ManagerActions& actions) {
             if (!selected->sdkOk) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.42f, 0.42f, 1.0f));
                 ImGui::TextWrapped("SDK 解析失败: %s", selected->sdkError.c_str());
+                ImGui::PopStyleColor();
+            }
+            // 编辑器版本绑定：展示「启动编辑器」实际会用的来源（快照 / 全局兜底）。
+            const EditorExeResolution editorRes = Launcher::ResolveEditorExe(*selected, ui.settings);
+            const std::string editorTag = Launcher::DescribeEditorSource(*selected, editorRes);
+            if (editorRes.warning.empty()) {
+                ImGui::TextDisabled("将用编辑器: %s %s", editorTag.c_str(), editorRes.exePath.c_str());
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.68f, 0.28f, 1.0f));
+                ImGui::TextWrapped("将用编辑器: %s %s（%s）", editorTag.c_str(),
+                                   editorRes.exePath.c_str(), editorRes.warning.c_str());
                 ImGui::PopStyleColor();
             }
         }

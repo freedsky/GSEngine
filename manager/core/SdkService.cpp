@@ -351,27 +351,6 @@ std::string ReadJsonString(const nlohmann::json& object, const char* key) {
     return it->get<std::string>();
 }
 
-bool MarkTreeReadOnly(const std::string& path) {
-    std::error_code ec;
-    std::filesystem::recursive_directory_iterator it(
-        ToFsPath(path), std::filesystem::directory_options::skip_permission_denied, ec);
-    const std::filesystem::recursive_directory_iterator end;
-    bool allOk = true;
-    while (!ec && it != end) {
-        std::error_code entryEc;
-        if (it->is_regular_file(entryEc) && !entryEc) {
-            const std::wstring wide = it->path().wstring();
-            const DWORD attrs = GetFileAttributesW(wide.c_str());
-            if (attrs != INVALID_FILE_ATTRIBUTES &&
-                !SetFileAttributesW(wide.c_str(), attrs | FILE_ATTRIBUTE_READONLY)) {
-                allOk = false;
-            }
-        }
-        it.increment(ec);
-    }
-    return allOk && !ec;
-}
-
 bool IsSafeVersionName(const std::string& version) {
     if (version.empty() || version.size() > 64) {
         return false;
@@ -497,6 +476,10 @@ std::vector<SdkVersionInfo> SdkService::LoadRegistry(const std::string& sdkRepo)
             dirtyIt != entry.end() && dirtyIt->is_boolean()) {
             info.dirty = dirtyIt->get<bool>();
         }
+        if (const auto editorIt = entry.find("hasEditor");
+            editorIt != entry.end() && editorIt->is_boolean()) {
+            info.hasEditor = editorIt->get<bool>();
+        }
         if (const auto cfgIt = entry.find("configurations");
             cfgIt != entry.end() && cfgIt->is_array()) {
             for (const nlohmann::json& cfg : *cfgIt) {
@@ -545,6 +528,10 @@ bool SdkService::LoadSnapshotInfo(const std::string& sdkDir, SdkVersionInfo& out
     if (const auto dirtyIt = root.find("dirty"); dirtyIt != root.end() && dirtyIt->is_boolean()) {
         info.dirty = dirtyIt->get<bool>();
     }
+    if (const auto editorIt = root.find("hasEditor");
+        editorIt != root.end() && editorIt->is_boolean()) {
+        info.hasEditor = editorIt->get<bool>();
+    }
     if (const auto sizeIt = root.find("sizeBytes");
         sizeIt != root.end() && sizeIt->is_number_unsigned()) {
         info.sizeBytes = sizeIt->get<std::uint64_t>();
@@ -560,6 +547,50 @@ bool SdkService::LoadSnapshotInfo(const std::string& sdkDir, SdkVersionInfo& out
     info.dirExists = IsDirectory(sdkDir);
     info.snapshotValid = true;
     out = std::move(info);
+    return true;
+}
+
+bool SdkService::LoadSnapshotFiles(const std::string& sdkDir,
+                                   std::map<std::string, std::string>& files,
+                                   std::string* error) {
+    files.clear();
+    const std::string sdkJsonPath = JoinPath(sdkDir, "sdk.json");
+    const auto text = gs::FileSystem::ReadText(sdkJsonPath);
+    if (!text) {
+        if (error != nullptr) {
+            *error = "无法读取 sdk.json: " + sdkJsonPath;
+        }
+        return false;
+    }
+    const nlohmann::json root = nlohmann::json::parse(*text, nullptr, false);
+    if (root.is_discarded() || !root.is_object()) {
+        if (error != nullptr) {
+            *error = "sdk.json 解析失败: " + sdkJsonPath;
+        }
+        return false;
+    }
+    const auto filesIt = root.find("files");
+    if (filesIt == root.end() || !filesIt->is_object()) {
+        if (error != nullptr) {
+            *error = "sdk.json 缺少 files 表: " + sdkJsonPath;
+        }
+        return false;
+    }
+    for (auto it = filesIt->begin(); it != filesIt->end(); ++it) {
+        if (!it.value().is_string()) {
+            continue;
+        }
+        std::string hash = it.value().get<std::string>();
+        std::transform(hash.begin(), hash.end(), hash.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        files.emplace(it.key(), std::move(hash));
+    }
+    if (files.empty()) {
+        if (error != nullptr) {
+            *error = "sdk.json 的 files 表为空: " + sdkJsonPath;
+        }
+        return false;
+    }
     return true;
 }
 
@@ -813,6 +844,11 @@ bool SdkService::Publish(const ManagerSettings& settings, bool allowDirty, bool 
     }
     GS_LOG_INFO("SDK 服务: 发布脚本结束 exitCode={}", exitCode != nullptr ? *exitCode : -999);
     return exitCode != nullptr && *exitCode == 0;
+}
+
+bool SdkService::RunCommand(const std::string& commandLine, const std::string& workingDir,
+                            const std::function<void(const std::string&)>& onLine, int* exitCode) {
+    return RunProcessStreaming(Utf8ToWide(commandLine), workingDir, onLine, exitCode);
 }
 
 } // namespace gs::manager

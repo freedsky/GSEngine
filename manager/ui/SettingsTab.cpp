@@ -18,8 +18,9 @@ void DrawSettingsTab(UiState& ui, const ManagerActions& actions) {
     widgets::HintText("registry.json 与 <版本>/ 快照所在位置（默认 <引擎目录>/gs-sdk）。");
     widgets::PathInput("默认项目位置", ui.editProjectsDir, sizeof(ui.editProjectsDir), inputWidth);
     widgets::HintText("「新建项目」页的默认位置，也是「项目」页自动扫描的目录（默认 D:/games）。");
-    widgets::PathInput("编辑器可执行文件", ui.editEditorExe, sizeof(ui.editEditorExe), inputWidth);
-    widgets::HintText("「启动编辑器」使用的 GSEngineEditor.exe（默认 <引擎目录>/x64/Debug/GSEngineEditor.exe）。");
+    widgets::PathInput("编辑器可执行文件（兜底）", ui.editEditorExe, sizeof(ui.editEditorExe), inputWidth);
+    widgets::HintText("兜底 GSEngineEditor.exe（默认 <引擎目录>/x64/Debug/GSEngineEditor.exe）："
+                      "仅当项目 SDK 快照不含编辑器时才使用；快照含编辑器时「启动编辑器」直接用快照内的 exe。");
 
     ImGui::TextUnformatted("编辑器图形后端");
     ImGui::SetNextItemWidth(260.0f);
@@ -33,6 +34,25 @@ void DrawSettingsTab(UiState& ui, const ManagerActions& actions) {
     }
     widgets::HintText("启动编辑器时传入 --api=...：OpenGL（默认稳定）/ Vulkan / 自动（Vulkan 优先，失败回退 GL）；"
                       "「项目」页顶部也可直接切换并立即保存。");
+
+    ImGui::Spacing();
+    if (ImGui::Button("检测编辑器版本", ImVec2(160.0f, 0.0f))) {
+        if (actions.detectEditorVersion) {
+            actions.detectEditorVersion();
+        }
+    }
+    ImGui::SameLine();
+    widgets::HintText("运行选中项目实际将使用的编辑器（快照内 GSEngineEditor.exe，回退时才是兜底 editorExe）--version，"
+                      "与该项目 SDK 版本比对（未选项目时按所选 SDK）；仅诊断提示。");
+    if (!ui.editorVersionMessage.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ui.editorVersionMismatch
+                                                 ? ImVec4(1.0f, 0.68f, 0.28f, 1.0f)
+                                                 : ImVec4(0.45f, 0.85f, 0.52f, 1.0f));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(ui.editorVersionMessage.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+    }
 
     ImGui::Spacing();
     if (ImGui::Button("保存设置", ImVec2(140.0f, 32.0f))) {

@@ -78,6 +78,8 @@ void ManagerLayer::BindActions() {
         }
         const std::string oldProjectsDir = m_Ui.settings.projectsDir;
         m_Ui.settings = candidate;
+        m_Ui.editorVersionMessage.clear();
+        m_Ui.editorVersionMismatch = false;
         SyncEditBuffers();
         // 「新建项目」页的位置默认跟随默认项目位置（用户手工改过则保留其输入）。
         if (m_Ui.newLocation[0] == '\0' ||
@@ -332,12 +334,257 @@ void ManagerLayer::BindActions() {
     };
 
     m_Actions.launchEditor = [this](const ProjectInfo& project) {
-        const LaunchResult result = Launcher::LaunchEditor(project, m_Ui.settings);
+        // 编辑器版本绑定（方案书 §3）：先解析编辑器来源（纯函数），主路径直接启动；
+        // 回退全局兜底时先弹二次确认（展示 warning 与将执行的完整命令行），确认后再启动。
+        const EditorExeResolution resolved = Launcher::ResolveEditorExe(project, m_Ui.settings);
+        if (!resolved.warning.empty()) {
+            m_Ui.pendingEditorProject = project;
+            m_Ui.pendingEditorResolution = resolved;
+            m_Ui.pendingEditorCommandLine = Launcher::BuildEditorCommandLine(
+                resolved.exePath, project.dir, project.startupScene, m_Ui.settings.editorApi);
+            m_Ui.modal = ManagerModal::LaunchEditorFallback;
+            m_Ui.modalPopupOpened = false;
+            GS_LOG_WARN("管理器: 启动编辑器回退全局兜底（{}）: {}", project.dir, resolved.warning);
+            return;
+        }
+        const LaunchResult result = Launcher::LaunchEditorResolved(project, m_Ui.settings, resolved);
         if (result.ok) {
             AddOrTouchRecent(project.dir, project.name);
             RefreshAll();
         }
         m_Ui.SetToast(result.message, !result.ok, ImGui::GetTime());
+    };
+
+    m_Actions.launchEditorFallbackConfirmed = [this]() {
+        const ProjectInfo project = m_Ui.pendingEditorProject;
+        const EditorExeResolution resolved = m_Ui.pendingEditorResolution;
+        const LaunchResult result = Launcher::LaunchEditorResolved(project, m_Ui.settings, resolved);
+        if (result.ok) {
+            AddOrTouchRecent(project.dir, project.name);
+            RefreshAll();
+        }
+        m_Ui.SetToast(result.message, !result.ok, ImGui::GetTime());
+    };
+
+    m_Actions.detectEditorVersion = [this]() {
+        // 诊断（P3）：检测「选中项目实际会使用的编辑器」——快照含编辑器时是快照内 exe，
+        // 回退时才是全局兜底 editorExe；与项目 SDK 版本比对（仅提示，不做启动硬闸）。
+        // 修复：此前恒测兜底 editorExe，导致用快照编辑器的项目（如最新 SDK 的快照）被误判不一致。
+        std::string exe = m_Ui.settings.editorExe;
+        std::string editorLabel = "兜底编辑器";
+        bool isFallback = true;
+        std::string expected;
+        std::string expectedLabel = "所选 SDK";
+        const ProjectInfo* project = SelectedProject(m_Ui);
+        if (project != nullptr && project->valid) {
+            const EditorExeResolution resolved = Launcher::ResolveEditorExe(*project, m_Ui.settings);
+            exe = resolved.exePath;
+            switch (resolved.source) {
+            case EditorExeSource::Snapshot:
+                editorLabel = "快照编辑器";
+                isFallback = false;
+                break;
+            case EditorExeSource::Embedded:
+                editorLabel = "embed 编辑器";
+                isFallback = false;
+                break;
+            case EditorExeSource::FallbackGlobal:
+                editorLabel = "兜底编辑器";
+                isFallback = true;
+                break;
+            }
+            if (project->sdkOk) {
+                expected = project->sdkVersion;
+                expectedLabel = "选中项目 " + project->name + " 的 SDK";
+            }
+        } else if (const SdkVersionInfo* sdk = SelectedSdk(m_Ui); sdk != nullptr) {
+            expected = sdk->version;
+        }
+        std::string version;
+        std::string error;
+        const bool queried = Launcher::QueryEditorVersion(exe, version, error);
+        const EditorVersionCheck check = Launcher::EvaluateEditorVersion(
+            queried ? version : std::string(), queried ? std::string() : error, exe, editorLabel,
+            expected, expectedLabel, isFallback);
+        m_Ui.editorVersionMismatch = check.mismatch;
+        m_Ui.editorVersionMessage = check.message;
+        if (check.mismatch) {
+            GS_LOG_WARN("管理器: {}", m_Ui.editorVersionMessage);
+        } else {
+            GS_LOG_INFO("管理器: {}", m_Ui.editorVersionMessage);
+        }
+        m_Ui.SetToast(m_Ui.editorVersionMessage, m_Ui.editorVersionMismatch, ImGui::GetTime());
+    };
+
+    // ---- P5 升级迁移（单向 低 → 高；弹窗状态存 m_Ui.migration）----
+    m_Actions.requestMigrateProject = [this](const ProjectInfo& project) {
+        if (m_Ui.sdkVersions.empty()) {
+            m_Ui.SetToast("registry 中没有可用的 SDK 快照版本，无法升级（请先在「引擎版本」页发布）",
+                          true, ImGui::GetTime());
+            return;
+        }
+        MigrationDialog dlg;
+        dlg.batch = false;
+        dlg.sourceVersion = project.sdkVersion;
+        dlg.projectDirs = {project.dir};
+        dlg.projectNames = {project.name};
+        dlg.targets = m_Ui.sdkVersions;
+        std::string currentVersion;
+        std::string currentBuildDate;
+        if (project.sdkOk) {
+            currentVersion = project.sdkVersion;
+            SdkVersionInfo current;
+            if (SdkService::LoadSnapshotInfo(project.sdkPath, current)) {
+                currentBuildDate = current.buildDate;
+            }
+        }
+        int idx = MigrationService::DefaultTargetIndex(dlg.targets, currentVersion, currentBuildDate);
+        if (idx < 0 && !currentVersion.empty()) {
+            // 没有更新的版本可升级：默认停在当前版本（提示「无需迁移」），而不是误选一个降级目标
+            for (int i = 0; i < static_cast<int>(dlg.targets.size()); ++i) {
+                if (dlg.targets[static_cast<std::size_t>(i)].version == currentVersion) {
+                    idx = i;
+                    break;
+                }
+            }
+        }
+        if (idx < 0) {
+            idx = 0;
+            for (int i = 0; i < static_cast<int>(dlg.targets.size()); ++i) {
+                if (dlg.targets[static_cast<std::size_t>(i)].version != project.sdkVersion) {
+                    idx = i;
+                    break;
+                }
+            }
+        }
+        dlg.targetIndex = idx;
+        m_Ui.migration = std::move(dlg);
+        UpdateMigrationPreview();
+        m_Ui.modal = ManagerModal::MigrateProject;
+        m_Ui.modalPopupOpened = false;
+        GS_LOG_INFO("管理器: 打开升级 SDK 弹窗: {}（当前 {}，默认目标 {}）", project.dir,
+                    project.sdkVersion, m_Ui.migration.targets[static_cast<std::size_t>(idx)].version);
+    };
+
+    m_Actions.requestBatchMigrate = [this]() {
+        const SdkVersionInfo* sdk = SelectedSdk(m_Ui);
+        if (sdk == nullptr) {
+            return;
+        }
+        if (m_Ui.sdkVersions.empty()) {
+            m_Ui.SetToast("registry 中没有可用的 SDK 快照版本", true, ImGui::GetTime());
+            return;
+        }
+        const std::vector<std::string> refs =
+            ProjectService::FindReferencing(m_Ui.settings, m_Ui.recent, sdk->version);
+        if (refs.empty()) {
+            m_Ui.SetToast("没有项目引用版本 " + sdk->version, true, ImGui::GetTime());
+            return;
+        }
+        MigrationDialog dlg;
+        dlg.batch = true;
+        dlg.sourceVersion = sdk->version;
+        dlg.projectDirs = refs;
+        dlg.projectNames.reserve(refs.size());
+        for (const std::string& dir : refs) {
+            if (const ProjectInfo* p = FindProject(m_Ui, dir)) {
+                dlg.projectNames.push_back(p->name);
+            } else {
+                dlg.projectNames.push_back(ProjectService::Load(dir, m_Ui.settings).name);
+            }
+        }
+        dlg.targets = m_Ui.sdkVersions;
+        int idx = MigrationService::DefaultTargetIndex(dlg.targets, sdk->version, sdk->buildDate);
+        if (idx < 0) {
+            idx = 0;
+            // 没有更新的版本可升级：默认停在当前版本（提示「无需迁移」）
+            for (int i = 0; i < static_cast<int>(dlg.targets.size()); ++i) {
+                if (dlg.targets[static_cast<std::size_t>(i)].version == sdk->version) {
+                    idx = i;
+                    break;
+                }
+            }
+        }
+        dlg.targetIndex = idx;
+        const std::string srcVersion = sdk->version;
+        m_Ui.migration = std::move(dlg);
+        UpdateMigrationPreview();
+        m_Ui.modal = ManagerModal::BatchMigrate;
+        m_Ui.modalPopupOpened = false;
+        GS_LOG_INFO("管理器: 打开批量升级弹窗: 源版本 {}，引用项目 {} 个，默认目标 {}", srcVersion,
+                    refs.size(), m_Ui.migration.targets[static_cast<std::size_t>(idx)].version);
+    };
+
+    m_Actions.migrationPreview = [this]() { UpdateMigrationPreview(); };
+
+    m_Actions.startMigration = [this]() {
+        MigrationDialog& dlg = m_Ui.migration;
+        if (dlg.eligibleDirs.empty() || dlg.targets.empty() || dlg.targetIndex < 0 ||
+            static_cast<std::size_t>(dlg.targetIndex) >= dlg.targets.size()) {
+            m_Ui.SetToast("没有可迁移的项目", true, ImGui::GetTime());
+            return;
+        }
+        if (dlg.job != nullptr && dlg.job->running) {
+            return;
+        }
+        if (m_MigrationThread.joinable()) {
+            m_MigrationThread.join();
+        }
+        auto job = std::make_shared<MigrationJob>();
+        dlg.job = job;
+        dlg.jobHandled = false;
+        const SdkVersionInfo target = dlg.targets[static_cast<std::size_t>(dlg.targetIndex)];
+        const std::vector<std::string> dirs = dlg.eligibleDirs;
+        const ManagerSettings settingsCopy = m_Ui.settings;
+        GS_LOG_INFO("管理器: 开始 SDK 迁移 → {}（{} 个项目）", target.version, dirs.size());
+        m_MigrationThread = std::thread([job, dirs, target, settingsCopy]() {
+            auto push = [&job](const std::string& line) {
+                {
+                    std::lock_guard<std::mutex> lock(job->mutex);
+                    job->lines.push_back(line);
+                }
+                GS_LOG_INFO("migrate| {}", line);
+            };
+            int okCount = 0;
+            int failCount = 0;
+            for (const std::string& dir : dirs) {
+                const ProjectInfo project = ProjectService::Load(dir, settingsCopy);
+                push("== " + project.name + "（" + dir + "）: " + project.sdkVersion + " → " +
+                     target.version);
+                const MigrationResult result =
+                    MigrationService::Migrate(project, target, settingsCopy, push);
+                if (result.ok) {
+                    ++okCount;
+                } else {
+                    ++failCount;
+                }
+                push((result.ok ? "[成功] " : "[失败] ") + result.message);
+            }
+            std::lock_guard<std::mutex> lock(job->mutex);
+            job->succeeded = okCount;
+            job->failed = failCount;
+            job->ok = failCount == 0 && okCount > 0;
+            job->summary = "成功 " + std::to_string(okCount) + " 个，失败 " + std::to_string(failCount) +
+                           " 个";
+            if (failCount > 0) {
+                job->summary += "（失败项目已回滚到迁移前状态）";
+            }
+            job->running = false;
+        });
+        m_Ui.modal = ManagerModal::MigrationProgress;
+        m_Ui.modalPopupOpened = false;
+    };
+
+    m_Actions.migrationJobDismissed = [this]() {
+        const std::shared_ptr<MigrationJob> job = m_Ui.migration.job;
+        RefreshAll();
+        if (job != nullptr) {
+            std::lock_guard<std::mutex> lock(job->mutex);
+            const bool ok = !job->running && job->ok;
+            m_Ui.SetToast("SDK 迁移结束：" + job->summary, !ok, ImGui::GetTime());
+        }
+        m_Ui.migration.job.reset();
+        m_Ui.migration.jobHandled = true;
     };
 
     m_Actions.openFolder = [this](const ProjectInfo& project) {
@@ -365,6 +612,7 @@ void ManagerLayer::SyncEditBuffers() {
     if (m_Ui.newLocation[0] == '\0') {
         CopyToBuffer(m_Ui.newLocation, sizeof(m_Ui.newLocation), m_Ui.settings.projectsDir);
     }
+    m_Ui.sdkRefForIndex = -1; // 「引用该版本的项目」缓存失效
 }
 
 void ManagerLayer::RefreshAll() {
@@ -393,6 +641,73 @@ void ManagerLayer::RefreshAll() {
     if (m_Ui.newLocation[0] == '\0') {
         CopyToBuffer(m_Ui.newLocation, sizeof(m_Ui.newLocation), m_Ui.settings.projectsDir);
     }
+}
+
+void ManagerLayer::UpdateMigrationPreview() {
+    MigrationDialog& dlg = m_Ui.migration;
+    dlg.previewedTarget = dlg.targetIndex;
+    dlg.blocker.clear();
+    dlg.hasDiff = false;
+    dlg.diffHasDanger = false;
+    dlg.diff = MigrationDiff{};
+    dlg.projectLines.clear();
+    dlg.eligibleDirs.clear();
+    if (dlg.targets.empty() || dlg.targetIndex < 0 ||
+        static_cast<std::size_t>(dlg.targetIndex) >= dlg.targets.size()) {
+        dlg.blocker = "registry 中没有可用的 SDK 快照版本（请先在「引擎版本」页发布）。";
+        return;
+    }
+    const SdkVersionInfo& target = dlg.targets[static_cast<std::size_t>(dlg.targetIndex)];
+    const std::string targetDir = JoinPath(m_Ui.settings.sdkRepo, target.version);
+    if (!dlg.batch) {
+        if (dlg.projectDirs.empty()) {
+            dlg.blocker = "未指定项目";
+            return;
+        }
+        const ProjectInfo project = ProjectService::Load(dlg.projectDirs[0], m_Ui.settings);
+        std::string reason;
+        if (!MigrationService::CheckMigratable(project, target, m_Ui.settings, reason)) {
+            dlg.blocker = reason;
+            return;
+        }
+        MigrationDiff diff;
+        std::string error;
+        if (!MigrationService::BuildDiff(project.sdkPath, targetDir, diff, error)) {
+            dlg.blocker = "差异报告生成失败: " + error;
+            return;
+        }
+        dlg.diff = std::move(diff);
+        dlg.hasDiff = true;
+        dlg.diffHasDanger = dlg.diff.HasDanger();
+        dlg.eligibleDirs = dlg.projectDirs;
+        return;
+    }
+    for (std::size_t i = 0; i < dlg.projectDirs.size(); ++i) {
+        const ProjectInfo project = ProjectService::Load(dlg.projectDirs[i], m_Ui.settings);
+        const std::string name = i < dlg.projectNames.size() ? dlg.projectNames[i] : project.name;
+        std::string reason;
+        if (!MigrationService::CheckMigratable(project, target, m_Ui.settings, reason)) {
+            dlg.projectLines.push_back(name + "：跳过（" + reason + "）");
+        } else {
+            dlg.projectLines.push_back(name + "：可升级 " + project.sdkVersion + " → " +
+                                       target.version);
+            dlg.eligibleDirs.push_back(dlg.projectDirs[i]);
+        }
+    }
+    if (dlg.eligibleDirs.empty()) {
+        dlg.blocker = "没有可升级的项目：各项目均被拦截（原因见上方逐项目列表）。";
+        return;
+    }
+    const std::string sourceDir = JoinPath(m_Ui.settings.sdkRepo, dlg.sourceVersion);
+    MigrationDiff diff;
+    std::string error;
+    if (!MigrationService::BuildDiff(sourceDir, targetDir, diff, error)) {
+        dlg.blocker = "差异报告生成失败: " + error;
+        return;
+    }
+    dlg.diff = std::move(diff);
+    dlg.hasDiff = true;
+    dlg.diffHasDanger = dlg.diff.HasDanger();
 }
 
 void ManagerLayer::AddOrTouchRecent(const std::string& dir, const std::string& name) {
@@ -455,6 +770,10 @@ void ManagerLayer::OnDetach() {
         GS_LOG_INFO("管理器: 等待发布任务结束...");
         m_PublishThread.join();
     }
+    if (m_MigrationThread.joinable()) {
+        GS_LOG_INFO("管理器: 等待迁移任务结束...");
+        m_MigrationThread.join();
+    }
     // 持久化（方案书 §6.2：退出写出、启动恢复）
     if (!m_Ui.settingsPath.empty()) {
         m_Ui.settings.Normalize();
@@ -494,6 +813,17 @@ void ManagerLayer::OnUpdate(float dt) {
                                   "），详见发布输出与日志",
                               true, ImGui::GetTime());
             }
+        }
+    }
+    if (m_Ui.migration.job != nullptr && !m_Ui.migration.jobHandled) {
+        bool running = true;
+        {
+            std::lock_guard<std::mutex> lock(m_Ui.migration.job->mutex);
+            running = m_Ui.migration.job->running;
+        }
+        if (!running) {
+            m_Ui.migration.jobHandled = true;
+            RefreshAll();
         }
     }
 }

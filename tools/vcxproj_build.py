@@ -13,6 +13,7 @@ Why this exists:
 
 Usage:
   python tools/vcxproj_build.py <path\\to\\Project.vcxproj> -c Debug|Release [-t x64] [--clean]
+  python tools/vcxproj_build.py <path\\to\\Project.vcxproj> -c Release --define NAME=VALUE
   python tools/vcxproj_build.py <path\\to\\Project.vcxproj> --print-flags -c Release
 
 Exit code 0 only when every compile + link/archive step succeeded and no
@@ -377,15 +378,28 @@ def compile_flags(project: Project, item: SourceItem | None = None) -> list[str]
     return flags
 
 
+def decode_tool_output(data: bytes) -> str:
+    """MSVC 工具按本地代码页（中文 Windows 为 GBK）输出诊断；先按 UTF-8 尝试，失败回退 mbcs。"""
+    if not data:
+        return ""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            return data.decode("mbcs", errors="replace")
+        except Exception:
+            return data.decode("utf-8", errors="replace")
+
+
 def run_compile(project: Project, item: SourceItem, env: dict) -> tuple[str, int, str, str]:
     int_dir = project.props["intdir"]
     src = item.path
     obj_name = src.replace("\\", "_").replace("/", "_") + ".obj"
     obj = os.path.join(int_dir, obj_name)
     cmd = [os.path.join(TOOL_BIN, "cl.exe")] + compile_flags(project, item) + [f"-Fo{obj}", src]
-    r = subprocess.run(cmd, cwd=project.project_dir, env=env, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    return src, r.returncode, (r.stdout or "") + (r.stderr or ""), obj
+    r = subprocess.run(cmd, cwd=project.project_dir, env=env, capture_output=True)
+    text = decode_tool_output(r.stdout) + decode_tool_output(r.stderr)
+    return src, r.returncode, text, obj
 
 
 def link_executable(project: Project, objs: list[str], out_path: str, env: dict) -> tuple[int, str]:
@@ -416,9 +430,8 @@ def link_executable(project: Project, objs: list[str], out_path: str, env: dict)
                     dep_path = cand2
                     break
         cmd.append(dep_path)
-    r = subprocess.run(cmd, cwd=project.project_dir, env=env, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    r = subprocess.run(cmd, cwd=project.project_dir, env=env, capture_output=True)
+    return r.returncode, decode_tool_output(r.stdout) + decode_tool_output(r.stderr)
 
 
 def archive_static(project: Project, objs: list[str], out_path: str, env: dict) -> tuple[int, str]:
@@ -428,9 +441,8 @@ def archive_static(project: Project, objs: list[str], out_path: str, env: dict) 
         for obj in objs:
             f.write(f'"{obj}"\n')
     cmd = [os.path.join(TOOL_BIN, "lib.exe"), "-NOLOGO", f"-OUT:{out_path}", f"@{rsp_path}"]
-    r = subprocess.run(cmd, cwd=project.project_dir, env=env, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    r = subprocess.run(cmd, cwd=project.project_dir, env=env, capture_output=True)
+    return r.returncode, decode_tool_output(r.stdout) + decode_tool_output(r.stderr)
 
 
 COPY_RE = re.compile(r'copy\s+/[yY]\s+"([^"]+)"\s+"([^"]+)"', re.IGNORECASE)
@@ -465,10 +477,14 @@ def main() -> int:
     ap.add_argument("-t", "--platform", default="x64")
     ap.add_argument("--clean", action="store_true")
     ap.add_argument("--jobs", type=int, default=min(16, (os.cpu_count() or 4)))
+    ap.add_argument("--define", action="append", default=[], metavar="NAME=VALUE",
+                    help="inject extra preprocessor definition(s) (e.g. GS_ENGINE_COMMIT=abc1234)")
     ap.add_argument("--print-flags", action="store_true")
     args = ap.parse_args()
 
     project = parse_project(args.vcxproj, args.config, args.platform)
+    # 工程里声明的 $(GsEngineCommit) 等外部宏在无 MSBuild 时无法展开：丢弃未展开项，改用 --define 注入。
+    project.cl.defines = [d for d in project.cl.defines if "$(" not in d] + [d for d in args.define if d]
     if args.print_flags:
         print("PROJECT:", project.path)
         print("OUT:", project.props["outdir"] + project.props["targetname"] + project.props["targetext"])

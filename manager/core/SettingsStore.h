@@ -36,7 +36,7 @@ struct ManagerSettings {
     std::string engineDir;   // 引擎仓库根（模板、工具脚本、编辑器 exe 的基准）
     std::string sdkRepo;     // SDK 全局仓根（registry.json + <version>/ 目录）
     std::string projectsDir; // 默认项目位置（新建项目默认填这里，可改）
-    std::string editorExe;   // GSEngineEditor.exe 路径
+    std::string editorExe;   // 兜底编辑器 GSEngineEditor.exe 路径（仅当项目 SDK 快照不含编辑器时使用）
     std::string editorApi;   // 编辑器图形后端：opengl（默认）/ vulkan / auto
 
     // 默认值：D:/GSEngine、<engineDir>/gs-sdk、D:/games、<engineDir>/x64/Debug/GSEngineEditor.exe、

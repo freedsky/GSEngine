@@ -96,6 +96,30 @@ def copy_binaries(engine: str, stage: str, configs: list[str], version: str) -> 
     print(f"[sdk_pack] 拷贝二进制 {len(copied)} 个（{', '.join(configs)}）")
 
 
+def copy_editors(engine: str, stage: str, configs: list[str]) -> None:
+    """Copy GSEngineEditor.exe (+ SDL3.dll shadow copy) into bin/x64/<Cfg>/ of the snapshot.
+
+    Windows DLL search only looks at the exe's own directory (not upward), so SDL3.dll is
+    duplicated next to the editor to keep bin/x64/<Cfg>/ self-contained ("double-click runs").
+    Missing exe is a hard failure: an incomplete editor binding is worse than no publish.
+    """
+    sdl_dll = os.path.join(engine, "third_party", "bin", "SDL3.dll")
+    if not os.path.isfile(sdl_dll):
+        raise SystemExit("[sdk_pack] 缺少 SDL3.dll（third_party/bin）")
+    copied = []
+    for cfg in configs:
+        src = os.path.join(engine, "x64", cfg, "GSEngineEditor.exe")
+        if not os.path.isfile(src):
+            raise SystemExit(
+                f"[sdk_pack] 缺少编辑器 {src}（{cfg} 构建失败/未构建；调试发布可用 -SkipEditor 显式排除编辑器）")
+        dst_dir = os.path.join(stage, "bin", "x64", cfg)
+        os.makedirs(dst_dir, exist_ok=True)
+        shutil.copy2(src, os.path.join(dst_dir, "GSEngineEditor.exe"))
+        shutil.copy2(sdl_dll, os.path.join(dst_dir, "SDL3.dll"))
+        copied += [f"bin/x64/{cfg}/GSEngineEditor.exe", f"bin/x64/{cfg}/SDL3.dll"]
+    print(f"[sdk_pack] 拷入编辑器 {len(copied)} 个文件（{', '.join(configs)}）")
+
+
 def copy_assets(engine: str, stage: str) -> int:
     src = os.path.join(engine, "assets")
     dst = os.path.join(stage, "assets")
@@ -163,6 +187,11 @@ def cmd_pack(args: argparse.Namespace) -> int:
     n_headers = copy_headers(engine, stage)
     tp = copy_third_party(engine, stage)
     copy_binaries(engine, stage, configs, args.version)
+    has_editor = not args.skip_editor
+    if has_editor:
+        copy_editors(engine, stage, configs)
+    else:
+        print("[sdk_pack] 警告：--skip-editor 生效，快照不含编辑器（hasEditor=false）")
     n_assets = copy_assets(engine, stage)
     print(f"[sdk_pack] 拷入公开头 {n_headers} 个、third_party {len(tp)} 组、assets {n_assets} 个文件")
 
@@ -199,6 +228,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
         "dirty": args.dirty.lower() == "true",
         "toolset": args.toolset,
         "configurations": configs,
+        "hasEditor": has_editor,
         "sizeBytes": total_bytes,
         "files": files,
     }
@@ -206,7 +236,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
         json.dump(sdk_json, f, ensure_ascii=False, indent=2)
         f.write("\n")
     print(f"[sdk_pack] 已写入 sdk.json：{len(files)} 个文件，合计 {total_bytes / 1024 / 1024:.1f} MB，"
-          f"dirty={sdk_json['dirty']} toolset={args.toolset}")
+          f"dirty={sdk_json['dirty']} hasEditor={has_editor} toolset={args.toolset}")
     return 0
 
 
@@ -240,6 +270,7 @@ def cmd_register(args: argparse.Namespace) -> int:
         "dirty": bool(meta.get("dirty", False)),
         "toolset": meta.get("toolset", ""),
         "configurations": meta.get("configurations", []),
+        "hasEditor": bool(meta.get("hasEditor", False)),
         "sizeBytes": size,
     }
     versions = [v for v in reg["versions"] if v.get("version") != entry["version"]]
@@ -267,6 +298,8 @@ def main() -> int:
     p.add_argument("--branch", default="")
     p.add_argument("--toolset", default="")
     p.add_argument("--build-date", default="")
+    p.add_argument("--skip-editor", action="store_true",
+                   help="不把 GSEngineEditor.exe 放进快照（hasEditor=false，仅调试发布用）")
     p.set_defaults(func=cmd_pack)
     r = sub.add_parser("register")
     r.add_argument("--registry", required=True)

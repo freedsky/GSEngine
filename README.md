@@ -213,13 +213,16 @@ ImGui_ImplOpenGL3_Init("#version 330 core");
 ```
 D:/GSEngine/            引擎仓库（本仓；含 template/、tools/；不进快照的源码之外内容）
    └─ tools/export_sdk.ps1 -EngineDir D:/GSEngine -SdkRepo D:/GSEngine/gs-sdk
-          └→ gs-sdk/<commit7>/    只读语义的快照（public 头/白名单 third_party/lib/DLL/assets + sdk.json SHA256 表）
+          └→ gs-sdk/<commit7>/    只读语义的快照（public 头/白名单 third_party/lib/DLL/assets
+                                    + bin/x64/<Cfg>/GSEngineEditor.exe 编辑器 + sdk.json SHA256 表）
                                     + registry.json（版本表，不进 git）
 D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / src / assets / build）
    └─ project.json.sdk = "gs-sdk://<commit7>"（共享）或 "local://engine-sdk"（embed 快照随项目）
 ```
 
-- **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。
+- **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`；`-SkipBuild` 复用已有 lib/编辑器 exe，`-SkipEditor` 仅调试用：产出不含编辑器的快照 `hasEditor=false`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。快照自带编辑器（`bin/x64/<Cfg>/GSEngineEditor.exe` + 同目录 `SDL3.dll`），dirty 约束覆盖 `src third_party assets editor tools *.vcxproj *.filters *.slnx`。
+- **编辑器版本绑定**：管理器「启动编辑器」优先用项目自己 SDK 快照内的编辑器（`[快照 <ver>]` / `[embed <ver>]`），旧快照不含编辑器或 SDK 解析失败时回退全局兜底 `editorExe` 并弹二次确认（`[全局兜底]`）；`GSEngineEditor.exe --version` 输出 `GSEngineEditor <commit7>`，设置页「检测编辑器版本」对选中项目实际将使用的编辑器（快照内 exe，或回退时的兜底 exe）与项目 SDK 做诊断比对。详见 `docs/编辑器版本绑定方案计划书.md`、`log/版本管理器优化.md`。
+- **SDK 升级迁移（P5）**：项目页每行「升级 SDK...」按新旧快照 `sdk.json` 的 SHA256 清单出差异报告（新增提示 / 头文件变化·库·编辑器·资源变化警告 / 头文件删除高危标红）；仅支持低 → 高（目标晚于当前按 registry `buildDate` 判定），同版本提示无需迁移，高 → 低被红字拦截并说明机制原因。迁移前自动备份（项目根目录自身含 `.git` 时建 `migrate/<target>` 分支，否则 `project.json` 与含 `<GSSDK_DIR>` 的 vcxproj 原文备份到 `<项目>/.editor/migration-backup/`）；共享项目改写 `project.json.sdk` 与 `<GSSDK_DIR>`，embed 项目整目录只读重导出 `engine-sdk`；清 `build/obj` 后 `tools/vcxproj_build.py -c Debug` 编译验证，失败自动回滚。SDK 页选中版本显示引用项目数与「批量升级...」（逐项目可升级/跳过，串行执行、独立备份与回滚；不含 embed 项目）。
 - **创建项目**：`tools/create_project.ps1 -Name <名> -Location <目录> [-Template <模板id>] [-SdkVersion <版本>] [-Embed] [-GitInit]`；也可用管理器「新建项目」页（模板下拉：`基础游戏模板 game-template` / `JRPG 框架模板 jrpg-template`）。默认模板 `game-template`，默认位置 `D:/games`，可任意改；生成物中 SDK 引用只出现在 vcxproj 的 `<GSSDK_DIR>` 一行（同盘相对、跨盘绝对；JRPG 模板的 `tests/Tests.vcxproj` 另有一行按 tests 目录求值）与 project.json 的 `sdk`。模板目录布局 `template/<目录>/template.json`（按 `id` 匹配 `-Template`，管理器新建页动态读取）。`jrpg-template` 为纯项目侧资产（不改引擎源码）：落地 `src/{core,systems,game,tools}` + `tests/` 目录规范、F0 全套骨架（`GameContext` / `EventBus` / `LogicClock` / `Rng` / `GameStateStack` / `SaveManager+ISaveFragment` / `TableLoader` / `Registry<T>`）与不依赖 `src/game` 的无头测试工程（`Tests.vcxproj`）；十类表 schema 与数据由项目自建，模板不预置。
 - **项目管理器**：启动 `x64/<Config>/GSEngineManager.exe`（四页签：项目 / 新建项目 / 引擎版本 / 设置）；全局状态写 exe 同目录 `manager.settings.json`、`recent_projects.json`、`manager.imgui.ini`，绝对路径只集中在这份设置里。启动编辑器时传 `"<编辑器exe>" "--project=<项目根>" "--open=<启动场景>" --api=<editorApi>`（`manager.settings.json` 的 `editorApi` 默认 `opengl`，可在项目页顶部「编辑器后端」或设置页切 `vulkan` / `auto`），**不再注入 `GS_ASSETS`**；项目页每行「删除...」经确认弹窗后连同本地项目目录（含 embed 的只读 `engine-sdk`）一并删除。
 - **编辑器项目模式**：`GSEngineEditor.exe --project=<项目根> [--open=<scene>] [--api=opengl|vulkan|auto]`（默认 `opengl`）；资源根与保存路径落在项目内，状态写 `<项目>/.editor/`（已由模板 `.gitignore.tmpl` 忽略）。无 `--project` 启动行为与旧版一致。

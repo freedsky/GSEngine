@@ -95,6 +95,7 @@
     <ClCompile Include="manager\core\ProjectService.cpp" />
     <ClCompile Include="manager\core\SdkService.cpp" />
     <ClCompile Include="manager\core\Launcher.cpp" />
+    <ClCompile Include="manager\core\MigrationService.cpp" />
     <ClCompile Include="manager\ui\ImGuiBackend.cpp" />
     <ClCompile Include="manager\ui\MainMenuBar.cpp" />
     <ClCompile Include="manager\ui\ProjectsTab.cpp" />
@@ -110,6 +111,7 @@
     <ClInclude Include="manager\core\ProjectService.h" />
     <ClInclude Include="manager\core\SdkService.h" />
     <ClInclude Include="manager\core\Launcher.h" />
+    <ClInclude Include="manager\core\MigrationService.h" />
     <ClInclude Include="manager\ui\ImGuiBackend.h" />
     <ClInclude Include="manager\ui\ManagerState.h" />
     <ClInclude Include="manager\ui\MainMenuBar.h" />

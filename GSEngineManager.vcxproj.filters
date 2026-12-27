@@ -33,6 +33,9 @@
     <ClCompile Include="manager\core\Launcher.cpp">
       <Filter>manager\core</Filter>
     </ClCompile>
+    <ClCompile Include="manager\core\MigrationService.cpp">
+      <Filter>manager\core</Filter>
+    </ClCompile>
     <ClCompile Include="manager\ui\ImGuiBackend.cpp">
       <Filter>manager\ui</Filter>
     </ClCompile>
@@ -72,6 +75,9 @@
       <Filter>manager\core</Filter>
     </ClInclude>
     <ClInclude Include="manager\core\Launcher.h">
+      <Filter>manager\core</Filter>
+    </ClInclude>
+    <ClInclude Include="manager\core\MigrationService.h">
       <Filter>manager\core</Filter>
     </ClInclude>
     <ClInclude Include="manager\ui\ImGuiBackend.h">

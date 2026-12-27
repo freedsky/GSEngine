@@ -7,6 +7,7 @@
 //                  editor.settings.json 与 imgui.ini 落 <dir>/.editor，场景保存全在项目内
 //   --fixeddt=<秒> 覆盖固定步长（默认 1/60）
 //   --maxfixedsteps=<n> 覆盖单帧最大固定步数（默认 5）
+//   --version      打印 "GSEngineEditor <commit7>" 后退出（不建窗、不初始化日志；供管理器版本检测）
 //
 // 注意：
 //   - 不挂 ConsoleLayer（F1 会与 ImGui 抢键，且控制台走引擎自己的文本管线）；
@@ -43,6 +44,15 @@
 #include "editor/ui/ConsolePanel.h"
 #include "platform/Console.h"
 #include "render/GraphicsApi.h"
+
+// 编辑器自报版本：构建时由 export_sdk.ps1 注入 GS_ENGINE_COMMIT=<commit7>（MSBuild 走
+// /p:GsEngineCommit=，script 通道走 --define）；未注入时回落 dev。宏值是裸 token（如 8ab86e5），
+// 用两段 stringize 展开成字符串字面量。
+#ifndef GS_ENGINE_COMMIT
+#define GS_ENGINE_COMMIT dev
+#endif
+#define GS_DETAIL_STRINGIFY_(x) #x
+#define GS_DETAIL_STRINGIFY(x) GS_DETAIL_STRINGIFY_(x)
 
 namespace {
 
@@ -82,6 +92,13 @@ int main(int argc, char** argv) {
     const std::vector<std::string> args = CollectUtf8Args(argc, argv);
     // 必须早于任何日志输出：否则建窗前的日志会按系统代码页（GBK）解码。
     gs::EnableUtf8Console();
+    // --version：自报版本后直接退出（在日志初始化之前，避免向 stdout 混入日志行）。
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--version") {
+            std::printf("GSEngineEditor %s\n", GS_DETAIL_STRINGIFY(GS_ENGINE_COMMIT));
+            return 0;
+        }
+    }
     gs::Log::Init();
     // 尽早安装控制台日志接收器：Application 初始化与图形后端启动日志都能进面板。
     gs::editor::ConsolePanel::InstallLogCapture();

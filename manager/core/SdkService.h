@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@ struct SdkVersionInfo {
     std::string toolset;
     std::uint64_t sizeBytes = 0;
     bool dirty = false;
+    bool hasEditor = false;    // 快照 bin/x64/<Cfg>/ 内是否含 GSEngineEditor.exe（旧快照缺省 false）
     bool dirExists = false;
     bool snapshotValid = false; // <sdkRepo>/<version>/sdk.json 存在可读
     std::vector<std::string> configurations;
@@ -52,6 +54,12 @@ public:
     [[nodiscard]] static bool LoadSnapshotInfo(const std::string& sdkDir, SdkVersionInfo& out,
                                                std::string* error = nullptr);
 
+    // 读取 <sdkDir>/sdk.json 的 files 表（相对路径 → SHA256，统一小写），供差异报告/完整性比对。
+    // 文件缺失/解析失败/无 files 表返回 false 并给出原因。
+    [[nodiscard]] static bool LoadSnapshotFiles(const std::string& sdkDir,
+                                                std::map<std::string, std::string>& files,
+                                                std::string* error = nullptr);
+
     // 解析项目 SDK 引用：gs-sdk://<ver> → <sdkRepo>/<ver>；local://engine-sdk → <projectDir>/engine-sdk。
     [[nodiscard]] static SdkRef ResolveRef(const std::string& projectDir, const std::string& sdkRef,
                                            const std::string& sdkRepo);
@@ -79,6 +87,13 @@ public:
                                         const std::vector<std::string>& args,
                                         const std::function<void(const std::string&)>& onLine,
                                         int* exitCode = nullptr);
+
+    // 直接执行一条命令行（不经过 PowerShell，经 CreateProcessW + 管道逐行回调输出）；
+    // 返回是否成功启动进程，exitCode 出参。供迁移编译验证（python vcxproj_build.py / git）使用。
+    [[nodiscard]] static bool RunCommand(const std::string& commandLine,
+                                         const std::string& workingDir,
+                                         const std::function<void(const std::string&)>& onLine,
+                                         int* exitCode = nullptr);
 };
 
 } // namespace gs::manager
