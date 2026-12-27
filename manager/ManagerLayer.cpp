@@ -612,7 +612,6 @@ void ManagerLayer::SyncEditBuffers() {
     if (m_Ui.newLocation[0] == '\0') {
         CopyToBuffer(m_Ui.newLocation, sizeof(m_Ui.newLocation), m_Ui.settings.projectsDir);
     }
-    m_Ui.sdkRefForIndex = -1; // 「引用该版本的项目」缓存失效
 }
 
 void ManagerLayer::RefreshAll() {
@@ -641,14 +640,13 @@ void ManagerLayer::RefreshAll() {
     if (m_Ui.newLocation[0] == '\0') {
         CopyToBuffer(m_Ui.newLocation, sizeof(m_Ui.newLocation), m_Ui.settings.projectsDir);
     }
+    m_Ui.sdkRefForIndex = -1; // 「引用该版本的项目」缓存失效（项目/SDK 列表可能已变化）
 }
 
 void ManagerLayer::UpdateMigrationPreview() {
     MigrationDialog& dlg = m_Ui.migration;
-    dlg.previewedTarget = dlg.targetIndex;
     dlg.blocker.clear();
     dlg.hasDiff = false;
-    dlg.diffHasDanger = false;
     dlg.diff = MigrationDiff{};
     dlg.projectLines.clear();
     dlg.eligibleDirs.clear();
@@ -678,7 +676,6 @@ void ManagerLayer::UpdateMigrationPreview() {
         }
         dlg.diff = std::move(diff);
         dlg.hasDiff = true;
-        dlg.diffHasDanger = dlg.diff.HasDanger();
         dlg.eligibleDirs = dlg.projectDirs;
         return;
     }
@@ -707,7 +704,6 @@ void ManagerLayer::UpdateMigrationPreview() {
     }
     dlg.diff = std::move(diff);
     dlg.hasDiff = true;
-    dlg.diffHasDanger = dlg.diff.HasDanger();
 }
 
 void ManagerLayer::AddOrTouchRecent(const std::string& dir, const std::string& name) {

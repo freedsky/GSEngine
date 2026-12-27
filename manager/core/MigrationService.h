@@ -36,7 +36,6 @@ struct MigrationDiff {
         return static_cast<int>(added.size() + changedHeaders.size() + removedHeaders.size() +
                                 changedRuntime.size() + removedRuntime.size());
     }
-    [[nodiscard]] bool HasDanger() const { return !removedHeaders.empty(); }
 };
 
 // 单项目迁移结果。

@@ -55,10 +55,8 @@ struct MigrationDialog {
     int targetIndex = 0;
 
     // 预览结果（打开时与切换目标版本时由 ManagerLayer::UpdateMigrationPreview 重算）
-    int previewedTarget = -1;
     std::string blocker;                  // 非空：禁用「确认升级」并展示原因
     bool hasDiff = false;
-    bool diffHasDanger = false;
     MigrationDiff diff;
     std::vector<std::string> projectLines; // 批量：逐项目「可升级 / 跳过（原因）」
     std::vector<std::string> eligibleDirs; // 实际将执行迁移的项目
