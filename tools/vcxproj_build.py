@@ -448,6 +448,26 @@ def archive_static(project: Project, objs: list[str], out_path: str, env: dict) 
 COPY_RE = re.compile(r'copy\s+/[yY]\s+"([^"]+)"\s+"([^"]+)"', re.IGNORECASE)
 
 
+class PostBuildError(RuntimeError):
+    pass
+
+
+def _same_file_content(a: str, b: str) -> bool:
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                ca = fa.read(1 << 20)
+                cb = fb.read(1 << 20)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
+
+
 def run_post_build(project: Project, out_dir: str) -> list[str]:
     logs = []
     # MSBuild 执行 PostBuildEvent 时的 cwd 是项目目录；vcxproj 里 $(GSSDK_DIR) 等常展开为
@@ -465,7 +485,18 @@ def run_post_build(project: Project, out_dir: str) -> list[str]:
             if not os.path.isfile(src):
                 logs.append(f"[post-build] 拷贝源不存在: {src}")
                 continue
-            shutil.copy2(src, dst)
+            # 对齐 vcxproj 的 `fc /b src dst || copy /Y ...` 语义：内容相同就不复制。
+            # 正在运行的程序可能已加载目标 DLL（如管理器占着 x64/Debug/SDL3.dll），强制复制会报 WinError 32。
+            if os.path.exists(dst) and _same_file_content(src, dst):
+                logs.append(f"[post-build] unchanged {os.path.basename(src)} -> {dst}（跳过复制）")
+                continue
+            try:
+                shutil.copy2(src, dst)
+            except PermissionError as exc:
+                raise PostBuildError(
+                    f"无法覆盖 {dst}：{exc.strerror or exc}。该文件可能正被运行中的程序占用"
+                    f"（例如 GSEngineEditor.exe / GSEngineManager.exe 加载了 SDL3.dll），请关闭后重试"
+                ) from exc
             logs.append(f"[post-build] copy {os.path.basename(src)} -> {dst}")
     return logs
 
@@ -555,8 +586,12 @@ def main() -> int:
     if re.search(r"warning LNK\d+", out, re.IGNORECASE):
         print("[vcxproj_build] 链接阶段出现 warning LNK，按 0 warning 口径判失败")
         return 1
-    for line in run_post_build(project, out_dir):
-        print(line)
+    try:
+        for line in run_post_build(project, out_dir):
+            print(line)
+    except PostBuildError as exc:
+        print(f"[vcxproj_build] post-build 失败: {exc}")
+        return 1
     return 0
 
 
