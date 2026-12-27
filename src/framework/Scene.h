@@ -21,6 +21,7 @@ namespace gs {
 class ISceneDrawVisitor;
 class IPhysicsSystem;
 struct Sprite;
+struct LightCollector;
 
 // ---- Scene ------------------------------------------------------------------
 // 场景：一批实体的容器 + 生命周期驱动。
@@ -59,6 +60,18 @@ public:
 
     // 按名字查第一个匹配。名字不要求唯一（重名返回先创建的那个）。
     [[nodiscard]] Entity* FindByName(std::string_view entityName);
+
+    // 按运行时身份 uid 查（撤销/重做命令用：跨场景快照重载仍指向同一实体）。
+    // uid == 0 或找不到返回 nullptr。
+    [[nodiscard]] Entity* FindByUid(u64 uid);
+    [[nodiscard]] const Entity* FindByUid(u64 uid) const;
+
+    // 场景加载还原快照的 uid 时调用：保证后续新建实体的 uid 不会与已还原的冲突。
+    void ReserveUid(u64 uid) noexcept {
+        if (uid >= m_NextUid) {
+            m_NextUid = uid + 1;
+        }
+    }
 
     [[nodiscard]] usize EntityCount() const noexcept { return m_Entities.Size(); }
 
@@ -162,6 +175,12 @@ public:
     // 一律不进入世界收集；若它同时挂了 SpriteRenderer/MeshRenderer，按误配置告警一次。
     void CollectDrawables(ISceneDrawVisitor& visitor);
 
+    // 收集本场景的光照组件（M15.0，与 CollectDrawables 对称）：
+    //   - 每个带 Light 的实体输出一条 LightSample（含 active/order，不在这里过滤）；
+    //   - AmbientLight 取 active 且创建序最小者；多个时只告警一次。
+    // 不访问 GPU，不依赖任何渲染器接口。
+    void CollectLights(LightCollector& out) const;
+
     // 立即清空（场景卸载时用）：所有实体组件收到 OnDetach，待销毁队列一并放弃。
     void Clear();
 
@@ -204,6 +223,9 @@ private:
     std::vector<std::unique_ptr<Event>> m_PendingPhysicsEvents;
     // 下一个要分配的创建序（Entity::order）。单调递增、删除不回退，Clear() 重置为 1。
     u64 m_NextOrder = 1;
+    // 下一个要分配的运行时身份（Entity::uid）。单调递增、删除不回退，Clear() **不**重置：
+    // 跨快照重载后旧 uid 不能被新实体复用，否则撤销命令会指向错误的实体。
+    u64 m_NextUid = 1;
 };
 
 } // namespace gs

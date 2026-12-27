@@ -14,9 +14,9 @@
 |---|---|---|
 | `core/` | 类型、日志、断言、时间、事件、RNG、SlotMap、UTF-8 | `Log.h` `Event.h` `Utf8.h` |
 | `platform/` | 窗口、输入、文件、音频设备、高精度睡眠（SDL 只在这里） | `backend/SDLWindow.cpp` |
-| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 / Camera3D / Renderer3D / Mesh / Model / 自动合批规划 | `SpriteBatch.cpp` `Mesh.cpp` `Model.cpp` `InstanceBatch.cpp` `backend/gl/GLRenderer3D.cpp` `backend/vk/VKRenderer3D.cpp` |
+| `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 / Camera3D / Renderer3D / Mesh / Model / 自动合批规划 / 光照数据与选光 / 后处理链 / 渲染调试档位 | `SpriteBatch.cpp` `Mesh.cpp` `Model.cpp` `InstanceBatch.cpp` `LightData.h` `LightSelection.h` `PostProcess.h` `RenderDebug.h` `backend/gl/GLRenderer3D.cpp` `backend/vk/VKRenderer3D.cpp` |
 | `assets/` | 资源根寻址、图片解码、BMFont、图集、模型导入器（OBJ / glTF·GLB） | `AssetPaths.h` `TextureAtlas.h` `loaders/ModelLoader.cpp` `loaders/GltfModelLoader.cpp` |
-| `foundation/` | 资源管理、模型缓存、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` |
+| `foundation/` | 资源管理、模型缓存、光照装配（`Lighting/`：LightingAssembler / LightSelector / CascadedShadow）、地形夹具（TerrainFixture）、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` `Lighting/LightingAssembler.cpp` `TerrainFixture.cpp` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
 | `framework/` | 场景与实体、动画、瓦片地图、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、GUI 组件体系 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UISystem.h` |
 
@@ -51,6 +51,8 @@ GSEngine/
 │   ├── shaders/vk/sprite.vert|frag   Vulkan 副本（GLSL 450，诊断用）；*.spv 为预编译 SPIR-V（提交进仓库）
 │   ├── shaders/vk/mesh.vert|frag     3D 网格着色器 Vulkan 副本（GLSL 450）+ mesh.vert.spv / mesh.frag.spv
 │   ├── shaders/vk/mesh_instanced.vert|frag  实例化 3D 网格着色器 Vulkan 副本 + 同名 .spv
+│   ├── shaders/gl/{shadowdepth,shadowdebug,post*}.*   阴影深度预通道 / 阴影调试叠加 / HDR 后处理链（post.vert + prefilter/down/up/combine/tonemap/grading/fxaa/present）OpenGL 副本
+│   ├── shaders/vk/{shadowdepth,shadowdebug,post*}.*   同上 Vulkan 副本 + 预编译 .spv（tools/compile_shaders.bat 一键重编）
 │   ├── models/crate.obj|mtl|png     模型验收资产（OBJ + 外部贴图）
 │   ├── models/cube.glb              glTF 2.0 二进制验收资产（内嵌贴图）
 │   ├── textures/ui_atlas.png        模板精灵默认贴图
@@ -59,6 +61,9 @@ GSEngine/
 │   ├── scenes/demo.scene            编辑器验收用的最小样例场景（8 个实体，v1 格式）
 │   ├── scenes/demo_mixed.scene      2D/3D/UI 混合验收场景（5 个实体，v2：带静态物理碰撞体的旋转精灵 + 贴图立方体 + 相机 + UI 按钮）
 │   ├── scenes/demo_models.scene     模型 + 自动合批验收场景（7 个实体：相机 + 地面 + 3×OBJ 箱子 + 2×GLB 立方体）
+│   ├── scenes/demo_lighting.scene   M15 开放世界验收靶（27 个实体：512² 地形夹具 + 角色 + 聚光洞穴 + 岩石/木箱 + 雾 + 太阳/聚光/点光，M16/M17 回归基准）
+│   ├── scenes/demo_post.scene       HDR + 后处理链验收场景（10 个实体：三块超 1.0 的 HDR 自发光面片 + 阴影体）
+│   ├── scenes/demo_alpha_test.scene / demo_translucent.scene   三队列 alpha test / 半透明验收场景（11 / 8 个实体）
 │   ├── scenes/demo_stack.scene      2D 积木堆回滚验收场景（7 个实体：地面 + 5 块积木堆 + 角色推块者）
 │   ├── scenes/demo_physics2d.scene  2D 物理验收场景（地面/斜坡、箱/球/胶囊/凸多边形/复合形状、trigger）
 │   ├── scenes/demo_physics3d.scene  3D 物理验收场景（地面/斜坡、箱/球/胶囊/圆柱、mesh/plane、触发与过滤）
@@ -168,16 +173,17 @@ third_party/include/imgui/
 - 支持 `--open=<path>`（相对 `assets/` 或绝对路径）；未指定时按 `editor.settings.json` 的 `lastScene` → `assets/scenes/` 首个 `.scene` → 空场景；
 - 支持 `--project=<项目根>`（M4 项目模式）：进程内把资源根切到 `<项目>/assets`，`editor.settings.json` 与 `imgui.ini` 落 `<项目>/.editor/`，打开/保存/最近场景全在项目内，多项目互不串目录；路径无效时告警并回退传统模式，无 `--project` 行为不变；
 - `ImGuiBackend` 收口初始化/帧序/销毁（Docking 开、多视口关，`imgui.ini` 写在 exe 同目录；启动时校验 `imgui.ini`，损坏/乱码自动删除并重建默认布局 + WARN）；
-- 默认停靠布局：左「层级」/ 右「检视」/ 中「场景视图」/ 下「项目 + 控制台」双 Tab + 顶部主菜单（文件/编辑/播放/视图/帮助）+ 工具栏（新建/打开/保存 | 播放/暂停/单步/停止 | 场景名[*] | 状态 | 缩放）+ 底部状态栏（fps / 后端 / 渲染目标 / 场景路径与未保存 `*` / 编辑·播放中·已暂停 / 缩放）；
+- 默认停靠布局：左「层级」/ 右「检视」/ 中「场景视图」/ 下「项目 + 控制台」双 Tab + 顶部主菜单（文件/编辑/播放/视图/设置/帮助）+ 工具栏（新建/打开/保存 | 播放/暂停/单步/停止 | 场景名[*] | 状态 | 缩放）+ 底部状态栏（fps / 后端 / 渲染目标 / 场景路径与未保存 `*` / 编辑·播放中·已暂停 / 缩放）；渲染设置是独立浮窗（不参与默认停靠，默认浮在主视口右上方，可通过「设置 → 渲染设置」开关并拖拽到停靠区外）；
 - **动作表** `EditorActionTable`（`editor/core/EditorActions.*`）一处定义，菜单 / 工具栏 / 快捷键共用：Ctrl+N/O/S/Shift+S、Ctrl+Z/Y（Ctrl+Shift+Z 重做）、Ctrl+D、Delete、F5/F6/F10/Shift+F5、F 聚焦；快捷键在 `OnEvent` 处理，`WantCaptureKeyboard/WantTextInput` 或模态框打开时不触发；
 - **输入门控**（M4.1）：ImGui 捕获键盘/鼠标时 `OnEvent` 吞掉输入事件；文本框激活（`WantTextInput`）时 `OnUpdate` 对账 `input.SetEnabled(false)`，退出恢复，`OnDetach` 兜底恢复；
-- 五块面板：
+- 六块面板：
   - **层级**：搜索框（过滤 + 命中路径自动展开）、拖拽改父（保持世界位置、拒绝挂到后代、一步撤销，拖到空白 = 设为根）、创建 / 复制 / 删除 / 改名 / 右键「设为根」；
   - **检视**：Transform 与内置 4 组件全字段可编辑（一次拖拽 = 一条撤销）、组件添加/移除、名称/启用状态、纹理路径「使用所选」、`SpriteRenderer` 32×32 纹理缩略图；
   - **场景视图**：网格（自适应细分）+ 相机平移/缩放/`F` 聚焦/重置、顶部播放控制条、左键旋转 OBB 拾取 + 拖动 + 选中框、空白清选中；
   - **项目**：懒加载目录树、递归搜索框、右键「引用到选中实体」（写入选中实体的 `SpriteRenderer.texturePath`，可撤销）、双击 `.scene` 打开、另存为后自动刷新；
-  - **控制台**：实时日志 Sink 4096 条 + 级别过滤/清空/自动滚动 + 命令输入（`help`、`edit.*`、`scene`、`play/pause/resume/step/stop`、`prof`、`quit` 等）；
-- **状态持久化**（M4.4）：`imgui.ini`（布局）+ `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 五项），退出时写出、启动时恢复；默认写 exe 同目录，带 `--project` 时写 `<项目>/.editor/`；两者已在 `.gitignore`；
+  - **控制台**：实时日志 Sink 4096 条 + 级别过滤/清空/自动滚动 + 命令输入（`help`、`edit.*`、`scene`、`play/pause/resume/step/stop`、`prof [on|off|save|reset|render]`、`quit` 等；`prof render` 由编辑器宿主注入回调，打印最近一帧 3D 渲染统计）；
+  - **渲染设置**（M15.6 修订，独立浮窗）：由顶栏「设置 → 渲染设置」开关，默认隐藏；整合六档调试视图单选（完全受光 / 法线 / 深度 / 阴影级联 / 光源范围 / 过绘制）、阴影设置（级联距离 / 切分 λ / 混合带 / Shadow 调试 / 级联分界带 / 三项 bias + 「恢复默认」按钮；三项 bias 全为 0 时橙色提示「受光面会出现阴影痤疮黑斑」）、后处理链设置（总开关 / MSAA / Bloom·Tonemap·调色·FXAA 开关与全部参数）、GPU 逐 pass 计时条（阴影 / 主场景 / 后处理 / 合计 + CPU 帧均值）、绘制计数（draw / 三角 / 合批前提交 / 实例化 / 选光拆分 / 遮罩 / 半透明 / 阴影预通道）、后处理与资源（后处理链与 MSAA pass、VK 管线缓存与逐出、UBO 上传字节）；窗口默认以浮动窗口出现在主视口右上，可拖拽标题栏到任意位置（停靠区外）；原场景视图内的阴影/后处理/调试视图设置行与原底部「渲染调试」页签已移除整合于此；
+- **状态持久化**（M4.4 / M15）：`imgui.ini`（布局与渲染设置浮窗位置/大小）+ `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 六项（含 `renderSettings`，默认 `false`）、`post` 后处理链参数、`shadows` 阴影参数、`render.debugView` 调试档位），退出时写出、启动时恢复；默认写 exe 同目录，带 `--project` 时写 `<项目>/.editor/`；两者已在 `.gitignore`；
 - 撤销栈：`UndoStack`（`Execute`/`Push` 双入口、`Revision` 驱动 Dirty、深度 256）+ 命令（`ComponentFieldCommand`、`SceneStructureCommand`、`EntityNameCommand`、`EntityActiveCommand`、`TransformCommand`）；
 - 文件：保存（Ctrl+S）、另存为（Ctrl+Shift+S，内置模态框）、打开（Ctrl+O，内置场景列表模态框）、新建（Ctrl+N，脏态确认）、重新加载；中文 UTF-8 路径可读写；
 - 播放模式：`PlayModeController` 进入播放时 `SaveToString` 快照，仅 `Playing` 时调 `Scene::Update`，停止用快照回滚并清选中/撤销栈（保留播放前 Dirty）；播放期面板「允许看、禁止改」；
@@ -269,8 +275,13 @@ Vulkan 后端在编辑器中已打通 2D/3D/3D UI 与 ImGui 界面（含交换�
 - 接口：`Camera3D`（透视相机，GL 约定，Vulkan 的坐标修正集中在 `VKRenderer3D` 一处）、`IRenderer3D`（`BeginScene / DrawMesh / EndScene / Stats / IsValid` / `SetBatching`）、
   `Mesh`（顶点 `position + normal + uv` 32 字节，程序化 `MakeBoxMeshData` / `MakePlaneMeshData`）、`CreateRenderer3D(source[, instancedSource])` 公共工厂，
   以及 `src/foundation/Renderer3DFactory.h` 的 `CreateMeshRenderer()`（自动加载 `mesh` / `mesh_instanced` 着色器）。
-- MVP 能力：深度测试（`FramebufferDesc::depth = true` + `IFramebuffer::ClearDepth()`）、单方向光 Lambert（环境光 0.28 + 漫反射 0.72，顶点法线）、
-  贴图 × 颜色 tint；两个后端（`GLRenderer3D` / `VKRenderer3D`）行为一致。仍不含 PBR、骨骼、阴影。
+- MVP 能力：深度测试（`FramebufferDesc::depth = true` + `IFramebuffer::ClearDepth()`）、贴图 × 颜色 tint；单方向光 Lambert 的旧表达式保留为兼容路径（`LightStack.stackEnabled=false` 时逐位对齐旧画面），两个后端（`GLRenderer3D` / `VKRenderer3D`）行为一致。仍不含 PBR、骨骼动画与点光阴影。
+- **统一光照与光源家族（M15.1–M15.2）**：场景光照由 `AmbientLight`（半球天光 + 雾 + 曝光）与 `Light` 组件（`lightType` = `sun` / `point` / `spot`）描述；`foundation/Lighting/LightingAssembler` 每帧组装 `LightStack`（太阳 1 + 本地光库 64 盏），`BuildLightingUbo` 打包为 **5120 B** 的 `LightingBlock` UBO（`glGetUniformBlockIndex` / VK set1 binding0）。每物体经 `render/LightSelection.h` 选最多 K 盏（K 由设备 push constant 上限探测：`clamp((maxPush-128)/16, 4, 7)`，本机 7；GL 固定 3），选光只依赖物体世界位置与光库参数（相机微移不换光）；`receiveLight=false` 走自发光直出、跳过光照与雾。雾支持 `linear` / `exponential`（`AmbientLight` 的 `fogMode / fogColor / fogStart / fogEnd / fogDensity`）。
+- **级联阴影（M15.3）**：`foundation/Lighting/CascadedShadow` 负责 4 级联 log-blend 切分、视锥包围球、texel 吸附与光空间矩阵（`ApplyToLightStack`）；GL 用逐层深度 FBO / VK 用深度 renderpass + `SuspendActivePass/ResumeSuspendedPass` 共享主 pass；4 个 mesh frag 接入 `sampler2DArrayShadow` + 3×3 PCF + 级联混合 + 斜率 bias；聚光阴影图集最多 8 层（`kMaxSpotShadows`）；参数默认 `maxDistance=40 / splitLambda=0.75 / blendFraction=0.1 / depthBias=0.0012 / slopeBias=0.0025 / normalBias=0.02`；三项 bias 全为 0 时受光面会因无自阴影保护出现阴影痤疮（shadow acne）暗斑，级联距离越大（texel 越粗）越明显，渲染设置浮窗阴影段的「恢复默认」按钮可一键还原。
+- **三队列与 alpha test（M15.4）**：`render/RenderQueue.h` 把提交分为 不透明 / `alphaTest` / 半透明（远→近排序）三队列；`render/Material.h` 的 `MaterialDesc` 统管 blend / depthTest / depthWrite / cull 与 `alphaCutoff`；VK 管线缓存按完整状态 key 建管线（LRU 上限 256，逐出数可观测），GL 用 `ApplyPipelineState` 状态机；阴影预通道跳过半透明与 alpha test 遮挡体。
+- **HDR + MSAA + 后处理链（M15.5）**：`render/PostProcess.h` 以数据描述效果序列（默认顺序 Bloom → ACES Tonemap → ColorGrading → FXAA，默认全开 = 4 步 12 个全屏 pass；Bloom 4 级降/3 级升 + prefilter + combine）；`NormalizeMsaaSamples` 支持 1x / 2x / 4x。场景先画进 RGBA16F HDR 目标（GL 多重采样 renderbuffer `glBlitFramebuffer` resolve / VK resolve attachment），再 ping/pong 全屏 pass，末尾 present 写回调用方目标；`PostChainDesc.enabled=false` 时完整走旧 LDR 路径（逐位回归基线）。所有参数经 `SanitizePostChain` 钳制（NaN/inf 回落默认）。编辑器「设置 → 渲染设置」浮窗内的后处理段（总开关 / MSAA / 四效果勾选与参数）对应 `editor.settings.json` 的 `"post"` 段。
+- **观测与调试（M15.6）**：`render/RenderDebug.h` 定义六档 `RenderDebugView`（完全受光 / 法线 / 深度 / 阴影级联 / 光源范围 / 过绘制），宿主经 `LightStack.debugView`（→ UBO `misc.w`）与 `debugDepthRange`（→ `fogParams.w`，默认 40 m）下发；法线 / 深度 / 过绘制走着色器诊断分支并跳过阴影预通道与后处理链（过绘制逐 draw 覆盖为加性混合 + 关深度测试/写 + 关剔除，每片元 `vec3(0.1)`）；阴影级联复用 `SetDebugShadowView` 四象限通路；光源范围为编辑器 DebugDraw3D 叠加全部光源线框。`Renderer3DStats` 追加 `gpuTimingActive / gpuShadowMs / gpuSceneMs / gpuPostMs / gpuTotalMs`（GL `GL_TIME_ELAPSED` 双槽查询、VK 时间戳查询池双槽，异步读回 1–2 帧延迟）、`shadowDrawCalls / shadowTriangles`、`uboUploadBytes`、`debugView`。编辑器顶栏「设置 → 渲染设置」打开独立浮窗（`RenderSettingsPanel`，整合六档单选、阴影/后处理设置、GPU 逐 pass 毫秒条与全部计数；不参与默认停靠，可拖拽到停靠区外）；控制台 `prof render` 打印最近一帧 3D 统计（由宿主 `RegisterProfilerCommands` 注入回调）；`"render":{"debugView":0..5}` 与 `openPanels.renderSettings` 进 `editor.settings.json` 持久化（非法值回落 0，窗口可见性默认 `false`）。
+- **地形夹具与开放世界验收靶（M15.6）**：`foundation/TerrainFixture.{h,cpp}` 提供 512×512 顶点（511² 四边形 = 522,242 三角形）、世界 64 m（X/Z ∈ [-32,32]）的确定性解析高度场（起伏丘陵 + 北侧山脊 + 聚光洞穴盆地 (-11,-7) + 外缘环唇 + 远南缓坡 + 半径 5 m 中央平地广场，`TerrainHeight` / `TerrainNormal` / `MakeTerrainMeshData`）；`MeshRenderer::Primitive::Terrain`（图元名 `"terrain"`）由 `PrimitiveMeshCache::Terrain()` 共享 GPU 网格。`assets/scenes/demo_lighting.scene`（27 实体）定稿为开放世界验收靶与 M16/M17 回归基准（地形 + 角色 + 聚光洞穴 + 岩石拱门 + 木箱 + 指数雾 + 太阳级联阴影）。
 - **模型导入（M10）**：`src/assets/loaders/` 下 `IModelLoader` + 注册表（OBJ 自研解析、glTF 2.0 / GLB 走 `third_party/include/cgltf/cgltf.h` 单头），
   统一产出 `ModelData`（多子网格 / 材质 / AABB）；旁置 `<model>.import.json` 控制 `scale / normals / flipV`（对齐 Unity Model Importer 的"导入设置与资产分离"）。
   `foundation::ModelCache` 按路径缓存 GPU 聚合 `render::Model`（外部贴图走 `ResourceManager`、内嵌贴图走 `LoadTextureFromImage`），返回稳定非拥有指针；
@@ -330,7 +341,8 @@ renderer3d->EndScene();                                  // 此处统一规划�
   GL↔VK 仅 2 个像素的三角边缘差异（合批开/关均存在，属既有光栅化差异）。OBJ 与 GLB 解析出相同的 24 顶点 / 36 索引 / UV / 法线，
   验证 OBJ 的 v 翻转与 glTF 约定对齐；`assets/scenes/demo_models.scene` 在编辑器 OpenGL 下加载 7 实体、属性面板显示"模型"路径与"运行时模型: 已绑定"。
   Vulkan + 校验层 5 分钟长跑 `0 ERROR / 0 WARN / 0 validation`，退出干净。
-- 方案、里程碑与每轮实施记录见 `log/添加Vulkan图形库支持.md`。
+- 光照渲染验收（M15，2026-12-27）：M15.0–M15.6 每阶段均经 无头探针（纯 CPU 断言）+ 编辑器 `--api=opengl|vulkan` 实机走查 + `PrintWindow` 截图哈希归档；M15.6 最终走查 8 次运行（GL/VK × 地形靶 `demo_lighting.scene` 六档调试视图与 `prof render`、旧场景 `demo_post.scene` 后处理回归、`demo.scene` 2D 冒烟、`debugView` 持久化与重启恢复）全部 exit=0、0 ERROR / 0 WARN / 0 VUID。`demo_lighting.scene` 在 GL 与 VK 下逐 pass GPU 计时均有效（本机 Debug 约 阴影 0.76 ms / 场景 0.15 ms / 后处理 0.00 ms），绘制计数一致（`draw=7 三角=522494 合批前提交=22 实例化=4 批/22 实例 省=15 选光拆分=3 阴影 draw=105 三角=2612410`），VK 管线缓存条目 6；六档调试视图在双后端逐档可切、不崩。2026-12-27 验收后按用户需求修订 UI 入口：顶栏新增「设置 → 渲染设置」独立浮窗（`RenderSettingsPanel`，整合原场景视图的阴影/后处理/调试视图设置行与原底部「渲染调试」面板，可拖出停靠区），GL/VK 各 2 次走查（首次 + 重启恢复）均 exit=0、0 ERROR / 0 WARN / 0 VUID，截图 `log/shots_m15/m15_6_fix_*`（14 张，哈希见日志 §8.8.4）。2026-12-27 用户反馈阴影痤疮：诊断为**设置问题**（三项 bias 全被拉到 0，叠加级联 149.1 m / λ 0.22 放大），阴影生成逻辑无误（默认参数对照画面干净，仅恢复 bias 或仅恢复级联均可消除）；渲染设置阴影段新增「恢复默认」按钮与三项 bias 全 0 橙色警告，GL/VK 各 1 次走查 exit=0、0 ERROR / 0 WARN / 0 VUID，截图 `log/shots_m15/m15_6_fix2_*`（8 张，哈希见日志 §8.9.4）。2026-12-27 收尾审查（框架分层 / 冗余 / 实现 / GL-VK 同步）：把场景光照收集协议由 `framework/SceneLightVisitor.h` 迁至 `foundation/Lighting/LightCollector.h`（消除 foundation 反向依赖 framework），并修正 `_uid` 还原边界、VK 注释与格式等，详见 `log/光照渲染系统.md` §10；过程截图属临时测试产物已清理、不入库（SHA-256 记录保留在日志中）。逐阶段记录、缺陷修复与实机验收步骤见 `log/光照渲染系统.md`。
+- 方案、里程碑与每轮实施记录见 `log/添加Vulkan图形库支持.md`（双后端/合批/模型）与 `log/光照渲染系统.md`（M15 光照渲染，含 M15.6 实机验收步骤）。
 
 ---
 

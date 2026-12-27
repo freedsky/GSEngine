@@ -24,7 +24,29 @@ bool VKColorAttachment::IsValid() const noexcept {
     return m_Owner != nullptr && m_Owner->IsValid();
 }
 
+TextureFormat VKColorAttachment::Format() const noexcept {
+    return m_Owner != nullptr ? m_Owner->ColorFormat() : TextureFormat::RGBA8;
+}
+
 // ---- VKFramebuffer ----
+
+// ---- VKDepthAttachment ----
+
+void VKDepthAttachment::Bind(u32 slot) const {
+    GS_UNUSED(slot);
+}
+
+int VKDepthAttachment::Width() const noexcept {
+    return m_Owner != nullptr ? m_Owner->Width() : 0;
+}
+
+int VKDepthAttachment::Height() const noexcept {
+    return m_Owner != nullptr ? m_Owner->Height() : 0;
+}
+
+bool VKDepthAttachment::IsValid() const noexcept {
+    return m_Owner != nullptr && m_Owner->IsValid() && m_Owner->HasDepth();
+}
 
 VKFramebuffer::VKFramebuffer(VKContext& context, VKDevice& device) noexcept
     : m_Context(&context), m_Device(&device) {}
@@ -33,6 +55,7 @@ VKFramebuffer::~VKFramebuffer() {
     // 不能直接销毁：上一帧可能还在 GPU 上使用这些图像 / render pass / framebuffer。
     DeferDestroyResources();
     m_Attachment.reset();
+    m_DepthAttachment.reset();
     m_Context = nullptr;
     m_Device = nullptr;
 }
@@ -64,16 +87,31 @@ bool VKFramebuffer::Init(const FramebufferDesc& desc) {
         GS_LOG_ERROR("Framebuffer: 尺寸非法 ({}x{})", desc.width, desc.height);
         return false;
     }
+    if (desc.colorFormat != TextureFormat::RGBA8 && desc.colorFormat != TextureFormat::RGBA16F) {
+        GS_LOG_ERROR("Framebuffer: 不支持的颜色格式（{}；仅 RGBA8 / RGBA16F）",
+                     static_cast<int>(desc.colorFormat));
+        return false;
+    }
+    if (desc.depthSampleable && !desc.depth) {
+        GS_LOG_ERROR("Framebuffer: depthSampleable=true 需要同时 depth=true");
+        return false;
+    }
 
-    // 颜色格式对应 GL 的 GL_RGBA8 / GL_SRGB8_ALPHA8。
-    m_Format = desc.sRGB ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    // 颜色格式：RGBA8 对应 GL_RGBA8/SRGB8_ALPHA8；RGBA16F 为 HDR 目标（忽略 sRGB 标志）。
+    m_ColorFormat = desc.colorFormat;
+    if (desc.colorFormat == TextureFormat::RGBA16F) {
+        m_Format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    } else {
+        m_Format = desc.sRGB ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    }
 
     // 离屏图像既要作颜色附件写入（render pass），又要作 blit 源给 Presenter；
     // 缺任何一项都会在首次使用时出错，提前查清并给出明确原因。
     VkFormatProperties formatProps{};
     vkGetPhysicalDeviceFormatProperties(m_Context->PhysicalDevice(), m_Format, &formatProps);
     const VkFormatFeatureFlags need =
-        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
+        (desc.sampleable ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT : 0u);
     if ((formatProps.optimalTilingFeatures & need) != need) {
         GS_LOG_ERROR("Framebuffer: 设备格式 {} 不支持离屏颜色附件 + Blit 源"
                      "（optimalTilingFeatures 0x{:X}）",
@@ -84,18 +122,30 @@ bool VKFramebuffer::Init(const FramebufferDesc& desc) {
     // 可选深度附件（3D 需要；depth=false 时保持 M4–M6 的单颜色附件布局）。
     m_UseDepth = desc.depth;
     m_Sampleable = desc.sampleable;
+    m_DepthSampleable = desc.depthSampleable && desc.depth;
     if (m_UseDepth) {
         m_DepthFormat = PickDepthFormat();
         if (m_DepthFormat == VK_FORMAT_UNDEFINED) {
             return false;
         }
+        if (m_DepthSampleable) {
+            VkFormatProperties depthProps{};
+            vkGetPhysicalDeviceFormatProperties(m_Context->PhysicalDevice(), m_DepthFormat,
+                                                &depthProps);
+            if ((depthProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) == 0) {
+                GS_LOG_ERROR("Framebuffer: 深度格式 {} 不支持采样", FormatName(m_DepthFormat));
+                return false;
+            }
+        }
     }
 
     // 附件包装只建一次：Resize 后指针保持稳定，Width/Height 委托给本对象自动跟随。
     m_Attachment = std::make_shared<VKColorAttachment>(*this);
+    m_DepthAttachment = std::make_shared<VKDepthAttachment>(*this);
     if (!CreateResources(desc.width, desc.height)) {
         DeferDestroyResources();
         m_Attachment.reset();
+        m_DepthAttachment.reset();
         return false;
     }
 
@@ -226,13 +276,17 @@ bool VKFramebuffer::CreateResources(int width, int height) {
         if (m_UseDepth) {
             attachments[1].format = m_DepthFormat;
             attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
-            // 深度只做遮挡测试，不被采样/回读：storeOp DONT_CARE；loadOp CLEAR 清到 1.0。
+            // 深度只做遮挡测试时 storeOp DONT_CARE（不可采样）；depthSampleable 时需保留内容
+            // 并转到只读布局供后续 pass 采样。
             attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-            attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            attachments[1].storeOp = m_DepthSampleable ? VK_ATTACHMENT_STORE_OP_STORE
+                                                       : VK_ATTACHMENT_STORE_OP_DONT_CARE;
             attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
             attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
             attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-            attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            attachments[1].finalLayout = m_DepthSampleable
+                                             ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                             : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
             depthRef.attachment = 1;
             depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -243,6 +297,10 @@ bool VKFramebuffer::CreateResources(int width, int height) {
             dependency.dstStageMask |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
             dependency.dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            if (m_DepthSampleable) {
+                dependency.srcStageMask |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                dependency.srcAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+            }
         }
 
         VkRenderPassCreateInfo passInfo{};
@@ -319,7 +377,8 @@ bool VKFramebuffer::CreateResources(int width, int height) {
         depthInfo.arrayLayers = 1;
         depthInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         depthInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-        depthInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        depthInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                          (m_DepthSampleable ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
         depthInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         depthInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 

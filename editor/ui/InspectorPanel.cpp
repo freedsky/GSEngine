@@ -367,9 +367,9 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
             if (m_TrackComponent && m_TrackEntity == entity.id && m_TrackTypeName == typeName) {
                 FlushComponentTracking(ctx); // 先提交该组件上未落栈的字段编辑
             }
-            const std::string before = gs::SceneSerializer::SaveToString(*ctx.scene);
+            const std::string before = gs::SceneSerializer::SaveToString(*ctx.scene, true);
             if (PropertyRegistry::Get().RemoveComponent(entity, typeName)) {
-                const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+                const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene, true);
                 ctx.undo.Push(std::make_unique<SceneStructureCommand>(
                     *ctx.scene, &ctx.engine.resources, "移除组件 " + typeName, before, after));
                 GS_LOG_INFO("编辑器: 实体 '{}' 移除组件 {}", entity.name, typeName);
@@ -383,7 +383,7 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
         const std::string typeName = m_PendingAddType;
         m_PendingAddType.clear();
         if (editable) {
-            const std::string before = gs::SceneSerializer::SaveToString(*ctx.scene);
+            const std::string before = gs::SceneSerializer::SaveToString(*ctx.scene, true);
             std::unique_ptr<gs::Component> component =
                 gs::SceneSerializer::CreateComponent(typeName);
             if (component != nullptr) {
@@ -392,7 +392,7 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
                     // 新挂的 MeshRenderer/带资源组件立刻回填网格/纹理指针，避免首帧不显示。
                     SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
                 }
-                const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+                const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene, true);
                 ctx.undo.Push(std::make_unique<SceneStructureCommand>(
                     *ctx.scene, &ctx.engine.resources, "添加组件 " + typeName, before, after));
                 GS_LOG_INFO("编辑器: 实体 '{}' 添加组件 {}", entity.name, typeName);

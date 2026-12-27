@@ -11,9 +11,13 @@
 #include "editor/ui/SceneGizmo.h"
 #include "foundation/DebugDraw.h"
 #include "foundation/DebugDraw3D.h"
+#include "foundation/Lighting/CascadedShadow.h"
 #include "foundation/TextRenderer.h"
 #include "render/Camera2D.h"
 #include "render/Camera3D.h"
+#include "render/PostProcess.h"
+#include "render/RenderDebug.h"
+#include "render/Renderer3D.h"
 
 namespace gs {
 class Entity;
@@ -88,12 +92,54 @@ public:
     // 恢复上次会话的相机（同时把当前场景代次记为已见，避免首帧被"切场景自动重置视角"冲掉）。
     void ApplyCameraState(glm::vec2 position, float zoom, unsigned long long loadSerial);
 
+    // ---- 每物体光源上限 K（M15.2，控制台 light.k 命令）----
+    // maxLights = 0 恢复后端默认（GL=3 / VK 探测 4..7）；非 0 钳制到 [1, 后端上限]。
+    void SetLightBudgetOverride(unsigned int maxLights);
+    [[nodiscard]] unsigned int MaxLightsPerObject() const;
+    [[nodiscard]] unsigned int CurrentLightBudget() const;
+
+    // ---- 阴影设置（M15.3.5，编辑器滑条 / EditorSettings 持久化）----
+    void SetShadowSettings(const gs::ShadowSettings& settings) noexcept { m_ShadowSettings = settings; }
+    [[nodiscard]] const gs::ShadowSettings& GetShadowSettings() const noexcept {
+        return m_ShadowSettings;
+    }
+    void SetShadowDebugView(bool enabled) noexcept { m_ShadowDebugView = enabled; }
+    [[nodiscard]] bool ShadowDebugView() const noexcept { return m_ShadowDebugView; }
+    // 级联分界带可视化（3D 视图线框：远平面 + 尾部混合带），与四象限深度图开关独立。
+    void SetCascadeDebugView(bool enabled) noexcept { m_CascadeDebugView = enabled; }
+    [[nodiscard]] bool CascadeDebugView() const noexcept { return m_CascadeDebugView; }
+
+    // ---- 后处理链设置（M15.5，渲染设置浮窗 / EditorSettings 持久化）----
+    // enabled=false 为默认值（旧 LDR 直渲染路径逐位回归）；曝光只作为无 AmbientLight 时的兜底值，
+    // 场景存在 AmbientLight 时生效曝光由 AmbientLight.exposure 覆盖（不改写这里的值）。
+    void SetPostChainDesc(const gs::PostChainDesc& desc) noexcept { m_PostDesc = desc; }
+    [[nodiscard]] const gs::PostChainDesc& GetPostChainDesc() const noexcept { return m_PostDesc; }
+
+    // ---- 渲染调试视图（M15.6，渲染设置浮窗单选，EditorSettings 持久化）----
+    // 六档 RenderDebugView；非法值回落 Lit。仅作用于 3D 段（UI 3D 渲染器恒 Lit）。
+    void SetRenderDebugView(gs::RenderDebugView view) noexcept {
+        m_RenderDebugView = gs::NormalizeRenderDebugView(view);
+    }
+    [[nodiscard]] gs::RenderDebugView GetRenderDebugView() const noexcept {
+        return m_RenderDebugView;
+    }
+    // 深度调试视图归一化距离（米，默认 40；fogParams.w 写入，0 附近钳制为 40）。
+    void SetDebugDepthRange(float range) noexcept {
+        m_DebugDepthRange = range > 0.001f ? range : 40.0f;
+    }
+    [[nodiscard]] float GetDebugDepthRange() const noexcept { return m_DebugDepthRange; }
+
+    // ---- 3D 渲染统计（M15.6：逐 pass GPU 计时 / 计数扩展，最近一个完整帧）----
+    // 每次 RenderScene 的 3D 段 EndScene 后拷出（面板隐藏/无 3D 段时保留上次值）。
+    [[nodiscard]] const gs::Renderer3DStats& Stats() const noexcept { return m_LastStats; }
+
 private:
     bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
     void DrawGrid();
     void DrawSelectionOverlay(EditorContext& ctx);
     void DrawPhysicsDebug(EditorContext& ctx);
     void DrawPhysicsDebug3D(EditorContext& ctx);
+    void DrawLightDebug3D(EditorContext& ctx, bool allLights);
     void DrawMeshSelectionBox3D(EditorContext& ctx);
     void DrawUIEditOverlays(EditorContext& ctx);
     // 每帧按视图模式/播放态更新 m_Camera3D（场景相机优先（仅 3D 播放态）→ 轨道/固定兜底）。
@@ -131,6 +177,19 @@ private:
     // 物理碰撞体线框：2D 段（DebugDraw）/ 3D 段（DebugDraw3D）各自每帧 Begin/End。
     gs::DebugDraw m_DebugDraw;
     gs::DebugDraw3D m_DebugDraw3D;
+
+    // M15.3 阴影参数（运行时滑条可调，OnDetach 写回 editor.settings.json）与 Shadow 调试档。
+    gs::ShadowSettings m_ShadowSettings;
+    bool m_ShadowDebugView = false;
+    bool m_CascadeDebugView = false;
+
+    // M15.5 后处理链（运行时工具栏可调，OnDetach 写回 editor.settings.json）。
+    gs::PostChainDesc m_PostDesc;
+
+    // M15.6 渲染调试视图与最近一帧 3D 统计（渲染设置浮窗 / prof render 读）。
+    gs::RenderDebugView m_RenderDebugView = gs::RenderDebugView::Lit;
+    float m_DebugDepthRange = 40.0f;
+    gs::Renderer3DStats m_LastStats;
 
     // Draw 记录面板可用区（像素取整）→ 下一帧 RenderScene 使用；≤0 表示面板不可见。
     int m_PendingWidth = 0;

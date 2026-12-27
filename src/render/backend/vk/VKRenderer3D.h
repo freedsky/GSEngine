@@ -12,15 +12,18 @@ namespace gs {
 
 class IRenderer3D;
 struct ShaderSource;
+struct Renderer3DPostShaders;
 
 namespace vk {
 
 class VKContext;
 class VKDevice;
 
-[[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(VKContext& context, VKDevice& device,
-                                                            const ShaderSource& meshShader,
-                                                            const ShaderSource* instancedShader);
+[[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(
+    VKContext& context, VKDevice& device, const ShaderSource& meshShader,
+    const ShaderSource* instancedShader, const ShaderSource* shadowDepthShader = nullptr,
+    const ShaderSource* shadowDebugShader = nullptr,
+    const Renderer3DPostShaders* postShaders = nullptr);
 
 } // namespace vk
 } // namespace gs

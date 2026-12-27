@@ -10,7 +10,7 @@ namespace gs::editor {
 // 字段：
 //   lastScene  上次打开/保存的场景路径（相对 assets/ 或绝对路径；空串 = 无）
 //   camera     场景视图相机 {pos:[x,y], zoom}
-//   openPanels 五个面板的可见性（视图菜单勾选状态）
+//   openPanels 六个面板/窗口的可见性（视图菜单五项 + 设置菜单的渲染设置浮窗）
 //
 // 读取失败/文件不存在都返回默认值，不崩、不阻断启动；写入失败只记 WARN。
 struct EditorSettings {
@@ -26,6 +26,38 @@ struct EditorSettings {
     bool showSceneView = true;
     bool showProject = true;
     bool showConsole = true;
+    bool showRenderSettings = false; // M15.6 修订：渲染设置浮窗（设置 → 渲染设置）
+
+    // M15.3 阴影（「设置 → 渲染设置」浮窗可调，JSON 段 "shadows"）
+    float shadowMaxDistance = 40.0f;
+    float shadowSplitLambda = 0.75f;
+    float shadowBlendFraction = 0.10f;
+    float shadowDepthBias = 0.0012f;
+    float shadowSlopeBias = 0.0025f;
+    float shadowNormalBias = 0.02f;
+    bool shadowDebugView = false;
+    bool shadowCascadeView = false;
+
+    // M15.5 后处理链（「设置 → 渲染设置」浮窗可调，JSON 段 "post"）
+    bool postEnabled = false;            // 总开关：默认关 = 旧 LDR 直渲染路径
+    int postMsaa = 1;                    // 1 / 2 / 4
+    bool postBloomEnabled = true;
+    float postBloomThreshold = 1.0f;
+    float postBloomSoftKnee = 0.5f;
+    float postBloomIntensity = 0.5f;
+    bool postTonemapEnabled = true;
+    float postExposure = 1.0f;           // 无 AmbientLight 时的曝光兜底（有则取组件 exposure）
+    bool postGradingEnabled = true;
+    float postLift[3] = {0.0f, 0.0f, 0.0f};
+    float postGamma[3] = {1.0f, 1.0f, 1.0f};
+    float postGain[3] = {1.0f, 1.0f, 1.0f};
+    float postVignetteIntensity = 0.0f;
+    float postVignetteSoftness = 0.5f;
+    bool postFxaaEnabled = true;
+    float postFxaaEdgeThreshold = 0.125f;
+
+    // M15.6 渲染调试视图档位（RenderDebugView 整数值 0..5，越界回落 0=Lit；JSON 段 "render"）
+    int renderDebugView = 0;
 
     // 从 path 读取；文件不存在 → 默认值（静默）；解析失败 → 默认值 + WARN。
     [[nodiscard]] static EditorSettings Load(const std::string& path);

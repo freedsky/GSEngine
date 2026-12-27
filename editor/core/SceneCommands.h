@@ -59,7 +59,9 @@ private:
 
     gs::Scene* m_Scene = nullptr;
     gs::ResourceManager* m_Resources = nullptr; // 可空（无窗口单测）：跳过纹理回填
-    EntityId m_Entity{};
+    // 存运行时身份 uid（不是 EntityId）：结构命令整场景快照重载后实体句柄会重排，
+    // 但快照里的 "_uid" 会还原 uid，撤销/重做仍能找回同一实体（M15.3 验收修复）。
+    u64 m_EntityUid = 0;
     std::string m_TypeName;
     nlohmann::json m_Before;
     nlohmann::json m_After;
@@ -73,7 +75,9 @@ private:
 //   Redo = LoadFromString(after) 同理。
 // 取舍：O(场景大小) 文本序列化（基础版几十~几百实体无感），换来 100% 不漏字段
 // （组件专有字段、父子关系、实体顺序）且不依赖任何 Clone() 新接口。
-// 注意：应用后 EntityId 全部重新分配 —— 调用方需 Prune/Clear 选中（EditorActions 负责）。
+// EntityId 在整场重载后全部重排，但快照带 "_uid" 字段还原 Entity::uid：其余命令存的是
+// uid（ResolveCommandUid），所以结构撤销/重做后仍能定位同一实体、可继续撤销更早的历史。
+// 选中集仍只存 EntityId（会失效）—— 调用方需 Prune/Clear 选中（EditorActions 负责）。
 class SceneStructureCommand final : public Command {
 public:
     SceneStructureCommand(gs::Scene& scene, gs::ResourceManager* resources,
@@ -113,7 +117,7 @@ private:
     void Apply(const std::string& name);
 
     gs::Scene* m_Scene = nullptr;
-    EntityId m_Entity{};
+    u64 m_EntityUid = 0;
     std::string m_Before;
     std::string m_After;
     std::string m_Name;
@@ -136,7 +140,7 @@ private:
     void Apply(bool active);
 
     gs::Scene* m_Scene = nullptr;
-    EntityId m_Entity{};
+    u64 m_EntityUid = 0;
     bool m_Before = true;
     bool m_After = true;
     std::string m_Name;
@@ -159,10 +163,14 @@ private:
     void Apply(const TransformValues& values);
 
     gs::Scene* m_Scene = nullptr;
-    EntityId m_Entity{};
+    u64 m_EntityUid = 0;
     TransformValues m_Before;
     TransformValues m_After;
     std::string m_Name;
 };
+
+// 构造函数里把 EntityId 解析成 Entity::uid 的小助手（定义在 SceneCommands.cpp；
+// 找不到实体时返回 0，命令退化为空操作）。
+[[nodiscard]] u64 ResolveCommandUid(gs::Scene& scene, EntityId entity);
 
 } // namespace gs::editor

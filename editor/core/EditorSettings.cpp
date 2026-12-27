@@ -1,5 +1,6 @@
 #include "editor/core/EditorSettings.h"
 
+#include <algorithm>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -76,6 +77,76 @@ EditorSettings EditorSettings::Load(const std::string& path) {
         settings.showSceneView = ReadBool(panels, "sceneView", true);
         settings.showProject = ReadBool(panels, "project", true);
         settings.showConsole = ReadBool(panels, "console", true);
+        settings.showRenderSettings = ReadBool(panels, "renderSettings", false);
+    }
+
+    if (const auto it = root.find("render"); it != root.end() && it->is_object()) {
+        const nlohmann::json& render = *it;
+        const int view = static_cast<int>(ReadFloat(render, "debugView", 0.0f));
+        settings.renderDebugView = (view >= 0 && view < 6) ? view : 0;
+    }
+
+    if (const auto it = root.find("shadows"); it != root.end() && it->is_object()) {
+        const nlohmann::json& shadows = *it;
+        settings.shadowMaxDistance =
+            std::clamp(ReadFloat(shadows, "maxDistance", 40.0f), 1.0f, 500.0f);
+        settings.shadowSplitLambda =
+            std::clamp(ReadFloat(shadows, "splitLambda", 0.75f), 0.0f, 1.0f);
+        settings.shadowBlendFraction =
+            std::clamp(ReadFloat(shadows, "blendFraction", 0.10f), 0.0f, 0.9f);
+        settings.shadowDepthBias =
+            std::clamp(ReadFloat(shadows, "depthBias", 0.0012f), 0.0f, 0.05f);
+        settings.shadowSlopeBias =
+            std::clamp(ReadFloat(shadows, "slopeBias", 0.0025f), 0.0f, 0.1f);
+        settings.shadowNormalBias =
+            std::clamp(ReadFloat(shadows, "normalBias", 0.02f), 0.0f, 1.0f);
+        settings.shadowDebugView = ReadBool(shadows, "debugView", false);
+        settings.shadowCascadeView = ReadBool(shadows, "cascadeView", false);
+    }
+
+    if (const auto it = root.find("post"); it != root.end() && it->is_object()) {
+        const nlohmann::json& post = *it;
+        settings.postEnabled = ReadBool(post, "enabled", false);
+        const int samples = static_cast<int>(ReadFloat(post, "msaaSamples", 1.0f));
+        settings.postMsaa = samples >= 4 ? 4 : (samples >= 2 ? 2 : 1);
+        settings.postBloomEnabled = ReadBool(post, "bloomEnabled", true);
+        settings.postBloomThreshold =
+            std::clamp(ReadFloat(post, "bloomThreshold", 1.0f), 0.0f, 64.0f);
+        settings.postBloomSoftKnee =
+            std::clamp(ReadFloat(post, "bloomSoftKnee", 0.5f), 0.0f, 1.0f);
+        settings.postBloomIntensity =
+            std::clamp(ReadFloat(post, "bloomIntensity", 0.5f), 0.0f, 16.0f);
+        settings.postTonemapEnabled = ReadBool(post, "tonemapEnabled", true);
+        settings.postExposure = std::clamp(ReadFloat(post, "exposure", 1.0f), 0.01f, 16.0f);
+        settings.postGradingEnabled = ReadBool(post, "gradingEnabled", true);
+        const float defaults[3][3] = {{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+        float* targets[3] = {settings.postLift, settings.postGamma, settings.postGain};
+        const float lo[3] = {-1.0f, 0.05f, 0.0f};
+        const float hi[3] = {1.0f, 8.0f, 8.0f};
+        const char* keys[3] = {"lift", "gamma", "gain"};
+        for (int i = 0; i < 3; ++i) {
+            if (const auto git = post.find(keys[i]); git != post.end() && git->is_array() &&
+                                                      git->size() >= 3 &&
+                                                      (*git)[0].is_number() &&
+                                                      (*git)[1].is_number() &&
+                                                      (*git)[2].is_number()) {
+                for (int c = 0; c < 3; ++c) {
+                    targets[i][c] = std::clamp((*git)[static_cast<std::size_t>(c)].get<float>(),
+                                               lo[i], hi[i]);
+                }
+            } else {
+                for (int c = 0; c < 3; ++c) {
+                    targets[i][c] = defaults[i][c];
+                }
+            }
+        }
+        settings.postVignetteIntensity =
+            std::clamp(ReadFloat(post, "vignetteIntensity", 0.0f), 0.0f, 1.0f);
+        settings.postVignetteSoftness =
+            std::clamp(ReadFloat(post, "vignetteSoftness", 0.5f), 0.0f, 1.0f);
+        settings.postFxaaEnabled = ReadBool(post, "fxaaEnabled", true);
+        settings.postFxaaEdgeThreshold =
+            std::clamp(ReadFloat(post, "fxaaEdgeThreshold", 0.125f), 0.0f, 1.0f);
     }
     return settings;
 }
@@ -96,7 +167,42 @@ bool EditorSettings::Save(const std::string& path) const {
     panels["sceneView"] = showSceneView;
     panels["project"] = showProject;
     panels["console"] = showConsole;
+    panels["renderSettings"] = showRenderSettings;
     root["openPanels"] = std::move(panels);
+
+    nlohmann::json render = nlohmann::json::object();
+    render["debugView"] = renderDebugView;
+    root["render"] = std::move(render);
+
+    nlohmann::json shadows = nlohmann::json::object();
+    shadows["maxDistance"] = shadowMaxDistance;
+    shadows["splitLambda"] = shadowSplitLambda;
+    shadows["blendFraction"] = shadowBlendFraction;
+    shadows["depthBias"] = shadowDepthBias;
+    shadows["slopeBias"] = shadowSlopeBias;
+    shadows["normalBias"] = shadowNormalBias;
+    shadows["debugView"] = shadowDebugView;
+    shadows["cascadeView"] = shadowCascadeView;
+    root["shadows"] = std::move(shadows);
+
+    nlohmann::json post = nlohmann::json::object();
+    post["enabled"] = postEnabled;
+    post["msaaSamples"] = postMsaa;
+    post["bloomEnabled"] = postBloomEnabled;
+    post["bloomThreshold"] = postBloomThreshold;
+    post["bloomSoftKnee"] = postBloomSoftKnee;
+    post["bloomIntensity"] = postBloomIntensity;
+    post["tonemapEnabled"] = postTonemapEnabled;
+    post["exposure"] = postExposure;
+    post["gradingEnabled"] = postGradingEnabled;
+    post["lift"] = nlohmann::json::array({postLift[0], postLift[1], postLift[2]});
+    post["gamma"] = nlohmann::json::array({postGamma[0], postGamma[1], postGamma[2]});
+    post["gain"] = nlohmann::json::array({postGain[0], postGain[1], postGain[2]});
+    post["vignetteIntensity"] = postVignetteIntensity;
+    post["vignetteSoftness"] = postVignetteSoftness;
+    post["fxaaEnabled"] = postFxaaEnabled;
+    post["fxaaEdgeThreshold"] = postFxaaEdgeThreshold;
+    root["post"] = std::move(post);
 
     const std::string text = root.dump(2);
     if (!gs::FileSystem::WriteText(path, text)) {

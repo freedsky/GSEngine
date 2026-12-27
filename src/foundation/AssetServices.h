@@ -30,6 +30,7 @@ public:
     [[nodiscard]] const Model* LoadModel(std::string_view path);
     [[nodiscard]] const Mesh* PrimitiveBox();
     [[nodiscard]] const Mesh* PrimitivePlane();
+    [[nodiscard]] const Mesh* PrimitiveTerrain(); // M15.6 地形夹具网格（TerrainFixture）
 
     [[nodiscard]] AssetRegistry& Registry() noexcept { return m_Registry; }
     [[nodiscard]] const AssetRegistry& Registry() const noexcept { return m_Registry; }

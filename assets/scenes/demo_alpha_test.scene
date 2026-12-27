@@ -1,0 +1,472 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "active": true,
+      "components": [
+        {
+          "clearColor": [
+            0.04,
+            0.05,
+            0.08,
+            1.0
+          ],
+          "far": 100.0,
+          "fovY": 55.0,
+          "near": 0.1,
+          "orthoSize": 120.0,
+          "priority": 0,
+          "projection": "perspective",
+          "type": "Camera"
+        }
+      ],
+      "id": 1,
+      "name": "Camera",
+      "tag": "",
+      "transform": {
+        "euler": [
+          -0.32,
+          0.0,
+          0.0
+        ],
+        "parent": 0,
+        "pos": [
+          0.0,
+          2.6,
+          7.2
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "exposure": 1.0,
+          "fogColor": [
+            0.18,
+            0.22,
+            0.3
+          ],
+          "fogDensity": 0.02,
+          "fogEnd": 38.0,
+          "fogMode": "none",
+          "fogStart": 14.0,
+          "skyEquator": [
+            0.42,
+            0.46,
+            0.52
+          ],
+          "skyGround": [
+            0.22,
+            0.21,
+            0.2
+          ],
+          "skyIntensity": 0.5,
+          "skyZenith": [
+            0.3,
+            0.4,
+            0.62
+          ],
+          "type": "AmbientLight"
+        }
+      ],
+      "id": 2,
+      "name": "AmbientSky",
+      "tag": "lighting",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "castShadow": false,
+          "color": [
+            1.0,
+            0.96,
+            0.88
+          ],
+          "importantBias": 10,
+          "intensity": 1.25,
+          "lightType": "sun",
+          "range": 10.0,
+          "spotInner": 12.0,
+          "spotOuter": 20.0,
+          "type": "Light"
+        }
+      ],
+      "id": 3,
+      "name": "Sun",
+      "tag": "lighting",
+      "transform": {
+        "euler": [
+          -0.72,
+          0.62,
+          0.0
+        ],
+        "parent": 0,
+        "pos": [
+          0.0,
+          6.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            12.0,
+            1.0,
+            12.0
+          ],
+          "color": [
+            0.52,
+            0.56,
+            0.48,
+            1.0
+          ],
+          "texture": "models/crate.png"
+        }
+      ],
+      "id": 4,
+      "name": "Ground",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "rot": 0.0
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "box",
+          "size": [
+            1.5,
+            1.5,
+            1.5
+          ],
+          "color": [
+            0.72,
+            0.42,
+            0.32,
+            1.0
+          ],
+          "texture": ""
+        }
+      ],
+      "id": 5,
+      "name": "Cube_Solid",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          0.75,
+          -2.9
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "rot": 0.0
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            2.3,
+            1.0,
+            2.3
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "texture": "textures/leaf_alpha.png",
+          "alphaTest": true
+        }
+      ],
+      "id": 6,
+      "name": "CrossPlant_L_A",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          -2.5,
+          1.15,
+          0.3
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "euler": [
+          1.5707963,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            2.3,
+            1.0,
+            2.3
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "texture": "textures/leaf_alpha.png",
+          "alphaTest": true
+        }
+      ],
+      "id": 7,
+      "name": "CrossPlant_L_B",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          -2.5,
+          1.15,
+          0.3
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "euler": [
+          1.5707963,
+          1.5707963,
+          0.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            2.5,
+            1.0,
+            2.5
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "texture": "textures/leaf_alpha.png",
+          "alphaTest": true
+        }
+      ],
+      "id": 8,
+      "name": "CrossPlant_M_A",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          1.25,
+          -0.2
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "euler": [
+          1.5707963,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            2.5,
+            1.0,
+            2.5
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "texture": "textures/leaf_alpha.png",
+          "alphaTest": true
+        }
+      ],
+      "id": 9,
+      "name": "CrossPlant_M_B",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          1.25,
+          -0.2
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "euler": [
+          1.5707963,
+          1.5707963,
+          0.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            2.2,
+            1.0,
+            2.2
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "texture": "textures/leaf_alpha.png",
+          "alphaTest": true
+        }
+      ],
+      "id": 10,
+      "name": "CrossPlant_R_A",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          2.5,
+          1.1,
+          0.2
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "euler": [
+          1.5707963,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "type": "MeshRenderer",
+          "primitive": "plane",
+          "size": [
+            2.2,
+            1.0,
+            2.2
+          ],
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "texture": "textures/leaf_alpha.png",
+          "alphaTest": true
+        }
+      ],
+      "id": 11,
+      "name": "CrossPlant_R_B",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          2.5,
+          1.1,
+          0.2
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "euler": [
+          1.5707963,
+          1.5707963,
+          0.0
+        ]
+      }
+    }
+  ]
+}

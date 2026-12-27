@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace gs {
@@ -207,6 +208,21 @@ public:
         }
     }
 
+    void SetUniformBlock(std::string_view blockName, u32 binding) override {
+        if (m_Program == 0) {
+            return;
+        }
+        const std::string key{blockName};
+        const GLuint index = glGetUniformBlockIndex(m_Program, key.c_str());
+        if (index == GL_INVALID_INDEX) {
+            if (m_WarnedBlocks.insert(key).second) {
+                GS_LOG_WARN("Shader '{}' 中不存在 uniform block: {}", m_Name, key);
+            }
+            return;
+        }
+        glUniformBlockBinding(m_Program, index, binding);
+    }
+
 private:
     int Location(std::string_view name) {
         if (m_Program == 0) {
@@ -231,6 +247,7 @@ private:
     GLuint m_Program = 0;
     std::string m_Name;
     std::unordered_map<std::string, int> m_Locations;
+    std::unordered_set<std::string> m_WarnedBlocks;
 };
 
 GLShader::GLShader(const ShaderSource& source) : m_Name(source.name) {

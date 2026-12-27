@@ -35,9 +35,27 @@ public:
     [[nodiscard]] int Width() const noexcept override;
     [[nodiscard]] int Height() const noexcept override;
     [[nodiscard]] bool IsValid() const noexcept override;
+    [[nodiscard]] TextureFormat Format() const noexcept override;
 
     // 离屏颜色附件的存储由 render pass 写，不接受 CPU 像素上传
     //（与 GL 的 ColorAttachmentTexture 同样的拒绝语义）。
+    bool Upload(const Image&) override { return false; }
+
+    [[nodiscard]] const VKFramebuffer* Owner() const noexcept { return m_Owner; }
+
+private:
+    VKFramebuffer* m_Owner = nullptr;
+};
+
+class VKDepthAttachment final : public ITexture {
+public:
+    explicit VKDepthAttachment(VKFramebuffer& owner) noexcept : m_Owner(&owner) {}
+
+    void Bind(u32 slot) const override;
+    [[nodiscard]] int Width() const noexcept override;
+    [[nodiscard]] int Height() const noexcept override;
+    [[nodiscard]] bool IsValid() const noexcept override;
+    [[nodiscard]] TextureFormat Format() const noexcept override { return TextureFormat::Depth32F; }
     bool Upload(const Image&) override { return false; }
 
     [[nodiscard]] const VKFramebuffer* Owner() const noexcept { return m_Owner; }
@@ -66,6 +84,9 @@ public:
     bool Resize(int width, int height) override;
 
     [[nodiscard]] const ITexture* ColorAttachment() const override;
+    [[nodiscard]] const ITexture* DepthAttachment() const noexcept override {
+        return m_UseDepth ? m_DepthAttachment.get() : nullptr;
+    }
     // 仅在本 FBO 的离屏 pass 当前处于打开状态时清深度（1.0）；没有深度附件时无操作。
     void ClearDepth() const override;
     [[nodiscard]] bool HasDepth() const noexcept override {
@@ -73,6 +94,7 @@ public:
     }
     [[nodiscard]] int Width() const noexcept override { return m_Width; }
     [[nodiscard]] bool Sampleable() const noexcept { return m_Sampleable; }
+    [[nodiscard]] TextureFormat ColorFormat() const noexcept { return m_ColorFormat; }
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
     [[nodiscard]] bool IsValid() const noexcept override;
 
@@ -98,8 +120,10 @@ private:
 
     VkFormat m_Format = VK_FORMAT_R8G8B8A8_UNORM;
     VkFormat m_DepthFormat = VK_FORMAT_UNDEFINED;
+    TextureFormat m_ColorFormat = TextureFormat::RGBA8;
     bool m_UseDepth = false;
     bool m_Sampleable = false; // true：颜色附件 pass 结束转 SHADER_READ_ONLY，供 ImGui 采样
+    bool m_DepthSampleable = false; // true：深度附件用可采样图像 + 只读布局
 
     VkRenderPass m_RenderPass = VK_NULL_HANDLE;
     VkFramebuffer m_Framebuffer = VK_NULL_HANDLE;
@@ -112,6 +136,7 @@ private:
     VmaAllocation m_DepthAllocation = VK_NULL_HANDLE;
 
     std::shared_ptr<VKColorAttachment> m_Attachment;
+    std::shared_ptr<VKDepthAttachment> m_DepthAttachment;
     int m_Width = 0;
     int m_Height = 0;
 };

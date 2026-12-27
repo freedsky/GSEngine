@@ -13,6 +13,7 @@
 #include "editor/ui/ImGuiBackend.h"
 #include "editor/ui/InspectorPanel.h"
 #include "editor/ui/ProjectPanel.h"
+#include "editor/ui/RenderSettingsPanel.h"
 #include "editor/ui/SceneViewPanel.h"
 
 namespace gs::editor {
@@ -71,6 +72,7 @@ private:
     SceneViewPanel m_SceneViewPanel;
     ProjectPanel m_ProjectPanel;
     ConsolePanel m_ConsolePanel;
+    RenderSettingsPanel m_RenderSettingsPanel; // M15.6 修订：渲染设置浮窗（设置 → 渲染设置）
 };
 
 } // namespace gs::editor

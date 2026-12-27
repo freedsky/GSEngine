@@ -6,6 +6,8 @@
 #include <glm/glm.hpp>
 
 #include "core/Types.h"
+#include "render/LightSelection.h"
+#include "render/Material.h"
 
 namespace gs {
 
@@ -36,14 +38,19 @@ struct PendingMeshDraw {
     Rect uv{0.0f, 0.0f, 1.0f, 1.0f}; // UV 子矩形（UI 文本逐字形）；场景网格默认整图
     u32 order = 0;                       // 实体创建序（保留给排序策略/调试）
     u64 sequence = 0;                    // 提交序（稳定排序 tie-breaker）
+    bool receiveLight = true;            // M15.1.4：false = 无光照（不参与实例化合批）
+    LightSelection selection{};          // M15.2：该物体选中的本地光下标（同一批必须一致）
+    MaterialDesc material{};             // M15.4：逐 draw 管线状态 + alpha test（默认不透明）
 };
 
-// 一批同 (mesh, texture) 的绘制（一个 GPU draw）。instances.size() == 1 时渲染器走
-// 原逐物体管线；>= 2 走实例化管线。批键即"绘制状态签名"：mesh + texture（tint 进了
-// 实例属性，所以不同 tint 仍可合批；将来材质参数上浮时再加字段）。
+// 一批同 (mesh, texture, selection) 的绘制（一个 GPU draw）。instances.size() == 1 时
+// 渲染器走原逐物体管线；>= 2 走实例化管线。批键即"绘制状态签名"：
+//   M11：mesh + texture（tint 进实例属性）；
+//   M15.2：再并入选光集合 selection（材质系统落地前，它是 per-draw 状态差异的主要来源）。
 struct MeshBatch {
     const Mesh* mesh = nullptr;
     const ITexture* texture = nullptr;
+    LightSelection selection{};
     std::vector<MeshInstance> instances;
 };
 
@@ -53,6 +60,7 @@ struct BatchBuildResult {
     std::size_t submitted = 0;           // 有效提交数（= 实例总数）
     std::size_t instancedBatches = 0;    // 走实例化管线的批次数（size >= 2）
     std::size_t instancedInstances = 0;  // 走实例化管线的实例总数
+    std::size_t lightSplitBatches = 0;   // 仅因选光不同而多拆出的分组数（同 mesh/texture 的第 2+ 选光组）
 };
 
 // 实例缓冲的上传布局：所有可实例化批的实例数据拼成一整块，一次上传；
@@ -66,8 +74,10 @@ struct InstanceUploadPlan {
 
 // 纯 CPU 的 3D 自动合批规划器（不依赖 GPU / 后端，可确定性单测）。
 //
-// 语义（M11，当前全部为不透明深度测试绘制）：
-//   - 按 (mesh, texture) 分组，组顺序 = 首次出现顺序，组内实例保持提交顺序；
+// 语义（M15.2，当前全部为不透明深度测试绘制）：
+//   - 按 (mesh, texture, selection) 分组，组顺序 = 首次出现顺序，组内实例保持提交顺序；
+//   - selection 不同（同 mesh/texture 但所选本地光不同）必须拆批，拆出的额外组数记入
+//     BatchBuildResult::lightSplitBatches；
 //   - 不透明绘制下重排不影响深度测试结果；将来的透明阶段需要"保序合批"，
 //     由调用方按连续同键分段后再交给这里（策略不写死在这里）；
 //   - 每组按 maxInstancesPerBatch 拆批（超限自动分块，与 2D 超单批自动冲批一致）；

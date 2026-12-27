@@ -16,10 +16,12 @@ class IRenderer3D;
 class IVertexBuffer;
 class IIndexBuffer;
 class IVertexArray;
+class IUniformBuffer;
 struct Image;
 struct TextureDesc;
 struct FramebufferDesc;
 struct ShaderSource;
+struct Renderer3DPostShaders;
 enum class BufferUsage : u8;
 
 // OpenGL 后端（backend/gl/）的内部创建函数。
@@ -32,15 +34,21 @@ namespace gl {
 
 [[nodiscard]] std::unique_ptr<IDevice> CreateDevice();
 [[nodiscard]] std::shared_ptr<ITexture> CreateTexture(const Image& image, const TextureDesc& desc);
+[[nodiscard]] std::shared_ptr<ITexture> CreateEmptyTexture(int width, int height,
+                                                           const TextureDesc& desc);
 [[nodiscard]] std::unique_ptr<IShader> CreateShader(const ShaderSource& source);
 [[nodiscard]] std::unique_ptr<IFramebuffer> CreateFramebuffer(const FramebufferDesc& desc);
 [[nodiscard]] std::unique_ptr<IPresenter> CreatePresenter();
 [[nodiscard]] std::unique_ptr<IRenderer2D> CreateRenderer2D(const ShaderSource& spriteShader);
-[[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader,
-                                                            const ShaderSource* instancedShader);
+[[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(
+    const ShaderSource& meshShader, const ShaderSource* instancedShader,
+    const ShaderSource* shadowDepthShader = nullptr,
+    const ShaderSource* shadowDebugShader = nullptr,
+    const Renderer3DPostShaders* postShaders = nullptr);
 [[nodiscard]] std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage);
 [[nodiscard]] std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage);
 [[nodiscard]] std::shared_ptr<IVertexArray> CreateVertexArray();
+[[nodiscard]] std::shared_ptr<IUniformBuffer> CreateUniformBuffer(u32 sizeBytes, BufferUsage usage);
 
 } // namespace gl
 

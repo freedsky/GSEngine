@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include "core/Types.h"
+#include "render/Material.h"
 #include "render/Sprite.h"
 
 namespace gs {
@@ -24,6 +25,10 @@ struct MeshDrawItem {
     const ITexture* texture = nullptr;
     glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
     u32 order = 0;
+    bool receiveLight = true;   // M15.1.4：false = 无光照（tint 原色）
+    // M15.4：材质（管线状态 + alpha test）。默认不透明材质，旧消费方不读它即可保持原行为；
+    // 宿主要分流三队列时按 ClassifyQueue(item.material) 分桶（opaque / alphaTest / translucent）。
+    MaterialDesc material{};
 };
 
 // ---- ISceneDrawVisitor ------------------------------------------------------

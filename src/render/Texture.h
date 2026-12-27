@@ -22,6 +22,18 @@ enum class TextureWrap : u8 {
     ClampToEdge,
 };
 
+// 纹理内部格式（M15.0）：阴影/后处理/HDR 目标需要非 RGBA8 存储。
+//   RGBA8    — 旧路径默认（sRGB 时建 SRGB8_ALPHA8）
+//   RGBA16F  — HDR 颜色目标
+//   R16F     — 单通道半浮点（bloom/后处理中间目标）
+//   Depth32F — 深度纹理（配合 compare 采样做硬件 PCF）
+enum class TextureFormat : u8 {
+    RGBA8,
+    RGBA16F,
+    R16F,
+    Depth32F,
+};
+
 struct TextureDesc {
     // 0 表示使用 Image 的尺寸。
     // 非 0 时必须与 Image 一致（M1 只支持整图上传）；
@@ -33,6 +45,11 @@ struct TextureDesc {
     TextureWrap wrap = TextureWrap::ClampToEdge;
     bool mipmap = false;
     bool sRGB = false;   // 2D 像素图默认不走 sRGB，避免颜色变灰
+
+    // M15.0 扩展（旧默认值 = RGBA8 单层非 compare，与 M14 路径逐项一致）。
+    TextureFormat format = TextureFormat::RGBA8;
+    int layers = 1;       // >1 创建 TEXTURE_2D_ARRAY（层数 1..256）
+    bool compare = false; // 深度比较采样（sampler2DShadow；仅 Depth32F 有意义）
 };
 
 // GPU 纹理接口。上层只依赖它，不认识 GLuint。
@@ -53,6 +70,8 @@ public:
     [[nodiscard]] virtual int Width() const noexcept = 0;
     [[nodiscard]] virtual int Height() const noexcept = 0;
     [[nodiscard]] virtual bool IsValid() const noexcept = 0;
+    [[nodiscard]] virtual int Layers() const noexcept { return 1; }
+    [[nodiscard]] virtual TextureFormat Format() const noexcept { return TextureFormat::RGBA8; }
 
     // 图形后端的原生纹理标识（OpenGL：GLuint 纹理名；Vulkan：当前返回 0，编辑器
     // 的 Vulkan 对接留到 M5）。只给需要直接与图形 API 打交道的集成层用
@@ -82,5 +101,11 @@ protected:
 // 失败返回 nullptr；原因由实现写入日志。
 [[nodiscard]] std::shared_ptr<ITexture> CreateTexture(const Image& image,
                                                       const TextureDesc& desc = {});
+
+// 创建无 CPU 初始数据的纹理（M15.0）：用于阴影图/HDR 中间目标/数组纹理。
+// width/height 必须 > 0；desc.width/height 被忽略（以参数为准）。
+// 支持 RGBA8 / RGBA16F / R16F / Depth32F、layers>=1（数组）、compare（深度比较）。
+[[nodiscard]] std::shared_ptr<ITexture> CreateEmptyTexture(int width, int height,
+                                                           const TextureDesc& desc = {});
 
 } // namespace gs

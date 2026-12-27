@@ -153,6 +153,9 @@
     <ClCompile Include="src\foundation\PrimitiveMeshCache.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
+    <ClCompile Include="src\foundation\TerrainFixture.cpp">
+      <Filter>foundation</Filter>
+    </ClCompile>
     <ClCompile Include="src\foundation\ModelCache.cpp">
       <Filter>foundation</Filter>
     </ClCompile>
@@ -504,6 +507,9 @@
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\PrimitiveMeshCache.h">
+      <Filter>foundation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\foundation\TerrainFixture.h">
       <Filter>foundation</Filter>
     </ClInclude>
     <ClInclude Include="src\foundation\ModelCache.h">
@@ -1433,4 +1439,30 @@
       <Filter>第三方</Filter>
     </ClCompile>
   </ItemGroup>
-</Project>
+<ItemGroup>
+    <ClCompile Include="src\foundation\Lighting\CascadedShadow.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\Lighting\LightingAssembler.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\Lighting\LightSelector.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\framework\Light.cpp"><Filter>framework</Filter></ClCompile>
+    <ClCompile Include="src\framework\AmbientLight.cpp"><Filter>framework</Filter></ClCompile>
+    <ClCompile Include="src\render\backend\gl\GLUniformBuffer.cpp"><Filter>render\backend\gl</Filter></ClCompile>
+    <ClCompile Include="src\render\backend\vk\VKUniformBuffer.cpp"><Filter>render\backend\vk</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\render\UniformBuffer.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\LightData.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\LightSelection.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\Material.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\PipelineCache.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\PostProcess.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\RenderDebug.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\render\RenderQueue.h"><Filter>render</Filter></ClInclude>
+    <ClInclude Include="src\foundation\Lighting\CascadedShadow.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\Lighting\LightingAssembler.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\Lighting\LightSelector.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\framework\Light.h"><Filter>framework</Filter></ClInclude>
+    <ClInclude Include="src\framework\AmbientLight.h"><Filter>framework</Filter></ClInclude>
+    <ClInclude Include="src\foundation\Lighting\LightCollector.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\render\backend\vk\VKUniformBuffer.h"><Filter>render\backend\vk</Filter></ClInclude>
+  </ItemGroup>
+  </Project>

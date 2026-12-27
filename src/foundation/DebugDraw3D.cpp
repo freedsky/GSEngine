@@ -58,7 +58,12 @@ void DebugDraw3D::Line(const glm::vec3& from, const glm::vec3& to, const glm::ve
     model[2] = glm::vec4{dir * length, 0.0f};
     model[3] = glm::vec4{(from + to) * 0.5f, 1.0f};
     // 3D 渲染器不透明绘制（alpha 不参与混合），只传 rgb。
-    m_Renderer->DrawMesh(*m_Mesh, model, nullptr, glm::vec4{color.r, color.g, color.b, 1.0f});
+    if (m_Unlit) {
+        m_Renderer->DrawMeshUnlit(*m_Mesh, model, nullptr,
+                                  glm::vec4{color.r, color.g, color.b, 1.0f});
+    } else {
+        m_Renderer->DrawMesh(*m_Mesh, model, nullptr, glm::vec4{color.r, color.g, color.b, 1.0f});
+    }
     ++m_Submitted;
 }
 

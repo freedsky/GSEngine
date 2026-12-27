@@ -9,6 +9,7 @@
 #include "render/Renderer3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
+#include "render/UniformBuffer.h"
 #include "render/backend/gl/GLBackend.h"
 #include "render/backend/vk/VKBackend.h"
 
@@ -87,6 +88,11 @@ std::shared_ptr<ITexture> CreateTexture(const Image& image, const TextureDesc& d
     return backend != nullptr ? backend->CreateTexture(image, desc) : nullptr;
 }
 
+std::shared_ptr<ITexture> CreateEmptyTexture(int width, int height, const TextureDesc& desc) {
+    IGraphicsBackend* backend = RequireActive("CreateEmptyTexture");
+    return backend != nullptr ? backend->CreateEmptyTexture(width, height, desc) : nullptr;
+}
+
 std::unique_ptr<IShader> CreateShader(const ShaderSource& source) {
     IGraphicsBackend* backend = RequireActive("CreateShader");
     return backend != nullptr ? backend->CreateShader(source) : nullptr;
@@ -118,6 +124,35 @@ std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader,
     return backend != nullptr ? backend->CreateRenderer3D(meshShader, &instancedShader) : nullptr;
 }
 
+std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader,
+                                              const ShaderSource& instancedShader,
+                                              const Renderer3DShadowShaders& shadowShaders) {
+    IGraphicsBackend* backend = RequireActive("CreateRenderer3D");
+    return backend != nullptr
+               ? backend->CreateRenderer3D(meshShader, &instancedShader, shadowShaders.depth,
+                                           shadowShaders.debug)
+               : nullptr;
+}
+
+std::unique_ptr<IRenderer3D> CreateRenderer3D(const ShaderSource& meshShader,
+                                              const ShaderSource& instancedShader,
+                                              const Renderer3DShadowShaders& shadowShaders,
+                                              const Renderer3DPostShaders& postShaders) {
+    IGraphicsBackend* backend = RequireActive("CreateRenderer3D");
+    return backend != nullptr
+               ? backend->CreateRenderer3D(meshShader, &instancedShader, shadowShaders.depth,
+                                           shadowShaders.debug, &postShaders)
+               : nullptr;
+}
+
+std::unique_ptr<IRenderer3D> IGraphicsBackend::CreateRenderer3D(
+    const ShaderSource& meshShader, const ShaderSource* instancedShader,
+    const ShaderSource* shadowDepthShader, const ShaderSource* shadowDebugShader,
+    const Renderer3DPostShaders* postShaders) {
+    (void)postShaders;
+    return CreateRenderer3D(meshShader, instancedShader, shadowDepthShader, shadowDebugShader);
+}
+
 std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) {
     IGraphicsBackend* backend = RequireActive("CreateVertexBuffer");
     return backend != nullptr ? backend->CreateVertexBuffer(usage) : nullptr;
@@ -131,6 +166,11 @@ std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage) {
 std::shared_ptr<IVertexArray> CreateVertexArray() {
     IGraphicsBackend* backend = RequireActive("CreateVertexArray");
     return backend != nullptr ? backend->CreateVertexArray() : nullptr;
+}
+
+std::shared_ptr<IUniformBuffer> CreateUniformBuffer(u32 sizeBytes, BufferUsage usage) {
+    IGraphicsBackend* backend = RequireActive("CreateUniformBuffer");
+    return backend != nullptr ? backend->CreateUniformBuffer(sizeBytes, usage) : nullptr;
 }
 
 } // namespace gs

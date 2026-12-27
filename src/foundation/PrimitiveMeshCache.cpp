@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include "core/Log.h"
+#include "foundation/TerrainFixture.h"
 #include "render/Mesh.h"
 
 namespace gs {
@@ -13,6 +14,7 @@ namespace {
 struct PrimitiveMeshCacheStorage {
     std::shared_ptr<Mesh> box;
     std::shared_ptr<Mesh> plane;
+    std::shared_ptr<Mesh> terrain;
 };
 
 PrimitiveMeshCacheStorage& Storage() {
@@ -37,6 +39,14 @@ std::shared_ptr<Mesh> CreateUnitPlane() {
     return mesh;
 }
 
+std::shared_ptr<Mesh> CreateTerrain() {
+    auto mesh = Mesh::Create(MakeTerrainMeshData());
+    if (mesh == nullptr) {
+        GS_LOG_WARN("PrimitiveMeshCache: 地形夹具网格创建失败（图形后端是否已就绪？）");
+    }
+    return mesh;
+}
+
 } // namespace
 
 const Mesh* PrimitiveMeshCache::Box() {
@@ -55,10 +65,19 @@ const Mesh* PrimitiveMeshCache::Plane() {
     return storage.plane.get();
 }
 
+const Mesh* PrimitiveMeshCache::Terrain() {
+    PrimitiveMeshCacheStorage& storage = Storage();
+    if (storage.terrain == nullptr) {
+        storage.terrain = CreateTerrain();
+    }
+    return storage.terrain.get();
+}
+
 void PrimitiveMeshCache::Clear() {
     PrimitiveMeshCacheStorage& storage = Storage();
     storage.box.reset();
     storage.plane.reset();
+    storage.terrain.reset();
 }
 
 } // namespace gs

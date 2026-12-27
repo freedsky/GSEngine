@@ -141,6 +141,15 @@ void VKDevice::BeginFrame() {
     m_PassFormat = VK_FORMAT_UNDEFINED;
     m_PassHasDepth = false;
     m_FrameHadRenderPass = false;
+
+    // M15.6：帧录制起步（尚未开任何 render pass）回调，供渲染器录制时间戳查询池重置等
+    // 必须在 render pass 之外执行的命令。
+    if (m_FrameBeginRecorder) {
+        const VkCommandBuffer cmd = m_Context->CommandBuffer();
+        if (cmd != VK_NULL_HANDLE) {
+            m_FrameBeginRecorder(cmd);
+        }
+    }
 }
 
 void VKDevice::EndFrame() {
@@ -284,6 +293,11 @@ bool VKDevice::BeginOffscreenPass(VkRenderPass pass, VkFormat format,
     m_ActivePass = pass;
     m_PassFormat = format;
     m_PassHasDepth = hasDepth;
+    m_PassFramebuffer = framebuffer;
+    m_PassClearCount = clearValueCount > 2 ? 2 : clearValueCount;
+    for (u32 i = 0; i < m_PassClearCount; ++i) {
+        m_PassClearValues[i] = clearValues[i];
+    }
     m_FrameHadRenderPass = true;
 
     // 与 GLFramebuffer::Bind 的 glViewport(0,0,w,h) 等价：把设备视口改成 FBO 尺寸。
@@ -306,6 +320,70 @@ void VKDevice::EndOffscreenPass() {
     m_ActivePass = VK_NULL_HANDLE;
     m_PassFormat = VK_FORMAT_UNDEFINED;
     m_PassHasDepth = false;
+}
+
+void VKDevice::SuspendActivePass() {
+    if (!m_InFrame || !m_PassOpen || m_Context == nullptr) {
+        return;
+    }
+    const VkCommandBuffer cmd = m_Context->CommandBuffer();
+    if (cmd != VK_NULL_HANDLE) {
+        vkCmdEndRenderPass(cmd);
+    }
+    m_Suspended.valid = true;
+    m_Suspended.isDefault = m_PassIsDefault;
+    m_Suspended.pass = m_ActivePass;
+    m_Suspended.framebuffer = m_PassFramebuffer;
+    m_Suspended.format = m_PassFormat;
+    m_Suspended.extent = m_PassExtent;
+    m_Suspended.hasDepth = m_PassHasDepth;
+    m_Suspended.clearCount = m_PassClearCount;
+    for (u32 i = 0; i < 2; ++i) {
+        m_Suspended.clearValues[i] = m_PassClearValues[i];
+    }
+    m_Suspended.viewport = m_Viewport;
+    m_PassOpen = false;
+    m_PassIsDefault = false;
+    m_ActivePass = VK_NULL_HANDLE;
+    m_PassFormat = VK_FORMAT_UNDEFINED;
+    m_PassHasDepth = false;
+    m_PassFramebuffer = VK_NULL_HANDLE;
+    m_PassClearCount = 0;
+}
+
+bool VKDevice::ResumeSuspendedPass() {
+    if (!m_InFrame || m_Context == nullptr || !m_Suspended.valid || m_PassOpen) {
+        return false;
+    }
+    const VkCommandBuffer cmd = m_Context->CommandBuffer();
+    if (cmd == VK_NULL_HANDLE) {
+        return false;
+    }
+    VkRenderPassBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    beginInfo.renderPass = m_Suspended.pass;
+    beginInfo.framebuffer = m_Suspended.framebuffer;
+    beginInfo.renderArea.offset = {0, 0};
+    beginInfo.renderArea.extent = m_Suspended.extent;
+    beginInfo.clearValueCount = m_Suspended.clearCount;
+    beginInfo.pClearValues = m_Suspended.clearValues;
+    vkCmdBeginRenderPass(cmd, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+
+    m_PassOpen = true;
+    m_PassIsDefault = m_Suspended.isDefault;
+    m_PassExtent = m_Suspended.extent;
+    m_ActivePass = m_Suspended.pass;
+    m_PassFormat = m_Suspended.format;
+    m_PassHasDepth = m_Suspended.hasDepth;
+    m_PassFramebuffer = m_Suspended.framebuffer;
+    m_PassClearCount = m_Suspended.clearCount;
+    for (u32 i = 0; i < 2; ++i) {
+        m_PassClearValues[i] = m_Suspended.clearValues[i];
+    }
+    m_Viewport = m_Suspended.viewport;
+    ApplyViewportAndScissor(m_Suspended.extent);
+    m_Suspended.valid = false;
+    return true;
 }
 
 void VKDevice::EndActivePass() {
@@ -500,6 +578,9 @@ bool VKDevice::BeginDefaultPass(const VkClearValue& clearValue) {
     m_ActivePass = m_DefaultPass;
     m_PassFormat = swapchain->Format();
     m_PassHasDepth = false;   // 交换链默认 pass 只有颜色附件
+    m_PassFramebuffer = m_DefaultFramebuffers[m_ImageIndex];
+    m_PassClearCount = 1;
+    m_PassClearValues[0] = clearValue;
     m_FrameHadRenderPass = true;
 
     // GL 的 glViewport 是立即状态；Vulkan 的 viewport/scissor 是动态状态，只能在 pass 内设置，

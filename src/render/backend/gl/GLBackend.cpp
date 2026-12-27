@@ -10,6 +10,7 @@
 #include "render/Renderer3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
+#include "render/UniformBuffer.h"
 #include "render/backend/gl/GLInternal.h"
 
 #include <memory>
@@ -56,6 +57,11 @@ std::shared_ptr<ITexture> GLBackend::CreateTexture(const Image& image, const Tex
     return gl::CreateTexture(image, desc);
 }
 
+std::shared_ptr<ITexture> GLBackend::CreateEmptyTexture(int width, int height,
+                                                        const TextureDesc& desc) {
+    return gl::CreateEmptyTexture(width, height, desc);
+}
+
 std::unique_ptr<IShader> GLBackend::CreateShader(const ShaderSource& source) {
     return gl::CreateShader(source);
 }
@@ -77,6 +83,14 @@ std::unique_ptr<IRenderer3D> GLBackend::CreateRenderer3D(const ShaderSource& mes
     return gl::CreateRenderer3D(meshShader, instancedShader);
 }
 
+std::unique_ptr<IRenderer3D> GLBackend::CreateRenderer3D(
+    const ShaderSource& meshShader, const ShaderSource* instancedShader,
+    const ShaderSource* shadowDepthShader, const ShaderSource* shadowDebugShader,
+    const Renderer3DPostShaders* postShaders) {
+    return gl::CreateRenderer3D(meshShader, instancedShader, shadowDepthShader,
+                                shadowDebugShader, postShaders);
+}
+
 std::shared_ptr<IVertexBuffer> GLBackend::CreateVertexBuffer(BufferUsage usage) {
     return gl::CreateVertexBuffer(usage);
 }
@@ -87,6 +101,10 @@ std::shared_ptr<IIndexBuffer> GLBackend::CreateIndexBuffer(BufferUsage usage) {
 
 std::shared_ptr<IVertexArray> GLBackend::CreateVertexArray() {
     return gl::CreateVertexArray();
+}
+
+std::shared_ptr<IUniformBuffer> GLBackend::CreateUniformBuffer(u32 sizeBytes, BufferUsage usage) {
+    return gl::CreateUniformBuffer(sizeBytes, usage);
 }
 
 } // namespace gs

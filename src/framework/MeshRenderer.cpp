@@ -19,6 +19,8 @@ const char* MeshRenderer::PrimitiveName(Primitive primitive) noexcept {
     switch (primitive) {
         case Primitive::Plane:
             return "plane";
+        case Primitive::Terrain:
+            return "terrain";
         case Primitive::Box:
         default:
             return "box";
@@ -47,6 +49,18 @@ void MeshRenderer::ToJson(nlohmann::json& out) const {
     }
     const float colorValues[4] = {color.r, color.g, color.b, color.a};
     component_detail::WriteFloats(out, "color", colorValues, 4);
+    if (!receiveLight) {
+        out["receiveLight"] = false;
+    }
+    if (alphaTest) {
+        out["alphaTest"] = true;
+        if (alphaCutoff != 0.5f) {
+            out["alphaCutoff"] = alphaCutoff;
+        }
+    }
+    if (translucent) {
+        out["translucent"] = true;
+    }
 }
 
 bool MeshRenderer::FromJson(const nlohmann::json& in) {
@@ -63,6 +77,8 @@ bool MeshRenderer::FromJson(const nlohmann::json& in) {
                 primitive = Primitive::Box;
             } else if (value == "plane") {
                 primitive = Primitive::Plane;
+            } else if (value == "terrain") {
+                primitive = Primitive::Terrain;
             } else {
                 if (!g_LoggedUnknownPrimitive) {
                     g_LoggedUnknownPrimitive = true;
@@ -91,6 +107,21 @@ bool MeshRenderer::FromJson(const nlohmann::json& in) {
     if (component_detail::ReadFloats(in, "color", colorValues, 4)) {
         color = glm::vec4{colorValues[0], colorValues[1], colorValues[2], colorValues[3]};
     }
+    receiveLight = true;
+    component_detail::ReadBool(in, "receiveLight", receiveLight);
+    alphaTest = false;
+    component_detail::ReadBool(in, "alphaTest", alphaTest);
+    alphaCutoff = 0.5f;
+    if (alphaTest) {
+        component_detail::ReadFloat(in, "alphaCutoff", alphaCutoff);
+    }
+    if (alphaCutoff < 0.0f) {
+        alphaCutoff = 0.0f;
+    } else if (alphaCutoff > 1.0f) {
+        alphaCutoff = 1.0f;
+    }
+    translucent = false;
+    component_detail::ReadBool(in, "translucent", translucent);
     return true;
 }
 

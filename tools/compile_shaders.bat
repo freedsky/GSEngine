@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal EnableExtensions
 
 rem ============================================================================
-rem 重新编译 Vulkan 着色器：assets\shaders\vk\{sprite,mesh}.{vert,frag} -> *.spv
+rem 重新编译 Vulkan 着色器：assets\shaders\vk\{sprite,mesh,mesh_instanced,shadowdepth,shadowdebug,ui,post*}.{vert,frag} -> *.spv
 rem
 rem 需要本机已安装 Vulkan SDK（提供 Bin\glslc.exe）。
 rem 构建 GSEngine 本身**不需要**这个脚本，也不需要 SDK：
@@ -47,10 +47,27 @@ if errorlevel 1 exit /b 1
 "%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\mesh_instanced.frag" -o "%ROOT%\assets\shaders\vk\mesh_instanced.frag.spv"
 if errorlevel 1 exit /b 1
 
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\shadowdepth.vert" -o "%ROOT%\assets\shaders\vk\shadowdepth.vert.spv"
+if errorlevel 1 exit /b 1
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\shadowdepth.frag" -o "%ROOT%\assets\shaders\vk\shadowdepth.frag.spv"
+if errorlevel 1 exit /b 1
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\shadowdebug.vert" -o "%ROOT%\assets\shaders\vk\shadowdebug.vert.spv"
+if errorlevel 1 exit /b 1
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\shadowdebug.frag" -o "%ROOT%\assets\shaders\vk\shadowdebug.frag.spv"
+if errorlevel 1 exit /b 1
+
 "%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\ui.vert" -o "%ROOT%\assets\shaders\vk\ui.vert.spv"
 if errorlevel 1 exit /b 1
 "%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\ui.frag" -o "%ROOT%\assets\shaders\vk\ui.frag.spv"
 if errorlevel 1 exit /b 1
+
+rem M15.5 后处理链：共用 post.vert + post_<effect>.frag
+"%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\post.vert" -o "%ROOT%\assets\shaders\vk\post.vert.spv"
+if errorlevel 1 exit /b 1
+for %%F in (post_prefilter post_down post_up post_combine post_tonemap post_grading post_fxaa post_present) do (
+    "%GLSLC%" --target-env=vulkan1.1 -O "%ROOT%\assets\shaders\vk\%%F.frag" -o "%ROOT%\assets\shaders\vk\%%F.frag.spv"
+    if errorlevel 1 exit /b 1
+)
 echo.
-echo 完成：已更新 assets\shaders\vk\sprite、mesh、mesh_instanced 与 ui 的 .spv
+echo 完成：已更新 assets\shaders\vk\sprite、mesh、mesh_instanced、shadowdepth、shadowdebug、ui 与 post 系列 .spv
 endlocal

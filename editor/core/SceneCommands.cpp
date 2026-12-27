@@ -14,6 +14,11 @@
 
 namespace gs::editor {
 
+u64 ResolveCommandUid(gs::Scene& scene, EntityId entity) {
+    const gs::Entity* found = scene.Find(entity);
+    return found != nullptr ? found->uid : 0;
+}
+
 // ---- TransformValues --------------------------------------------------------
 
 TransformValues TransformValues::Capture(const gs::Transform& transform) {
@@ -45,7 +50,7 @@ ComponentFieldCommand::ComponentFieldCommand(gs::Scene& scene, gs::ResourceManag
                                              std::string displayName)
     : m_Scene(&scene),
       m_Resources(resources),
-      m_Entity(entity),
+      m_EntityUid(ResolveCommandUid(scene, entity)),
       m_TypeName(std::move(typeName)),
       m_Before(std::move(before)),
       m_After(std::move(after)),
@@ -55,7 +60,7 @@ void ComponentFieldCommand::Apply(const nlohmann::json& data) {
     if (m_Scene == nullptr) {
         return;
     }
-    gs::Entity* entity = m_Scene->Find(m_Entity);
+    gs::Entity* entity = m_Scene->FindByUid(m_EntityUid);
     if (entity == nullptr) {
         GS_LOG_WARN("撤销/重做: 找不到实体（组件 '{}' 的字段命令已忽略）", m_TypeName);
         return;
@@ -131,7 +136,7 @@ void SceneStructureCommand::Redo() {
 EntityNameCommand::EntityNameCommand(gs::Scene& scene, EntityId entity, std::string before,
                                      std::string after, std::string displayName)
     : m_Scene(&scene),
-      m_Entity(entity),
+      m_EntityUid(ResolveCommandUid(scene, entity)),
       m_Before(std::move(before)),
       m_After(std::move(after)),
       m_Name(std::move(displayName)) {}
@@ -140,7 +145,7 @@ void EntityNameCommand::Apply(const std::string& name) {
     if (m_Scene == nullptr) {
         return;
     }
-    if (gs::Entity* entity = m_Scene->Find(m_Entity); entity != nullptr) {
+    if (gs::Entity* entity = m_Scene->FindByUid(m_EntityUid); entity != nullptr) {
         entity->name = name;
     }
 }
@@ -158,7 +163,7 @@ void EntityNameCommand::Redo() {
 EntityActiveCommand::EntityActiveCommand(gs::Scene& scene, EntityId entity, bool before,
                                          bool after, std::string displayName)
     : m_Scene(&scene),
-      m_Entity(entity),
+      m_EntityUid(ResolveCommandUid(scene, entity)),
       m_Before(before),
       m_After(after),
       m_Name(std::move(displayName)) {}
@@ -167,7 +172,7 @@ void EntityActiveCommand::Apply(bool active) {
     if (m_Scene == nullptr) {
         return;
     }
-    if (gs::Entity* entity = m_Scene->Find(m_Entity); entity != nullptr) {
+    if (gs::Entity* entity = m_Scene->FindByUid(m_EntityUid); entity != nullptr) {
         entity->active = active;
     }
 }
@@ -185,7 +190,7 @@ void EntityActiveCommand::Redo() {
 TransformCommand::TransformCommand(gs::Scene& scene, EntityId entity, TransformValues before,
                                    TransformValues after, std::string displayName)
     : m_Scene(&scene),
-      m_Entity(entity),
+      m_EntityUid(ResolveCommandUid(scene, entity)),
       m_Before(before),
       m_After(after),
       m_Name(std::move(displayName)) {}
@@ -194,7 +199,7 @@ void TransformCommand::Apply(const TransformValues& values) {
     if (m_Scene == nullptr) {
         return;
     }
-    if (gs::Entity* entity = m_Scene->Find(m_Entity); entity != nullptr) {
+    if (gs::Entity* entity = m_Scene->FindByUid(m_EntityUid); entity != nullptr) {
         values.ApplyTo(entity->transform);
     }
 }

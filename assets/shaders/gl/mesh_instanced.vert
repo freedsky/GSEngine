@@ -1,6 +1,6 @@
 #version 330 core
 
-// 3D 实例化网格顶点着色器（OpenGL 版，M11）。
+// 3D 实例化网格顶点着色器（OpenGL 版，M11 / M15.1）。
 // 与 assets/shaders/vk/mesh_instanced.vert 逐行对应：
 //   - 顶点属性 0/1/2 来自 Mesh（position/normal/uv），与 mesh.vert 一致；
 //   - 实例属性 3..6 = model 矩阵的 4 列（GLM 列主序），7 = tint；由实例缓冲每实例步进一次
@@ -20,6 +20,7 @@ uniform mat4 u_ViewProjection;
 
 out vec3 v_Normal;
 out vec2 v_UV;
+out vec3 v_WorldPos;
 out vec4 v_Tint;
 
 void main() {
@@ -29,5 +30,6 @@ void main() {
     // 与 mesh.vert 同口径：MVP 约定等比缩放，mat3(model) 足以变换法线。
     v_Normal = mat3(model) * a_Normal;
     v_UV = a_UV;
+    v_WorldPos = world.xyz;
     v_Tint = a_Tint;
 }

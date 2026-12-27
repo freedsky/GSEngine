@@ -56,6 +56,7 @@ struct EditorContext {
     bool showSceneView = true;
     bool showProject = true;
     bool showConsole = true;
+    bool showRenderSettings = false; // M15.6 修订：渲染设置浮窗（设置菜单开关；默认隐藏，首次从菜单打开）
 
     // ---- M3 交互请求与状态（EditorActions 置位、面板/模态框消费）----
     bool requestNewConfirm = false; // 弹「未保存修改，放弃并新建？」

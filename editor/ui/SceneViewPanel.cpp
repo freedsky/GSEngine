@@ -5,6 +5,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <array>
 #include <vector>
 
 #include "imgui.h"
@@ -15,12 +16,16 @@
 #include "editor/core/ScenePicking.h"
 #include "editor/ui/EditorLayout.h"
 #include "editor/ui/ImGuiBackend.h"
+#include "foundation/Lighting/LightingAssembler.h"
 #include "foundation/Renderer2DFactory.h"
 #include "foundation/Renderer3DFactory.h"
 #include "framework/Camera.h"
+#include "framework/Light.h"
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneDrawVisitor.h"
+#include "foundation/Lighting/LightCollector.h"
+#include "render/LightData.h"
 #include "render/Camera3D.h"
 #include "render/Device.h"
 #include "render/GraphicsBackend.h"
@@ -387,10 +392,16 @@ void DrawOrientationGizmo(ImDrawList* dl, bool is3D, const gs::Camera3D& camera3
 // 「3D 段 → 2D 段」分遍提交（BeginScene/EndScene 配对与绘制顺序全在宿主侧）。
 struct SceneViewCollector final : gs::ISceneDrawVisitor {
     std::vector<gs::Sprite> sprites;
+    // meshes 保留全部网格（旧消费方兼容：提交顺序不变）；
+    // queues 按三队列（不透明 / alpha test 遮罩 / 半透明）分桶（M15.4：追加字段驱动）。
     std::vector<gs::MeshDrawItem> meshes;
+    std::array<std::vector<gs::MeshDrawItem>, 3> queues;
 
     void VisitSprite(const gs::Sprite& sprite) override { sprites.push_back(sprite); }
-    void VisitMesh(const gs::MeshDrawItem& item) override { meshes.push_back(item); }
+    void VisitMesh(const gs::MeshDrawItem& item) override {
+        meshes.push_back(item);
+        queues[static_cast<std::size_t>(gs::ClassifyQueue(item.material))].push_back(item);
+    }
 };
 
 } // namespace
@@ -412,6 +423,7 @@ void SceneViewPanel::Init(EditorContext& ctx) {
     if (m_Renderer3D == nullptr) {
         GS_LOG_ERROR("场景视图: 3D 渲染器创建失败（着色器错误见上方日志），3D 网格将不显示");
     }
+
     // E6.1：世界空间 UI 的 3D 渲染器（无光照 + alpha + 共享深度）+ 单位四边形。
     m_UiRenderer3D = gs::CreateUIRenderer3D();
     if (m_UiRenderer3D == nullptr) {
@@ -462,6 +474,20 @@ void SceneViewPanel::ResetView() {
     m_LookDragging = false;
     m_FlySpeed = 6.0f;
     m_Gizmo.CancelDrag();
+}
+
+void SceneViewPanel::SetLightBudgetOverride(unsigned int maxLights) {
+    if (m_Renderer3D != nullptr) {
+        m_Renderer3D->SetLightBudget(maxLights);
+    }
+}
+
+unsigned int SceneViewPanel::MaxLightsPerObject() const {
+    return m_Renderer3D != nullptr ? m_Renderer3D->MaxLightsPerObject() : 0u;
+}
+
+unsigned int SceneViewPanel::CurrentLightBudget() const {
+    return m_Renderer3D != nullptr ? m_Renderer3D->LightBudget() : 0u;
 }
 
 glm::vec3 SceneViewPanel::ComputeOrbitPosition() const {
@@ -675,6 +701,17 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     gs::gui::UISystem::BeginFrame(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
 
     const bool view3D = (m_ViewMode == ViewMode::ThreeD);
+    // M15.3/M15.6：Shadow 四象限调试档只在 3D 视图生效（2D 视图不展示级联图）；
+    // 调试视图档位转发给 3D 渲染器（Normals/Depth/Overdraw 走着色器诊断分支并跳过阴影/后处理，
+    // ShadowCascades 复用四象限叠加通路）。
+    const gs::RenderDebugView debugView = m_RenderDebugView;
+    const bool shadowOverlay = (m_ShadowDebugView ||
+                                debugView == gs::RenderDebugView::ShadowCascades) &&
+                               view3D;
+    if (m_Renderer3D != nullptr) {
+        m_Renderer3D->SetRenderDebugView(debugView);
+        m_Renderer3D->SetDebugShadowView(shadowOverlay);
+    }
     if (m_NeedResetView) {
         // 重置视角 / 切场景：3D 轨道相机也回默认参数（2D 相机在下面复位）。
         m_OrbitTarget = glm::vec3{0.0f, 0.0f, 0.0f};
@@ -733,6 +770,16 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     // 3D 段：先于 2D 精灵提交（本期限制：2D 精灵与网格分遍绘制、不共享深度测试，
     // 2D 精灵永远浮在 3D 网格之上；网格本身在 2D 网格之后提交，覆盖其下的网格线）。
     // EndScene 已约定恢复 2D 状态（深度关、混合开），失败/无网格时整段跳过。
+    // M15.2：3D 视图中选中 Light 时始终画范围可视化（与物理线框开关解耦）。
+    const gs::Entity* selectedEntity = ctx.scene->Find(ctx.selection.Primary());
+    const gs::Light* selectedLight =
+        (view3D && selectedEntity != nullptr && selectedEntity->active)
+            ? selectedEntity->Get<gs::Light>()
+            : nullptr;
+    // M15.6 LightRanges 档：画全部活动 Light 的范围线框（选中 Light 仍保留）。
+    const bool showAllLightRanges = (debugView == gs::RenderDebugView::LightRanges);
+    const bool lightDebugActive = selectedLight != nullptr || showAllLightRanges;
+    m_DebugDraw3D.SetEnabled(ctx.physicsWireframeVisible || lightDebugActive || shadowOverlay);
     bool has3DDebugDrawables = false;
     if (m_DebugDraw3D.IsEnabled()) {
         ctx.scene->ForEachEntity([&](gs::Entity& entity) {
@@ -745,19 +792,61 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
             }
         });
     }
-    if (m_Renderer3D != nullptr && (!collector.meshes.empty() || has3DDebugDrawables)) {
+    if (m_Renderer3D != nullptr &&
+        (!collector.meshes.empty() || has3DDebugDrawables || lightDebugActive ||
+         shadowOverlay)) {
         m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
-        m_Renderer3D->BeginScene(m_Camera3D);
-        for (const gs::MeshDrawItem& item : collector.meshes) {
-            if (item.mesh == nullptr) {
-                continue; // 网格尚未回填（无图形后端/缓存创建失败）
+        // M15.1：场景光照组件 → LightStack → 3D 渲染器（无组件时 Assembler 给兼容默认光）。
+        // M15.3：宿主按当前相机计算级联矩阵/切分/混合带与 bias 后写入 LightStack.shadows。
+        gs::LightCollector lightCollector;
+        ctx.scene->CollectLights(lightCollector);
+        gs::LightStack lightStack = gs::LightingAssembler::Assemble(lightCollector);
+        gs::CascadedShadow::ApplyToLightStack(lightStack, m_Camera3D, m_ShadowSettings);
+        lightStack.shadows.cascadeDebugView = m_CascadeDebugView;
+        lightStack.debugView = debugView;
+        lightStack.debugDepthRange = m_DebugDepthRange;
+        m_Renderer3D->SetLightStack(lightStack);
+        // M15.5：后处理链配置（关链=旧路径）；场景存在 AmbientLight 时曝光由其 exposure 注入。
+        {
+            gs::PostChainDesc postDesc = m_PostDesc;
+            if (postDesc.enabled && lightCollector.ambient.present) {
+                postDesc.tonemap.exposure = lightCollector.ambient.exposure;
             }
-            m_Renderer3D->DrawMesh(*item.mesh, item.model, item.texture, item.tint);
+            m_Renderer3D->SetPostChain(postDesc);
+        }
+        m_Renderer3D->BeginScene(m_Camera3D);
+        // M15.4：按三队列提交（不透明 → alpha test 遮罩 → 半透明）；渲染器内部再做半透明
+        // 视深度排序与逐 pass 状态切换。材质随 MeshDrawItem 透传（管线状态 + alpha 阈值）。
+        const auto submitMesh = [&](const gs::MeshDrawItem& item) {
+            if (item.mesh == nullptr) {
+                return; // 网格尚未回填（无图形后端/缓存创建失败）
+            }
+            if (item.receiveLight) {
+                m_Renderer3D->DrawMesh(*item.mesh, item.model, item.texture, item.tint,
+                                       item.material);
+            } else {
+                m_Renderer3D->DrawMeshUnlit(*item.mesh, item.model, item.texture, item.tint,
+                                            item.material);
+            }
+        };
+        for (const auto& queue : collector.queues) {
+            for (const gs::MeshDrawItem& item : queue) {
+                submitMesh(item);
+            }
         }
         m_DebugDraw3D.Begin(*m_Renderer3D);
-        DrawPhysicsDebug3D(ctx);
+        if (ctx.physicsWireframeVisible) {
+            m_DebugDraw3D.SetUnlit(false); // 物理线框保持原有受光行为
+            DrawPhysicsDebug3D(ctx);
+        }
+        if (lightDebugActive) {
+            m_DebugDraw3D.SetUnlit(true); // 范围线框走自发光，避免被场景光压黑
+            DrawLightDebug3D(ctx, showAllLightRanges);
+        }
         m_DebugDraw3D.End();
         m_Renderer3D->EndScene();
+        // M15.6：拷出最近一帧统计（逐 pass GPU 计时 / 计数扩展），供渲染设置浮窗与 prof render 读。
+        m_LastStats = m_Renderer3D->Stats();
     }
 
     // 3D 世界 UI 段（E6.1）：在 3D 网格之后、2D 精灵之前，共享深度（可被 3D 遮挡）。
@@ -1191,6 +1280,112 @@ void SceneViewPanel::DrawPhysicsDebug3D(EditorContext& ctx) {
         }
     });
 }
+
+// M15.2 光源范围可视化（选中 Light 或 LightRanges 档全量，使用 DebugDraw3D 自发光线框）：
+//   太阳   → 从光源位置沿照射方向（本地 -Z）画一根方向箭头线；
+//   点光   → 半径 = range 的三轴圆环线框球（3 个坐标平面的大圆）；
+//   聚光   → 以 range 为锥长、外锥半角为张角的线框锥（底面圆环 + 8 条母线 + 内锥环）；
+//   颜色   → 取光源颜色提亮（保持默认暖黄可辨），线宽随场景尺度略加粗避免远看消失。
+// M15.6：allLights=true 时遍历场景全部活动 Light（RenderDebugView::LightRanges 档）。
+void SceneViewPanel::DrawLightDebug3D(EditorContext& ctx, bool allLights) {
+    if (ctx.scene == nullptr) {
+        return;
+    }
+    const auto drawOne = [this](const gs::Light& lightRef, const glm::mat4& world) {
+    const gs::Light* light = &lightRef;
+    const glm::vec3 position{world[3].x, world[3].y, world[3].z};
+    glm::vec3 toLight{world[2].x, world[2].y, world[2].z};
+    float length = glm::length(toLight);
+    toLight = length > 1.0e-5f ? toLight / length : glm::vec3{0.0f, 1.0f, 0.0f};
+    const glm::vec3 shine = -toLight; // 实际照射方向
+
+    const glm::vec3 base = glm::clamp(light->color * (0.55f + 0.45f * light->intensity), 0.25f, 1.0f);
+    const glm::vec4 color{std::max(base.r, 0.85f), std::max(base.g, 0.72f), std::max(base.b, 0.25f),
+                          1.0f};
+
+    if (light->type == gs::Light::Type::Sun) {
+        const float arrowLength = 2.5f;
+        const glm::vec3 tip = position + shine * arrowLength;
+        m_DebugDraw3D.Line(position, tip, color, 0.035f);
+        const glm::vec3 reference = std::fabs(shine.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f}
+                                                               : glm::vec3{1.0f, 0.0f, 0.0f};
+        const glm::vec3 side = glm::normalize(glm::cross(shine, reference));
+        const glm::vec3 up = glm::normalize(glm::cross(side, shine));
+        const glm::vec3 back = tip - shine * 0.35f;
+        m_DebugDraw3D.Line(tip, back + side * 0.18f, color, 0.03f);
+        m_DebugDraw3D.Line(tip, back - side * 0.18f, color, 0.03f);
+        m_DebugDraw3D.Line(tip, back + up * 0.18f, color, 0.03f);
+        m_DebugDraw3D.Line(tip, back - up * 0.18f, color, 0.03f);
+        return;
+    }
+
+    const float range = std::max(light->range, 0.01f);
+    const float thickness = std::max(range * 0.006f, 0.025f);
+    m_DebugDraw3D.Sphere(position, range, glm::vec4{color.r, color.g, color.b, 1.0f}, 24, thickness);
+
+    if (light->type == gs::Light::Type::Spot) {
+        const float outerDeg = std::clamp(light->spotOuter, 0.5f, 89.0f);
+        const float innerDeg = std::clamp(light->spotInner, 0.0f, outerDeg);
+        const glm::vec3 reference = std::fabs(shine.y) < 0.99f ? glm::vec3{0.0f, 1.0f, 0.0f}
+                                                               : glm::vec3{1.0f, 0.0f, 0.0f};
+        const glm::vec3 side = glm::normalize(glm::cross(shine, reference));
+        const glm::vec3 up = glm::normalize(glm::cross(side, shine));
+
+        const auto drawCone = [&](float halfAngleDeg, float coneLength, float lineWidth,
+                                  const glm::vec4& coneColor) {
+            const float radius = std::tan(glm::radians(halfAngleDeg)) * coneLength;
+            const int segments = 32;
+            const glm::vec3 center = position + shine * coneLength;
+            glm::vec3 previous{};
+            for (int i = 0; i <= segments; ++i) {
+                const float angle = (6.28318530718f / static_cast<float>(segments)) *
+                                    static_cast<float>(i % segments);
+                const glm::vec3 rim = center + side * (std::cos(angle) * radius) +
+                                      up * (std::sin(angle) * radius);
+                if (i > 0) {
+                    m_DebugDraw3D.Line(previous, rim, coneColor, lineWidth);
+                }
+                if (i % 4 == 0 && i < segments) {
+                    m_DebugDraw3D.Line(position, rim, coneColor, lineWidth);
+                }
+                previous = rim;
+            }
+        };
+        drawCone(outerDeg, range, thickness, color);
+        if (innerDeg > 0.5f && innerDeg < outerDeg - 0.25f) {
+            drawCone(innerDeg, range * 0.999f, thickness * 0.75f,
+                     glm::vec4{color.r * 0.8f, color.g * 0.9f, color.b, 1.0f});
+        }
+        // 从光源位置到锥底中轴的方向线，帮助辨识朝向。
+        m_DebugDraw3D.Line(position, position + shine * range, color, thickness * 0.75f);
+    }
+    };
+    if (allLights) {
+        ctx.scene->ForEachEntity([&](gs::Entity& entity) {
+            if (!entity.active) {
+                return;
+            }
+            const gs::Light* light = entity.Get<gs::Light>();
+            if (light == nullptr) {
+                return;
+            }
+            drawOne(*light, entity.transform.WorldMatrix());
+        });
+        return;
+    }
+    gs::Entity* entity = ctx.scene->Find(ctx.selection.Primary());
+    if (entity == nullptr || !entity->active) {
+        return;
+    }
+    const gs::Light* light = entity->Get<gs::Light>();
+    if (light == nullptr) {
+        return;
+    }
+    drawOne(*light, entity->transform.WorldMatrix());
+}
+
+// 阴影调试档的分界带可视化（M15.3.5）已在着色器内完成（按级联平涂红/橙/绿/蓝，
+// 混合带渐变；UBO misc.y 由 m_CascadeDebugView 控制），不再使用场景线框。
 
 void SceneViewPanel::DrawSelectionOverlay(EditorContext& ctx) {
     if (m_Renderer == nullptr || ctx.scene == nullptr || ctx.selection.Primary().IsNull()) {

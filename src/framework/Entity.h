@@ -57,6 +57,12 @@ public:
     // 而 id.index 是内存复用的实现细节，不该拿来当顺序语义。
     u64 order = 0;
 
+    // 撤销/重做用的运行时身份：由 Scene 在 CreateEntity 时单调递增分配（1 起，Clear 不重置）。
+    // 与 EntityId（槽位世代句柄）不同，uid 在整场景快照重载（结构撤销 / 重做 / 播放停止）
+    // 后仍保持不变——撤销命令存 uid 而不是 EntityId，重载后照样能找回同一个实体。
+    // 普通存档不写它；只有撤销用的结构快照会写进临时字段 "_uid"。
+    u64 uid = 0;
+
     // Transform 是固有属性而不是组件：每个实体必然有位置，层级关系也挂在它上面。
     Transform transform;
 

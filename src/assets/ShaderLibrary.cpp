@@ -11,10 +11,10 @@
 namespace gs {
 namespace {
 
-std::optional<ShaderSource> LoadOpenGLShader(std::string_view name) {
+std::optional<ShaderSource> LoadOpenGLShader(std::string_view name, std::string_view fragName) {
     const std::string base = "shaders/gl/" + std::string(name);
     const std::string vertPath = base + ".vert";
-    const std::string fragPath = base + ".frag";
+    const std::string fragPath = "shaders/gl/" + std::string(fragName) + ".frag";
 
     auto vertex = FileSystem::ReadText(AssetPaths::PathOf(vertPath));
     if (!vertex) {
@@ -34,10 +34,11 @@ std::optional<ShaderSource> LoadOpenGLShader(std::string_view name) {
     return source;
 }
 
-std::optional<ShaderSource> LoadVulkanShader(std::string_view name) {
+std::optional<ShaderSource> LoadVulkanShader(std::string_view name, std::string_view fragName) {
     const std::string base = "shaders/vk/" + std::string(name);
+    const std::string fragBase = "shaders/vk/" + std::string(fragName);
     const std::string vertSpvPath = base + ".vert.spv";
-    const std::string fragSpvPath = base + ".frag.spv";
+    const std::string fragSpvPath = fragBase + ".frag.spv";
 
     // SPIR-V 是 Vulkan 运行时的硬需求：缺了直接明确报错（提示用 tools/compile_shaders.bat 生成）。
     auto vertexSpirv = FileSystem::ReadBinary(AssetPaths::PathOf(vertSpvPath));
@@ -61,7 +62,7 @@ std::optional<ShaderSource> LoadVulkanShader(std::string_view name) {
     if (auto vertexText = FileSystem::ReadText(AssetPaths::PathOf(base + ".vert"))) {
         source.vertex = std::move(*vertexText);
     }
-    if (auto fragmentText = FileSystem::ReadText(AssetPaths::PathOf(base + ".frag"))) {
+    if (auto fragmentText = FileSystem::ReadText(AssetPaths::PathOf(fragBase + ".frag"))) {
         source.fragment = std::move(*fragmentText);
     }
 
@@ -90,9 +91,17 @@ std::optional<ShaderSource> ShaderLibrary::LoadUIShader() {
 
 std::optional<ShaderSource> ShaderLibrary::LoadShader(std::string_view name) {
     if (ActiveApi() == GraphicsApi::Vulkan) {
-        return LoadVulkanShader(name);
+        return LoadVulkanShader(name, name);
     }
-    return LoadOpenGLShader(name);
+    return LoadOpenGLShader(name, name);
+}
+
+std::optional<ShaderSource> ShaderLibrary::LoadShaderPair(std::string_view vertName,
+                                                          std::string_view fragName) {
+    if (ActiveApi() == GraphicsApi::Vulkan) {
+        return LoadVulkanShader(vertName, fragName);
+    }
+    return LoadOpenGLShader(vertName, fragName);
 }
 
 } // namespace gs

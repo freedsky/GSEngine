@@ -89,6 +89,12 @@ void MainMenuBar::Draw(EditorContext& ctx) {
         ImGui::EndMenu();
     }
 
+    if (ImGui::BeginMenu("设置")) {
+        // 渲染设置浮窗：整合调试视图 / 阴影 / 后处理 / GPU 统计（关闭只是隐藏，可再打开）。
+        ImGui::MenuItem(kRenderSettingsWindow, nullptr, &ctx.showRenderSettings);
+        ImGui::EndMenu();
+    }
+
     if (ImGui::BeginMenu("帮助")) {
         ImGui::MenuItem("关于 GSEngine 编辑器", nullptr, false, false);
         ImGui::EndMenu();

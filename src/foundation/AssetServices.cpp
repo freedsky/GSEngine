@@ -26,6 +26,10 @@ const Mesh* AssetServices::PrimitivePlane() {
     return PrimitiveMeshCache::Plane();
 }
 
+const Mesh* AssetServices::PrimitiveTerrain() {
+    return PrimitiveMeshCache::Terrain();
+}
+
 std::size_t AssetServices::CollectGarbage() {
     const std::vector<AssetKey> removed = m_Registry.UnloadUnused();
     std::size_t freed = 0;

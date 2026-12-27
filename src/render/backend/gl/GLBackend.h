@@ -25,6 +25,8 @@ public:
 
     [[nodiscard]] std::shared_ptr<ITexture> CreateTexture(const Image& image,
                                                           const TextureDesc& desc) override;
+    [[nodiscard]] std::shared_ptr<ITexture> CreateEmptyTexture(int width, int height,
+                                                               const TextureDesc& desc) override;
     [[nodiscard]] std::unique_ptr<IShader> CreateShader(const ShaderSource& source) override;
     [[nodiscard]] std::unique_ptr<IFramebuffer> CreateFramebuffer(
         const FramebufferDesc& desc) override;
@@ -33,9 +35,15 @@ public:
         const ShaderSource& spriteShader) override;
     [[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(
         const ShaderSource& meshShader, const ShaderSource* instancedShader) override;
+    [[nodiscard]] std::unique_ptr<IRenderer3D> CreateRenderer3D(
+        const ShaderSource& meshShader, const ShaderSource* instancedShader,
+        const ShaderSource* shadowDepthShader, const ShaderSource* shadowDebugShader,
+        const Renderer3DPostShaders* postShaders = nullptr) override;
     [[nodiscard]] std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) override;
     [[nodiscard]] std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage) override;
     [[nodiscard]] std::shared_ptr<IVertexArray> CreateVertexArray() override;
+    [[nodiscard]] std::shared_ptr<IUniformBuffer> CreateUniformBuffer(
+        u32 sizeBytes, BufferUsage usage) override;
 
 private:
     // 设备由后端持有；Application 通过 Device() 拿到观察指针。

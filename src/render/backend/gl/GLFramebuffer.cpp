@@ -16,8 +16,9 @@ namespace {
 // 再用一个最小的 ITexture 实现把它暴露出去——Present 只需要 Bind/Width/Height。
 class ColorAttachmentTexture final : public ITexture {
 public:
-    ColorAttachmentTexture(GLuint id, int width, int height) noexcept
-        : m_Id(id), m_Width(width), m_Height(height) {}
+    ColorAttachmentTexture(GLuint id, int width, int height,
+                           TextureFormat format = TextureFormat::RGBA8) noexcept
+        : m_Id(id), m_Width(width), m_Height(height), m_Format(format) {}
 
     ~ColorAttachmentTexture() override {
         if (m_Id != 0) {
@@ -39,10 +40,46 @@ public:
 
     // 颜色附件的 GL 纹理名：给需要把它贴进别处（如 ImGui::Image）的集成层用。
     [[nodiscard]] u64 NativeId() const noexcept override { return m_Id; }
+    [[nodiscard]] TextureFormat Format() const noexcept override { return m_Format; }
 
     // 渲染目标的存储由 FBO 管，往里"上传一张图片"没有语义。
     // 这里显式拒绝，而不是在 ITexture 里给个默认空实现：
     // 将来再加一种纹理时，编译器会提醒"这个也得想清楚支不支持热重载"。
+    bool Upload(const Image&) override { return false; }
+
+private:
+    GLuint m_Id = 0;
+    int m_Width = 0;
+    int m_Height = 0;
+    TextureFormat m_Format = TextureFormat::RGBA8;
+};
+
+// 深度附件纹理视图（M15.0 depthSampleable）：与 ColorAttachmentTexture 同构，
+// 暴露 GL 纹理名供后续阴影/后处理采样；存储由 FBO 管，Upload 拒绝。
+class DepthAttachmentTexture final : public ITexture {
+public:
+    DepthAttachmentTexture(GLuint id, int width, int height) noexcept
+        : m_Id(id), m_Width(width), m_Height(height) {}
+
+    ~DepthAttachmentTexture() override {
+        if (m_Id != 0) {
+            glDeleteTextures(1, &m_Id);
+        }
+    }
+
+    DepthAttachmentTexture(const DepthAttachmentTexture&) = delete;
+    DepthAttachmentTexture& operator=(const DepthAttachmentTexture&) = delete;
+
+    void Bind(u32 slot) const override {
+        glActiveTexture(GL_TEXTURE0 + slot);
+        glBindTexture(GL_TEXTURE_2D, m_Id);
+    }
+
+    [[nodiscard]] int Width() const noexcept override { return m_Width; }
+    [[nodiscard]] int Height() const noexcept override { return m_Height; }
+    [[nodiscard]] bool IsValid() const noexcept override { return m_Id != 0; }
+    [[nodiscard]] u64 NativeId() const noexcept override { return m_Id; }
+    [[nodiscard]] TextureFormat Format() const noexcept override { return TextureFormat::Depth32F; }
     bool Upload(const Image&) override { return false; }
 
 private:
@@ -70,9 +107,10 @@ public:
 
     bool Resize(int width, int height) override;
 
-    // 只有 depth=true 时才有深度 renderbuffer；没有时清深度是无操作（不报错）。
+    // depth=true 时才可能有深度附件（renderbuffer 或 depthSampleable 纹理）；
+    // 没有时清深度是无操作（不报错）。
     void ClearDepth() const override {
-        if (m_DepthRbo == 0) {
+        if (m_DepthRbo == 0 && m_DepthTex == 0) {
             return;
         }
         // glClear 的深度写入由 depthMask 控制，与深度测试开关无关：
@@ -82,10 +120,15 @@ public:
         glClear(GL_DEPTH_BUFFER_BIT);
     }
 
-    [[nodiscard]] bool HasDepth() const noexcept override { return m_DepthRbo != 0; }
+    [[nodiscard]] bool HasDepth() const noexcept override {
+        return m_DepthRbo != 0 || m_DepthTex != 0;
+    }
 
     [[nodiscard]] const ITexture* ColorAttachment() const override {
         return m_Color.get();
+    }
+    [[nodiscard]] const ITexture* DepthAttachment() const noexcept override {
+        return m_DepthAttachment.get();
     }
     [[nodiscard]] int Width() const noexcept override { return m_Width; }
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
@@ -100,8 +143,10 @@ private:
     void Destroy();
 
     GLuint m_Fbo = 0;
-    GLuint m_DepthRbo = 0;   // GL_DEPTH_COMPONENT24 渲染缓冲；depth=false 时为 0
+    GLuint m_DepthRbo = 0;   // GL_DEPTH_COMPONENT24 渲染缓冲；depth=false 或无采样需求时
+    GLuint m_DepthTex = 0;   // depthSampleable=true 时的 GL_DEPTH_COMPONENT32F 纹理
     std::shared_ptr<ColorAttachmentTexture> m_Color;
+    std::shared_ptr<DepthAttachmentTexture> m_DepthAttachment;
     FramebufferDesc m_Desc;
     int m_Width = 0;
     int m_Height = 0;
@@ -110,6 +155,15 @@ private:
 GLFramebuffer::GLFramebuffer(const FramebufferDesc& desc) : m_Desc(desc) {
     if (desc.width <= 0 || desc.height <= 0) {
         GS_LOG_ERROR("Framebuffer: 尺寸非法 ({}x{})", desc.width, desc.height);
+        return;
+    }
+    if (desc.colorFormat != TextureFormat::RGBA8 && desc.colorFormat != TextureFormat::RGBA16F) {
+        GS_LOG_ERROR("Framebuffer: 不支持的颜色格式（{}；仅 RGBA8 / RGBA16F）",
+                     static_cast<int>(desc.colorFormat));
+        return;
+    }
+    if (desc.depthSampleable && !desc.depth) {
+        GS_LOG_ERROR("Framebuffer: depthSampleable=true 需要同时 depth=true");
         return;
     }
 
@@ -149,10 +203,12 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
     glBindTexture(GL_TEXTURE_2D, textureId);
 
     // 内部格式决定存储精度；外部格式/类型对 FBO 附件没有意义（不传数据），
-    // 但 glTexImage2D 需要合法值，用 RGBA/UNSIGNED_BYTE 即可。
-    const GLint internalFormat = desc.sRGB ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+    // 但 glTexImage2D 需要合法值：RGBA8 用 RGBA/UNSIGNED_BYTE，RGBA16F 用 RGBA/FLOAT。
+    const bool hdr = desc.colorFormat == TextureFormat::RGBA16F;
+    const GLint internalFormat =
+        hdr ? GL_RGBA16F : (desc.sRGB ? GL_SRGB8_ALPHA8 : GL_RGBA8);
     glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0, GL_RGBA,
-                 GL_UNSIGNED_BYTE, nullptr);
+                 hdr ? GL_FLOAT : GL_UNSIGNED_BYTE, nullptr);
 
     // 采样参数：放大时必须 Nearest，否则像素图会糊成一片灰边。
     const GLint filter =
@@ -180,28 +236,60 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
                            textureId, 0);
 
     // 可选深度附件：depth 默认 false 时这里完全不建（保持 2D 的单颜色附件布局）。
+    // depthSampleable=true 时建 GL_DEPTH_COMPONENT32F 纹理（可被采样，配合 compare 做阴影），
+    // 否则沿用 M6 的 GL_DEPTH_COMPONENT24 renderbuffer。
     GLuint depthRbo = 0;
+    GLuint depthTex = 0;
     if (desc.depth) {
-        glGenRenderbuffers(1, &depthRbo);
-        if (depthRbo == 0) {
-            GS_LOG_ERROR("Framebuffer: glGenRenderbuffers(深度) 失败");
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glDeleteTextures(1, &textureId);
-            return false;
-        }
-        glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
-                                  depthRbo);
-        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        if (desc.depthSampleable) {
+            glGenTextures(1, &depthTex);
+            if (depthTex == 0) {
+                GS_LOG_ERROR("Framebuffer: glGenTextures(深度) 失败");
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glDeleteTextures(1, &textureId);
+                return false;
+            }
+            glBindTexture(GL_TEXTURE_2D, depthTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, width, height, 0,
+                         GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTex,
+                                   0);
 
-        const GLenum depthError = glGetError();
-        if (depthError != GL_NO_ERROR) {
-            GS_LOG_ERROR("Framebuffer: 深度附件创建失败 (GL error 0x{:X})", depthError);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glDeleteRenderbuffers(1, &depthRbo);
-            glDeleteTextures(1, &textureId);
-            return false;
+            const GLenum depthError = glGetError();
+            if (depthError != GL_NO_ERROR) {
+                GS_LOG_ERROR("Framebuffer: 深度纹理附件创建失败 (GL error 0x{:X})", depthError);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glDeleteTextures(1, &depthTex);
+                glDeleteTextures(1, &textureId);
+                return false;
+            }
+        } else {
+            glGenRenderbuffers(1, &depthRbo);
+            if (depthRbo == 0) {
+                GS_LOG_ERROR("Framebuffer: glGenRenderbuffers(深度) 失败");
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glDeleteTextures(1, &textureId);
+                return false;
+            }
+            glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                      depthRbo);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+            const GLenum depthError = glGetError();
+            if (depthError != GL_NO_ERROR) {
+                GS_LOG_ERROR("Framebuffer: 深度附件创建失败 (GL error 0x{:X})", depthError);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glDeleteRenderbuffers(1, &depthRbo);
+                glDeleteTextures(1, &textureId);
+                return false;
+            }
         }
     }
 
@@ -213,12 +301,20 @@ bool GLFramebuffer::CreateAttachments(const FramebufferDesc& desc, int width,
         if (depthRbo != 0) {
             glDeleteRenderbuffers(1, &depthRbo);
         }
+        if (depthTex != 0) {
+            glDeleteTextures(1, &depthTex);
+        }
         glDeleteTextures(1, &textureId);
         return false;
     }
 
     // 颜色附件始终存在；深度附件按 desc.depth 决定。
-    m_Color = std::make_shared<ColorAttachmentTexture>(textureId, width, height);
+    m_Color = std::make_shared<ColorAttachmentTexture>(textureId, width, height,
+                                                       desc.colorFormat);
+    if (depthTex != 0) {
+        m_DepthTex = depthTex;
+        m_DepthAttachment = std::make_shared<DepthAttachmentTexture>(depthTex, width, height);
+    }
     m_DepthRbo = depthRbo;
     m_Width = width;
     m_Height = height;
@@ -252,6 +348,11 @@ bool GLFramebuffer::Resize(int width, int height) {
 
 void GLFramebuffer::DestroyAttachments() {
     m_Color.reset();
+    m_DepthAttachment.reset();
+    if (m_DepthTex != 0) {
+        glDeleteTextures(1, &m_DepthTex);
+        m_DepthTex = 0;
+    }
     if (m_DepthRbo != 0) {
         glDeleteRenderbuffers(1, &m_DepthRbo);
         m_DepthRbo = 0;

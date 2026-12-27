@@ -12,14 +12,39 @@ namespace {
 struct GroupKey {
     const void* mesh = nullptr;
     const void* texture = nullptr;
+    LightSelection selection{};
 
     [[nodiscard]] bool operator==(const GroupKey& other) const noexcept {
-        return mesh == other.mesh && texture == other.texture;
+        return mesh == other.mesh && texture == other.texture && selection == other.selection;
     }
 };
 
 struct GroupKeyHash {
     [[nodiscard]] std::size_t operator()(const GroupKey& key) const noexcept {
+        const std::size_t h1 = std::hash<const void*>{}(key.mesh);
+        const std::size_t h2 = std::hash<const void*>{}(key.texture);
+        std::size_t seed = h1 ^ (h2 * 0x9e3779b97f4a7c15ull + (h1 << 6) + (h1 >> 2));
+        seed ^= std::hash<u32>{}(key.selection.count) + 0x9e3779b9u + (seed << 6) + (seed >> 2);
+        for (u32 i = 0; i < key.selection.count && i < kMaxSelectedLights; ++i) {
+            seed ^= std::hash<u16>{}(key.selection.indices[i]) + 0x9e3779b9u + (seed << 6) +
+                    (seed >> 2);
+        }
+        return seed;
+    }
+};
+
+// 仅 (mesh, texture) 的分组键：用于统计选光造成的额外拆批。
+struct MeshTextureKey {
+    const void* mesh = nullptr;
+    const void* texture = nullptr;
+
+    [[nodiscard]] bool operator==(const MeshTextureKey& other) const noexcept {
+        return mesh == other.mesh && texture == other.texture;
+    }
+};
+
+struct MeshTextureKeyHash {
+    [[nodiscard]] std::size_t operator()(const MeshTextureKey& key) const noexcept {
         const std::size_t h1 = std::hash<const void*>{}(key.mesh);
         const std::size_t h2 = std::hash<const void*>{}(key.texture);
         return h1 ^ (h2 * 0x9e3779b97f4a7c15ull + (h1 << 6) + (h1 >> 2));
@@ -38,6 +63,7 @@ BatchBuildResult MeshBatchBuilder::Build(std::vector<PendingMeshDraw> draws,
     // 按首次出现顺序分组（不依赖指针大小排序 → 跨进程/跨后端结果一致）。
     std::vector<GroupKey> groupOrder;
     std::unordered_map<GroupKey, std::size_t, GroupKeyHash> groupIndex;
+    std::unordered_map<MeshTextureKey, std::size_t, MeshTextureKeyHash> meshTextureGroups;
     std::vector<std::vector<MeshInstance>> groupInstances;
 
     for (const PendingMeshDraw& draw : draws) {
@@ -45,9 +71,13 @@ BatchBuildResult MeshBatchBuilder::Build(std::vector<PendingMeshDraw> draws,
             continue;
         }
         ++result.submitted;
-        const GroupKey key{draw.mesh, draw.texture};
+        const GroupKey key{draw.mesh, draw.texture, draw.selection};
         auto [it, inserted] = groupIndex.emplace(key, groupOrder.size());
         if (inserted) {
+            // 同一 (mesh, texture) 的第 2 个及以后选光分组：选光导致的额外拆批。
+            if (++meshTextureGroups[MeshTextureKey{draw.mesh, draw.texture}] > 1) {
+                ++result.lightSplitBatches;
+            }
             groupOrder.push_back(key);
             groupInstances.emplace_back();
         }
@@ -65,6 +95,7 @@ BatchBuildResult MeshBatchBuilder::Build(std::vector<PendingMeshDraw> draws,
             MeshBatch batch;
             batch.mesh = static_cast<const Mesh*>(key.mesh);
             batch.texture = static_cast<const ITexture*>(key.texture);
+            batch.selection = key.selection;
             batch.instances.assign(instances.begin() + static_cast<std::ptrdiff_t>(begin),
                                    instances.begin() + static_cast<std::ptrdiff_t>(begin + count));
             if (count >= 2) {

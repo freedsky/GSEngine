@@ -95,7 +95,12 @@ public:
 
     // ---- 文本版（单测不落盘用；Save/Load 内部也走这两个） ----
 
-    [[nodiscard]] static std::string SaveToString(const Scene& scene);
+    // includeRuntimeUid：撤销/重做用的整场景快照传 true，给每个实体多写一个瞬时字段
+    // "_uid"（Entity::uid，运行时身份）；普通存档保持 false，文件格式不变。
+    // 读取端始终认 "_uid"：合法且不重复就还原到 Entity::uid（场景重载后撤销命令仍能
+    // 按 uid 找回同一实体）；缺失 / 非法 / 重复则保留自动分配的新 uid。
+    [[nodiscard]] static std::string SaveToString(const Scene& scene,
+                                                  bool includeRuntimeUid = false);
 
     // error 非空时写入失败原因（中文短句，供上层日志/测试断言）。
     [[nodiscard]] static bool LoadFromString(Scene& out, std::string_view text,

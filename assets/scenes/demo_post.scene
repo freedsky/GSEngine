@@ -1,0 +1,426 @@
+{
+  "entities": [
+    {
+      "active": true,
+      "components": [
+        {
+          "clearColor": [
+            0.03,
+            0.04,
+            0.07,
+            1.0
+          ],
+          "far": 100.0,
+          "fovY": 50.0,
+          "near": 0.1,
+          "orthoSize": 120.0,
+          "priority": 0,
+          "projection": "perspective",
+          "type": "Camera"
+        }
+      ],
+      "id": 1,
+      "name": "Camera",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          3.8,
+          9.5
+        ],
+        "euler": [
+          -0.3,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "exposure": 1.35,
+          "fogColor": [
+            0.18,
+            0.22,
+            0.3
+          ],
+          "fogDensity": 0.004,
+          "fogEnd": 80.0,
+          "fogMode": "exponential",
+          "fogStart": 40.0,
+          "skyEquator": [
+            0.36,
+            0.4,
+            0.46
+          ],
+          "skyGround": [
+            0.14,
+            0.12,
+            0.1
+          ],
+          "skyIntensity": 0.0,
+          "skyZenith": [
+            0.2,
+            0.34,
+            0.62
+          ],
+          "type": "AmbientLight"
+        }
+      ],
+      "id": 2,
+      "name": "AmbientSky",
+      "tag": "lighting",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "castShadow": true,
+          "color": [
+            1.0,
+            0.96,
+            0.88
+          ],
+          "importantBias": 10,
+          "intensity": 1.25,
+          "lightType": "sun",
+          "range": 10.0,
+          "spotInner": 12.0,
+          "spotOuter": 20.0,
+          "type": "Light"
+        }
+      ],
+      "id": 3,
+      "name": "Sun",
+      "tag": "lighting",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          6.0,
+          0.0
+        ],
+        "euler": [
+          -0.8028514,
+          0.907,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "castShadow": false,
+          "color": [
+            1.0,
+            0.55,
+            0.2
+          ],
+          "importantBias": 0,
+          "intensity": 9.0,
+          "lightType": "point",
+          "range": 7.0,
+          "spotInner": 12.0,
+          "spotOuter": 20.0,
+          "type": "Light"
+        }
+      ],
+      "id": 4,
+      "name": "Point_Warm",
+      "tag": "lighting",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          2.8,
+          2.0,
+          1.6
+        ],
+        "rot": 0.0,
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            0.78,
+            0.8,
+            0.88,
+            1.0
+          ],
+          "primitive": "plane",
+          "size": [
+            14.0,
+            14.0,
+            14.0
+          ],
+          "texture": "models/crate.png",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 5,
+      "name": "Ground",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "primitive": "box",
+          "size": [
+            1.6,
+            1.6,
+            1.6
+          ],
+          "texture": "models/crate.png",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 6,
+      "name": "Cube_L",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          -2.4,
+          0.8,
+          0.6
+        ],
+        "euler": [
+          0.0,
+          0.35,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "primitive": "box",
+          "size": [
+            1.5,
+            1.5,
+            1.5
+          ],
+          "texture": "models/crate.png",
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 7,
+      "name": "Cube_R",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          2.2,
+          0.75,
+          0.0
+        ],
+        "euler": [
+          0.0,
+          -0.32,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            6.0,
+            4.2,
+            1.6,
+            1.0
+          ],
+          "primitive": "box",
+          "size": [
+            1.1,
+            1.1,
+            0.2
+          ],
+          "texture": "",
+          "receiveLight": false,
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 8,
+      "name": "HDR_Sun",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          -2.0,
+          4.3,
+          -3.2
+        ],
+        "euler": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            0.4,
+            5.5,
+            1.2,
+            1.0
+          ],
+          "primitive": "box",
+          "size": [
+            0.8,
+            0.8,
+            0.2
+          ],
+          "texture": "",
+          "receiveLight": false,
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 9,
+      "name": "Neon_Green",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          2.7,
+          3.2,
+          -2.4
+        ],
+        "euler": [
+          0.0,
+          0.35,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "color": [
+            4.5,
+            0.6,
+            4.8,
+            1.0
+          ],
+          "primitive": "box",
+          "size": [
+            0.6,
+            0.6,
+            0.2
+          ],
+          "texture": "",
+          "receiveLight": false,
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 10,
+      "name": "Neon_Magenta",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.4,
+          1.6,
+          -1.6
+        ],
+        "euler": [
+          0.0,
+          -0.2,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  ],
+  "version": 2
+}

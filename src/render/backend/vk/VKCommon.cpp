@@ -604,6 +604,96 @@ bool VKContext::CreateDescriptors() {
         m_DescriptorPool = VK_NULL_HANDLE;
         return false;
     }
+
+    // ---- set 1：光照/材质 UBO 布局（binding 0 = UNIFORM_BUFFER）----
+    VkDescriptorSetLayoutBinding uboBinding{};
+    uboBinding.binding = 0;
+    uboBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    uboBinding.descriptorCount = 1;
+    uboBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo uboLayoutInfo{};
+    uboLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    uboLayoutInfo.bindingCount = 1;
+    uboLayoutInfo.pBindings = &uboBinding;
+    if (!GS_VK_CHECK(vkCreateDescriptorSetLayout(m_Device, &uboLayoutInfo, nullptr,
+                                                 &m_UniformSetLayout),
+                     "vkCreateDescriptorSetLayout(UBO)")) {
+        m_UniformSetLayout = VK_NULL_HANDLE;
+        return false;
+    }
+
+    constexpr u32 kMaxUniformSets = 64;
+    VkDescriptorPoolSize uboPoolSize{};
+    uboPoolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    uboPoolSize.descriptorCount = kMaxUniformSets;
+    VkDescriptorPoolCreateInfo uboPoolInfo{};
+    uboPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    uboPoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    uboPoolInfo.maxSets = kMaxUniformSets;
+    uboPoolInfo.poolSizeCount = 1;
+    uboPoolInfo.pPoolSizes = &uboPoolSize;
+    if (!GS_VK_CHECK(vkCreateDescriptorPool(m_Device, &uboPoolInfo, nullptr,
+                                            &m_UniformDescriptorPool),
+                     "vkCreateDescriptorPool(UBO)")) {
+        m_UniformDescriptorPool = VK_NULL_HANDLE;
+        return false;
+    }
+
+    // ---- set 2：阴影采样器布局（binding 0 级联 / binding 1 聚光，片段阶段）----
+    VkDescriptorSetLayoutBinding shadowBindings[2]{};
+    shadowBindings[0].binding = 0;
+    shadowBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    shadowBindings[0].descriptorCount = 1;
+    shadowBindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    shadowBindings[1].binding = 1;
+    shadowBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    shadowBindings[1].descriptorCount = 1;
+    shadowBindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo shadowLayoutInfo{};
+    shadowLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    shadowLayoutInfo.bindingCount = 2;
+    shadowLayoutInfo.pBindings = shadowBindings;
+    if (!GS_VK_CHECK(vkCreateDescriptorSetLayout(m_Device, &shadowLayoutInfo, nullptr,
+                                                 &m_ShadowSetLayout),
+                     "vkCreateDescriptorSetLayout(阴影)")) {
+        m_ShadowSetLayout = VK_NULL_HANDLE;
+        return false;
+    }
+
+    constexpr u32 kMaxShadowSets = 16;
+    VkDescriptorPoolSize shadowPoolSize{};
+    shadowPoolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    shadowPoolSize.descriptorCount = kMaxShadowSets * 2;
+    VkDescriptorPoolCreateInfo shadowPoolInfo{};
+    shadowPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    shadowPoolInfo.maxSets = kMaxShadowSets;
+    shadowPoolInfo.poolSizeCount = 1;
+    shadowPoolInfo.pPoolSizes = &shadowPoolSize;
+    if (!GS_VK_CHECK(vkCreateDescriptorPool(m_Device, &shadowPoolInfo, nullptr,
+                                            &m_ShadowDescriptorPool),
+                     "vkCreateDescriptorPool(阴影)")) {
+        m_ShadowDescriptorPool = VK_NULL_HANDLE;
+        return false;
+    }
+
+    // ---- 后处理链 set 0：binding 0/1 两个采样器（M15.5）----
+    VkDescriptorSetLayoutBinding postBindings[2]{};
+    for (int i = 0; i < 2; ++i) {
+        postBindings[i].binding = static_cast<u32>(i);
+        postBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postBindings[i].descriptorCount = 1;
+        postBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo postLayoutInfo{};
+    postLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    postLayoutInfo.bindingCount = 2;
+    postLayoutInfo.pBindings = postBindings;
+    if (!GS_VK_CHECK(vkCreateDescriptorSetLayout(m_Device, &postLayoutInfo, nullptr,
+                                                 &m_PostSetLayout),
+                     "vkCreateDescriptorSetLayout(后处理)")) {
+        m_PostSetLayout = VK_NULL_HANDLE;
+        return false;
+    }
     return true;
 }
 
@@ -615,9 +705,75 @@ void VKContext::DestroyDescriptors() {
         if (m_TextureSetLayout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(m_Device, m_TextureSetLayout, nullptr);
         }
+        if (m_UniformDescriptorPool != VK_NULL_HANDLE) {
+            vkDestroyDescriptorPool(m_Device, m_UniformDescriptorPool, nullptr);
+        }
+        if (m_UniformSetLayout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(m_Device, m_UniformSetLayout, nullptr);
+        }
+        if (m_ShadowDescriptorPool != VK_NULL_HANDLE) {
+            vkDestroyDescriptorPool(m_Device, m_ShadowDescriptorPool, nullptr);
+        }
+        if (m_ShadowSetLayout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(m_Device, m_ShadowSetLayout, nullptr);
+        }
+        if (m_PostSetLayout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(m_Device, m_PostSetLayout, nullptr);
+        }
     }
     m_DescriptorPool = VK_NULL_HANDLE;
     m_TextureSetLayout = VK_NULL_HANDLE;
+    m_UniformDescriptorPool = VK_NULL_HANDLE;
+    m_UniformSetLayout = VK_NULL_HANDLE;
+    m_ShadowDescriptorPool = VK_NULL_HANDLE;
+    m_ShadowSetLayout = VK_NULL_HANDLE;
+    m_PostSetLayout = VK_NULL_HANDLE;
+}
+
+VkDescriptorSet VKContext::AllocateShadowDescriptorSet() {
+    if (m_Device == VK_NULL_HANDLE || m_ShadowDescriptorPool == VK_NULL_HANDLE ||
+        m_ShadowSetLayout == VK_NULL_HANDLE) {
+        GS_LOG_ERROR("Vulkan: 阴影描述符集布局/池尚未创建，无法分配描述符集");
+        return VK_NULL_HANDLE;
+    }
+    VkDescriptorSetAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocInfo.descriptorPool = m_ShadowDescriptorPool;
+    allocInfo.descriptorSetCount = 1;
+    allocInfo.pSetLayouts = &m_ShadowSetLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (!GS_VK_CHECK(vkAllocateDescriptorSets(m_Device, &allocInfo, &set),
+                     "vkAllocateDescriptorSets(阴影)")) {
+        return VK_NULL_HANDLE;
+    }
+    return set;
+}
+
+VkDescriptorSet VKContext::AllocateUniformDescriptorSet() {
+    if (m_Device == VK_NULL_HANDLE || m_UniformDescriptorPool == VK_NULL_HANDLE ||
+        m_UniformSetLayout == VK_NULL_HANDLE) {
+        GS_LOG_ERROR("Vulkan: UBO 描述符集布局/池尚未创建，无法分配描述符集");
+        return VK_NULL_HANDLE;
+    }
+    VkDescriptorSetAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocInfo.descriptorPool = m_UniformDescriptorPool;
+    allocInfo.descriptorSetCount = 1;
+    allocInfo.pSetLayouts = &m_UniformSetLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (!GS_VK_CHECK(vkAllocateDescriptorSets(m_Device, &allocInfo, &set),
+                     "vkAllocateDescriptorSets(UBO)")) {
+        return VK_NULL_HANDLE;
+    }
+    return set;
+}
+
+void VKContext::FreeUniformDescriptorSet(VkDescriptorSet set) {
+    if (m_Device == VK_NULL_HANDLE || m_UniformDescriptorPool == VK_NULL_HANDLE ||
+        set == VK_NULL_HANDLE) {
+        return;
+    }
+    vkFreeDescriptorSets(m_Device, m_UniformDescriptorPool, 1, &set);
 }
 
 VkDescriptorSet VKContext::AllocateTextureDescriptorSet() {

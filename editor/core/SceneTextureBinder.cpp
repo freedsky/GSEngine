@@ -49,9 +49,18 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
             }
         } else {
             mesh->model = nullptr;
-            mesh->mesh = (mesh->primitive == gs::MeshRenderer::Primitive::Plane)
-                             ? gs::PrimitiveMeshCache::Plane()
-                             : gs::PrimitiveMeshCache::Box();
+            switch (mesh->primitive) {
+                case gs::MeshRenderer::Primitive::Plane:
+                    mesh->mesh = gs::PrimitiveMeshCache::Plane();
+                    break;
+                case gs::MeshRenderer::Primitive::Terrain:
+                    mesh->mesh = gs::PrimitiveMeshCache::Terrain();
+                    break;
+                case gs::MeshRenderer::Primitive::Box:
+                default:
+                    mesh->mesh = gs::PrimitiveMeshCache::Box();
+                    break;
+            }
         }
         if (mesh->texturePath.empty()) {
             mesh->texture = nullptr; // 无纹理：渲染层用 1×1 白纹理 × color（模型则由材质贴图决定）

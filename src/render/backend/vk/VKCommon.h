@@ -118,6 +118,30 @@ public:
     // 从描述符池分配一个纹理描述符集；失败返回 VK_NULL_HANDLE 并写错误日志。
     [[nodiscard]] VkDescriptorSet AllocateTextureDescriptorSet();
 
+    // ---- 光照/材质 UBO 描述符（M15.0，set 1）----
+    // set 1 / binding 0：UNIFORM_BUFFER（顶点 + 片段阶段可读）。
+    [[nodiscard]] VkDescriptorSetLayout UniformSetLayout() const noexcept {
+        return m_UniformSetLayout;
+    }
+    [[nodiscard]] VkDescriptorSet AllocateUniformDescriptorSet();
+    void FreeUniformDescriptorSet(VkDescriptorSet set);
+
+    // ---- 阴影采样器描述符（M15.3，set 2）----
+    // set 2 / binding 0：级联阴影图（4 层 compare），binding 1：聚光阴影图集（8 层 compare）。
+    // 仅 Mesh / MeshInstanced 管线的片段阶段使用；GL 侧对应 sampler2DArrayShadow。
+    [[nodiscard]] VkDescriptorSetLayout ShadowSetLayout() const noexcept {
+        return m_ShadowSetLayout;
+    }
+    [[nodiscard]] VkDescriptorSet AllocateShadowDescriptorSet();
+
+    // ---- 后处理链采样器描述符（M15.5，set 0）----
+    // set 0 / binding 0 + binding 1：两个 COMBINED_IMAGE_SAMPLER（片段阶段）。
+    // 与纹理集用的单绑定 TextureSetLayout 不同（后处理全屏 pass 需要「当前源 + 第二输入」），
+    // 后处理管线布局只挂这一个 set。描述符池由 VKRenderer3D 按目标批次自建/延迟销毁。
+    [[nodiscard]] VkDescriptorSetLayout PostSetLayout() const noexcept {
+        return m_PostSetLayout;
+    }
+
     // ---- 一次性上传（M5）----
     // 用专用命令池录制并提交一段一次性工作（纹理 staging 拷贝 / mipmap 生成 / 静态缓冲上传），
     // 提交后等待专用 fence 完成。成功返回 true；record 返回 false 或任一 Vulkan 调用失败返回 false。
@@ -191,6 +215,14 @@ private:
     // 纹理描述符布局 + 池（M5）：池容量覆盖 2D 引擎纹理数量，一次性分配不单独释放。
     VkDescriptorSetLayout m_TextureSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
+    // set 1：UBO 描述符布局与池（独立池 + FREE 位，UBO 销毁时可单独归还描述符集）。
+    VkDescriptorSetLayout m_UniformSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_UniformDescriptorPool = VK_NULL_HANDLE;
+    // set 2：阴影采样器描述符布局与池（固定几张：每渲染器 1 张 compare 集 + 调试用普通集）。
+    VkDescriptorSetLayout m_ShadowSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_ShadowDescriptorPool = VK_NULL_HANDLE;
+    // M15.5：后处理 set 0 布局（binding 0/1 采样器；池由 VKRenderer3D 私有管理）。
+    VkDescriptorSetLayout m_PostSetLayout = VK_NULL_HANDLE;
 
     // 一次性上传（M5）：专用命令池 / 命令缓冲 / fence。
     VkCommandPool m_ImmediatePool = VK_NULL_HANDLE;

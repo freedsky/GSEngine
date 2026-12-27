@@ -31,8 +31,9 @@ class ITexture;
 class MeshRenderer final : public Component {
 public:
     enum class Primitive : u8 {
-        Box,   // 单位立方体（中心原点，边长 1）
-        Plane, // 单位平面（XZ 平面，y=0，法线 +Y，1×1）
+        Box,     // 单位立方体（中心原点，边长 1）
+        Plane,   // 单位平面（XZ 平面，y=0，法线 +Y，1×1）
+        Terrain, // M15.6 地形夹具（foundation/TerrainFixture.h：64×64 m，512×512 顶点）
     };
 
     [[nodiscard]] std::string_view TypeName() const noexcept override { return "MeshRenderer"; }
@@ -55,7 +56,19 @@ public:
 
     glm::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
 
-    // 图元名 ⇄ 序列化字符串（"box" / "plane"）。未识别值由 FromJson 回落 Box + 告警一次。
+    // M15.1.4：是否接收场景光照（false = 自发光口径，直接输出 tint × 贴图原色，跳过光照与雾）。
+    // 默认 true；进存档但仅在 false 时写出（旧场景存档逐字节不变）。
+    bool receiveLight = true;
+
+    // M15.4：材质（轻量）——alpha test 遮罩与半透明。
+    //   alphaTest：片元 alpha < alphaCutoff 时 discard，走不透明深度写入（叶片/栅格等十字面片）；
+    //   translucent：启用 alpha 混合（color.a 为不透明度），按视深度排序、深度只测不写。
+    // 默认关闭；进存档但仅在非默认时写出（旧场景存档逐字节不变）。
+    bool alphaTest = false;
+    float alphaCutoff = 0.5f;
+    bool translucent = false;
+
+    // 图元名 ⇄ 序列化字符串（"box" / "plane" / "terrain"）。未识别值由 FromJson 回落 Box + 告警一次。
     [[nodiscard]] static const char* PrimitiveName(Primitive primitive) noexcept;
 
     // 模型矩阵：实体世界矩阵 × Scale(size)（尺寸走矩阵缩放，单位图元 Mesh 全局共享）。

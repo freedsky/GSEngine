@@ -1,7 +1,10 @@
 #include "editor/EditorLayer.h"
 
+#include <charconv>
 #include <cmath>
+#include <format>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -22,6 +25,7 @@
 #include "editor/ui/PropertyRegistry.h"
 #include "editor/ui/StatusBar.h"
 #include "editor/ui/Toolbar.h"
+#include "foundation/Console.h"
 #include "foundation/ModelCache.h"
 #include "foundation/PrimitiveMeshCache.h"
 #include "foundation/ProfilerCommands.h"
@@ -171,8 +175,34 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     // ② 服务集合（必须晚于 ImGui 初始化：字体失败时已有日志可用）
     m_Editor = std::make_unique<EditorContext>(ctx);
 
-    // ③ 控制台命令：引擎内置 help/clear 已有；prof 复用；编辑器命令（edit.open 等）
-    RegisterProfilerCommands(m_Editor->console);
+    // ③ 控制台命令：引擎内置 help/clear 已有；prof 复用（M15.6 注入 prof render 报告回调）；
+    //    编辑器命令（edit.open 等）
+    RegisterProfilerCommands(m_Editor->console, [this](Console& out) {
+        const gs::Renderer3DStats& stats = m_SceneViewPanel.Stats();
+        out.Print(std::format("3D 渲染统计（最近一帧）| 调试视图 {}（{}）| GPU 计时 {}",
+                              gs::RenderDebugViewName(stats.debugView),
+                              static_cast<int>(stats.debugView),
+                              stats.gpuTimingActive ? "有效" : "不可用/预热中"));
+        if (stats.gpuTimingActive) {
+            out.Print(std::format(
+                "  GPU 逐 pass: 阴影 {:.2f}ms | 场景 {:.2f}ms | 后处理 {:.2f}ms | 合计 {:.2f}ms",
+                stats.gpuShadowMs, stats.gpuSceneMs, stats.gpuPostMs, stats.gpuTotalMs));
+        } else {
+            out.Print("  GPU 逐 pass: 尚未测得（后端不支持时间戳或首帧预热）");
+        }
+        out.Print(std::format("  绘制: draw={} 三角={} | 合批前提交={} 实例化={} 批/{} 实例 "
+                              "省={} 选光拆分={} | 遮罩={} 半透明={}",
+                              stats.drawCalls, stats.triangleCount, stats.submittedDraws,
+                              stats.instancedDraws, stats.instancesDrawn, stats.savedDraws,
+                              stats.lightSplitBatches, stats.alphaTestDraws,
+                              stats.translucentDraws));
+        out.Print(std::format("  阴影: draw={} 三角={} | 后处理: {} MSAA {}x pass={} | "
+                              "管线缓存={}（逐出 {}）| UBO 上传={} B",
+                              stats.shadowDrawCalls, stats.shadowTriangles,
+                              stats.postChainActive ? "开" : "关", stats.postMsaaSamples,
+                              stats.postPasses, stats.pipelineCacheEntries,
+                              stats.pipelineCacheEvictions, stats.uboUploadBytes));
+    });
     RegisterEditorCommands(*m_Editor);
 
     // ④ 日志接收器：main 已在创建 Application 前安装（捕获启动日志），这里幂等补齐
@@ -192,6 +222,7 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     m_Editor->showSceneView = m_Settings.showSceneView;
     m_Editor->showProject = m_Settings.showProject;
     m_Editor->showConsole = m_Settings.showConsole;
+    m_Editor->showRenderSettings = m_Settings.showRenderSettings;
 
     bool openedInitial = false;
     if (!m_InitialScenePath.empty()) {
@@ -209,6 +240,77 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
 
     // ⑦ 场景视图渲染器（需要 GL 上下文；OnAttach 时已就绪）+ 恢复上次相机（M4.4）
     m_SceneViewPanel.Init(*m_Editor);
+    // M15.3：恢复上次会话的阴影参数（滑条面板可调，OnDetach 写回）。
+    {
+        gs::ShadowSettings shadowSettings;
+        shadowSettings.maxDistance = m_Settings.shadowMaxDistance;
+        shadowSettings.splitLambda = m_Settings.shadowSplitLambda;
+        shadowSettings.blendFraction = m_Settings.shadowBlendFraction;
+        shadowSettings.depthBias = m_Settings.shadowDepthBias;
+        shadowSettings.slopeBias = m_Settings.shadowSlopeBias;
+        shadowSettings.normalBias = m_Settings.shadowNormalBias;
+        m_SceneViewPanel.SetShadowSettings(shadowSettings);
+        m_SceneViewPanel.SetShadowDebugView(m_Settings.shadowDebugView);
+        m_SceneViewPanel.SetCascadeDebugView(m_Settings.shadowCascadeView);
+    }
+    // M15.5：恢复上次会话的后处理链设置（工具栏可调，OnDetach 写回）。
+    {
+        gs::PostChainDesc postDesc;
+        postDesc.enabled = m_Settings.postEnabled;
+        postDesc.msaaSamples = m_Settings.postMsaa;
+        postDesc.bloom.enabled = m_Settings.postBloomEnabled;
+        postDesc.bloom.threshold = m_Settings.postBloomThreshold;
+        postDesc.bloom.softKnee = m_Settings.postBloomSoftKnee;
+        postDesc.bloom.intensity = m_Settings.postBloomIntensity;
+        postDesc.tonemap.enabled = m_Settings.postTonemapEnabled;
+        postDesc.tonemap.exposure = m_Settings.postExposure;
+        postDesc.grading.enabled = m_Settings.postGradingEnabled;
+        postDesc.grading.lift = glm::vec3{m_Settings.postLift[0], m_Settings.postLift[1],
+                                          m_Settings.postLift[2]};
+        postDesc.grading.gamma = glm::vec3{m_Settings.postGamma[0], m_Settings.postGamma[1],
+                                           m_Settings.postGamma[2]};
+        postDesc.grading.gain = glm::vec3{m_Settings.postGain[0], m_Settings.postGain[1],
+                                          m_Settings.postGain[2]};
+        postDesc.grading.vignetteIntensity = m_Settings.postVignetteIntensity;
+        postDesc.grading.vignetteSoftness = m_Settings.postVignetteSoftness;
+        postDesc.fxaa.enabled = m_Settings.postFxaaEnabled;
+        postDesc.fxaa.edgeThreshold = m_Settings.postFxaaEdgeThreshold;
+        m_SceneViewPanel.SetPostChainDesc(postDesc);
+    }
+    // M15.6：恢复上次会话的渲染调试视图档位（越界回落 Lit；渲染设置浮窗可切换）。
+    m_SceneViewPanel.SetRenderDebugView(
+        gs::RenderDebugViewFromInt(m_Settings.renderDebugView));
+    // M15.2：每物体本地光上限 K 的运行时覆盖（验收「K 值切换光数变化可观察」用）。
+    m_Editor->console.Register(
+        "light.k",
+        "light.k [auto|1..7]   查看/设置每物体本地光上限 K（默认按后端探测：GL=3 / VK=4..7）",
+        [this](Console& out, const std::vector<std::string>& args) {
+            const unsigned int backendMax = m_SceneViewPanel.MaxLightsPerObject();
+            if (args.empty()) {
+                out.Print(std::format(
+                    "每物体本地光上限 K={}（后端探测上限 {}；可用 light.k auto 或 light.k 1..{} 覆盖）",
+                    m_SceneViewPanel.CurrentLightBudget(), backendMax,
+                    backendMax > 0 ? backendMax : 7u));
+                return;
+            }
+            if (args[0] == "auto" || args[0] == "0") {
+                m_SceneViewPanel.SetLightBudgetOverride(0);
+                out.Print(std::format("每物体本地光上限已恢复后端默认 K={}",
+                                      m_SceneViewPanel.CurrentLightBudget()));
+                return;
+            }
+            int value = 0;
+            const char* begin = args[0].data();
+            const char* end = begin + args[0].size();
+            const auto parsed = std::from_chars(begin, end, value);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || value < 1) {
+                out.Print("用法: light.k [auto|1..7]");
+                return;
+            }
+            m_SceneViewPanel.SetLightBudgetOverride(static_cast<unsigned int>(value));
+            out.Print(std::format("每物体本地光上限 K={}（后端上限 {}；light.k auto 恢复默认）",
+                                  m_SceneViewPanel.CurrentLightBudget(), backendMax));
+        });
     if (m_Settings.hasCamera) {
         m_SceneViewPanel.ApplyCameraState({m_Settings.cameraX, m_Settings.cameraY},
                                           m_Settings.cameraZoom, m_Editor->files.LoadSerial());
@@ -275,6 +377,37 @@ void EditorLayer::SaveSettings() {
     settings.showSceneView = m_Editor->showSceneView;
     settings.showProject = m_Editor->showProject;
     settings.showConsole = m_Editor->showConsole;
+    settings.showRenderSettings = m_Editor->showRenderSettings;
+    const gs::ShadowSettings& shadow = m_SceneViewPanel.GetShadowSettings();
+    settings.shadowMaxDistance = shadow.maxDistance;
+    settings.shadowSplitLambda = shadow.splitLambda;
+    settings.shadowBlendFraction = shadow.blendFraction;
+    settings.shadowDepthBias = shadow.depthBias;
+    settings.shadowSlopeBias = shadow.slopeBias;
+    settings.shadowNormalBias = shadow.normalBias;
+    settings.shadowDebugView = m_SceneViewPanel.ShadowDebugView();
+    settings.shadowCascadeView = m_SceneViewPanel.CascadeDebugView();
+    const gs::PostChainDesc& post = m_SceneViewPanel.GetPostChainDesc();
+    settings.postEnabled = post.enabled;
+    settings.postMsaa = gs::NormalizeMsaaSamples(post.msaaSamples);
+    settings.postBloomEnabled = post.bloom.enabled;
+    settings.postBloomThreshold = post.bloom.threshold;
+    settings.postBloomSoftKnee = post.bloom.softKnee;
+    settings.postBloomIntensity = post.bloom.intensity;
+    settings.postTonemapEnabled = post.tonemap.enabled;
+    settings.postExposure = post.tonemap.exposure;
+    settings.postGradingEnabled = post.grading.enabled;
+    for (int i = 0; i < 3; ++i) {
+        settings.postLift[i] = post.grading.lift[i];
+        settings.postGamma[i] = post.grading.gamma[i];
+        settings.postGain[i] = post.grading.gain[i];
+    }
+    settings.postVignetteIntensity = post.grading.vignetteIntensity;
+    settings.postVignetteSoftness = post.grading.vignetteSoftness;
+    settings.postFxaaEnabled = post.fxaa.enabled;
+    settings.postFxaaEdgeThreshold = post.fxaa.edgeThreshold;
+    settings.renderDebugView =
+        static_cast<int>(m_SceneViewPanel.GetRenderDebugView());
     m_Settings = settings;
     (void)settings.Save(m_SettingsPath);
 }
@@ -346,6 +479,7 @@ void EditorLayer::OnRender() {
     m_SceneViewPanel.Draw(*m_Editor);
     m_ProjectPanel.Draw(*m_Editor);
     m_ConsolePanel.Draw(*m_Editor);
+    m_RenderSettingsPanel.Draw(*m_Editor, m_SceneViewPanel);
 
     // 模态框放在所有面板之后：根 ID 栈打开/渲染同一个弹出层（未保存新建确认、另存为、打开场景）。
     EditorModals::Draw(*m_Editor);

@@ -4,8 +4,11 @@
 #include <utility>
 
 #include "core/Log.h"
+#include "framework/AmbientLight.h"
 #include "framework/Components.h"
+#include "framework/Light.h"
 #include "framework/MeshRenderer.h"
+#include "foundation/Lighting/LightCollector.h"
 #include "render/Mesh.h"
 #include "render/Model.h"
 #include "framework/SceneDrawVisitor.h"
@@ -21,6 +24,17 @@ namespace {
 // （会同时被 UI 段与世界段各画一份），只告警一次——CollectDrawables 每帧都会调用，不设标志会刷屏。
 bool g_WarnedUILayoutWorldRenderer = false;
 
+// M15.4：MeshRenderer 的材质字段 → 绘制请求的 MaterialDesc（不透明默认 → 遮罩 / 半透明）。
+MaterialDesc MakeDrawMaterial(const MeshRenderer& mesh) {
+    MaterialDesc material;
+    material.alphaTest = mesh.alphaTest;
+    material.alphaCutoff = mesh.alphaCutoff;
+    if (mesh.translucent) {
+        material.state.blend = BlendMode::AlphaBlend;
+    }
+    return material;
+}
+
 } // namespace
 
 // ---- 实体 ----
@@ -35,6 +49,7 @@ Entity& Scene::CreateEntity(std::string entityName, std::string entityTag) {
     created->id = id;
     // 创建序：给"顺序"一个不依赖槽位复用的稳定来源（重载后 id.index 会逆序）。
     created->order = m_NextOrder++;
+    created->uid = m_NextUid++;
     return *created;
 }
 
@@ -64,6 +79,23 @@ Entity* Scene::FindByName(std::string_view entityName) {
         }
     });
     return found;
+}
+
+Entity* Scene::FindByUid(u64 uid) {
+    if (uid == 0) {
+        return nullptr;
+    }
+    Entity* found = nullptr;
+    m_Entities.ForEach([&found, uid](std::unique_ptr<Entity>& entity) {
+        if (found == nullptr && entity->uid == uid) {
+            found = entity.get();
+        }
+    });
+    return found;
+}
+
+const Entity* Scene::FindByUid(u64 uid) const {
+    return const_cast<Scene*>(this)->FindByUid(uid);
 }
 
 // ---- 驱动 ----
@@ -193,6 +225,8 @@ void Scene::CollectDrawables(ISceneDrawVisitor& visitor) {
                     item.tint = mesh->color * (material != nullptr ? material->tint
                                                                     : glm::vec4{1.0f});
                     item.order = order;
+                    item.receiveLight = mesh->receiveLight;
+                    item.material = MakeDrawMaterial(*mesh);
                     visitor.VisitMesh(item);
                 }
                 return;
@@ -203,9 +237,73 @@ void Scene::CollectDrawables(ISceneDrawVisitor& visitor) {
             item.texture = mesh->texture;
             item.tint = mesh->color;
             item.order = order;
+            item.receiveLight = mesh->receiveLight;
+            item.material = MakeDrawMaterial(*mesh);
             visitor.VisitMesh(item);
         }
     });
+}
+
+void Scene::CollectLights(LightCollector& out) const {
+    out.Clear();
+    bool warnedMultipleAmbient = false;
+    const AmbientLight* bestAmbient = nullptr;
+    u32 bestAmbientOrder = 0xFFFFFFFFu;
+    const_cast<Scene*>(this)->m_Entities.ForEach([&](std::unique_ptr<Entity>& entityPtr) {
+        Entity& entity = *entityPtr;
+        if (const Light* light = entity.Get<Light>(); light != nullptr) {
+            // 世界矩阵列 2 = 本地 +Z（指向光源方向）；与 Camera 的"本地 -Z 为朝向"对称，
+            // 即光源沿本地 -Z 照射。
+            const glm::mat4& world = entity.transform.WorldMatrix();
+            const glm::vec3 upAxis{world[2].x, world[2].y, world[2].z};
+            const float axisLength = glm::length(upAxis);
+            const glm::vec3 toLight = axisLength > 1e-6f ? upAxis / axisLength
+                                                         : glm::vec3{0.0f, 1.0f, 0.0f};
+            LightSample sample;
+            sample.type = static_cast<LightType>(static_cast<int>(light->type));
+            sample.position = glm::vec3{world[3].x, world[3].y, world[3].z};
+            sample.toLightDirection = toLight;
+            sample.color = light->color;
+            sample.intensity = light->intensity;
+            sample.range = light->range;
+            // 半角 → 余弦：内锥角 <= 外锥角 ⇒ cosInner >= cosOuter。
+            sample.cosInner = std::cos(glm::radians(std::clamp(light->spotInner, 0.0f, 89.0f)));
+            sample.cosOuter = std::cos(glm::radians(std::clamp(light->spotOuter, 0.0f, 89.0f)));
+            sample.castShadow = light->castShadow && light->type != Light::Type::Point;
+            sample.importantBias = light->importantBias;
+            sample.active = entity.active;
+            sample.order = static_cast<u32>(std::min<u64>(entity.order, 0xFFFFFFFFull));
+            out.lights.push_back(sample);
+        }
+        if (const AmbientLight* ambient = entity.Get<AmbientLight>(); ambient != nullptr) {
+            if (!entity.active) {
+                return;
+            }
+            if (bestAmbient != nullptr) {
+                if (!warnedMultipleAmbient) {
+                    warnedMultipleAmbient = true;
+                    GS_LOG_WARN("场景: 存在多个启用的 AmbientLight，取创建序靠前者（其余忽略）");
+                }
+            }
+            if (bestAmbient == nullptr || entity.order < bestAmbientOrder) {
+                bestAmbient = ambient;
+                bestAmbientOrder = static_cast<u32>(std::min<u64>(entity.order, 0xFFFFFFFFull));
+            }
+        }
+    });
+    if (bestAmbient != nullptr) {
+        out.ambient.present = true;
+        out.ambient.sky.zenith = bestAmbient->skyZenith;
+        out.ambient.sky.equator = bestAmbient->skyEquator;
+        out.ambient.sky.ground = bestAmbient->skyGround;
+        out.ambient.sky.intensity = bestAmbient->skyIntensity;
+        out.ambient.fog.mode = static_cast<FogMode>(static_cast<int>(bestAmbient->fogMode));
+        out.ambient.fog.color = bestAmbient->fogColor;
+        out.ambient.fog.start = bestAmbient->fogStart;
+        out.ambient.fog.end = bestAmbient->fogEnd;
+        out.ambient.fog.density = bestAmbient->fogDensity;
+        out.ambient.exposure = bestAmbient->exposure;
+    }
 }
 
 void Scene::Clear() {

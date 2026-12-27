@@ -37,9 +37,10 @@ void BuildDefaultLayout(ImGuiID dockspaceId, const ImGuiViewport* viewport) {
     ImGui::DockBuilderDockWindow(kHierarchyWindow, left);
     ImGui::DockBuilderDockWindow(kInspectorWindow, right);
     ImGui::DockBuilderDockWindow(kSceneViewWindow, center);
-    // 项目与控制台都停进底部节点：自动成为同一节点的两个 Tab。
+    // 项目 / 控制台停进底部节点：自动成为同一节点的两个 Tab。
     ImGui::DockBuilderDockWindow(kProjectWindow, bottom);
     ImGui::DockBuilderDockWindow(kConsoleWindow, bottom);
+    // 渲染设置窗口（kRenderSettingsWindow）刻意不登记停靠：默认是浮动窗口，可拖到外面。
 
     ImGui::DockBuilderFinish(dockspaceId);
     GS_LOG_INFO("编辑器默认布局已构建（首次运行或 imgui.ini 中没有布局）");

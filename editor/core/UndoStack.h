@@ -8,8 +8,9 @@
 namespace gs::editor {
 
 // ---- Command ----------------------------------------------------------------
-// 一次可撤销的编辑。命令内部只存 EntityId + JSON/文本快照，绝不存 Entity*/Component*
-// （场景重载后指针失效，句柄失配最多是"这条命令找不到目标"）。
+// 一次可撤销的编辑。命令内部只存实体运行时身份 uid（Entity::uid）+ JSON/文本快照，
+// 绝不存 Entity*/Component*（场景重载后指针失效；uid 由结构快照的 "_uid" 还原，
+// 结构撤销/重做后仍能找回同一实体，找不到时最多退化为"这条命令空操作"）。
 //
 // 两类命令（实现见 SceneCommands.h）：
 //   - 字段命令（ComponentFieldCommand / TransformCommand / EntityNameCommand /

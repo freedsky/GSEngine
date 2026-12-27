@@ -11,7 +11,9 @@
 // 分层：foundation 读文件（assets::ShaderLibrary）+ 建 GPU 资源（render），
 // render 层自身仍然不读文件。
 
+#include <array>
 #include <memory>
+#include <optional>
 
 #include "assets/ShaderLibrary.h"
 #include "core/Log.h"
@@ -32,7 +34,44 @@ namespace gs {
 
     // 实例化着色器可选：加载失败只关闭自动合批，不阻塞 3D 渲染器创建（逐物体路径仍可用）。
     const auto instanced = ShaderLibrary::LoadMeshInstancedShader();
-    auto renderer = instanced ? CreateRenderer3D(*source, *instanced) : [&] {
+    // 阴影通道着色器（M15.3）：缺失时只关闭阴影/调试视图，不阻塞 3D 渲染器创建。
+    const auto shadowDepth = ShaderLibrary::LoadShader("shadowdepth");
+    const auto shadowDebug = ShaderLibrary::LoadShader("shadowdebug");
+    Renderer3DShadowShaders shadowShaders;
+    shadowShaders.depth = shadowDepth ? &*shadowDepth : nullptr;
+    shadowShaders.debug = shadowDebug ? &*shadowDebug : nullptr;
+    if (!shadowDepth || !shadowDebug) {
+        GS_LOG_WARN("Renderer3DFactory: 阴影通道着色器加载失败，阴影/调试视图关闭（其余 3D 渲染不受影响）");
+    }
+    // 后处理链着色器（M15.5）：post.vert 分别与 8 个 post_*.frag 配对。
+    // 全部加载成功才启用链；任一缺失 → 渲染器照建、链关闭（SetPostChain 走旧 LDR 路径）。
+    const std::array<const char*, 8> postFragNames = {
+        "post_prefilter", "post_down",     "post_up",      "post_combine",
+        "post_tonemap",   "post_grading",  "post_fxaa",    "post_present",
+    };
+    std::array<std::optional<ShaderSource>, 8> postSources;
+    bool postComplete = true;
+    for (std::size_t i = 0; i < postFragNames.size(); ++i) {
+        postSources[i] = ShaderLibrary::LoadShaderPair("post", postFragNames[i]);
+        if (!postSources[i]) {
+            postComplete = false;
+        }
+    }
+    Renderer3DPostShaders postShaders;
+    if (postComplete) {
+        postShaders.prefilter = &*postSources[0];
+        postShaders.down = &*postSources[1];
+        postShaders.up = &*postSources[2];
+        postShaders.combine = &*postSources[3];
+        postShaders.tonemap = &*postSources[4];
+        postShaders.grading = &*postSources[5];
+        postShaders.fxaa = &*postSources[6];
+        postShaders.present = &*postSources[7];
+    } else {
+        GS_LOG_WARN("Renderer3DFactory: 后处理着色器不完整，HDR 后处理链关闭（3D 渲染走旧 LDR 路径）");
+    }
+    auto renderer = instanced ? CreateRenderer3D(*source, *instanced, shadowShaders, postShaders)
+                              : [&] {
         GS_LOG_WARN("Renderer3DFactory: 实例化着色器加载失败，3D 自动合批关闭（逐物体绘制）");
         return CreateRenderer3D(*source);
     }();

@@ -29,6 +29,14 @@ struct FramebufferDesc {
     // 默认 false：不分配深度存储；true 时可 ClearDepth() 并开启深度测试做 3D 遮挡。
     bool depth = false;
 
+    // M15.0：颜色附件格式。RGBA8 = 旧路径；RGBA16F = HDR 目标（需 depth 时照常叠加）。
+    // 只支持 RGBA8 / RGBA16F，其他值创建失败并报错。
+    TextureFormat colorFormat = TextureFormat::RGBA8;
+
+    // M15.0：深度附件升级为可采样纹理（glTexImage2D / VkImage SAMPLED 用途 + 只读布局），
+    // 供阴影/深度后处理采样；需同时 depth=true。false 时维持 renderbuffer/不可采样图像。
+    bool depthSampleable = false;
+
     // 编辑器/预览用：颜色附件在离屏 pass 结束时转为 SHADER_READ_ONLY，供 ImGui 采样。
     // GL 后端忽略此标志；VK 后端据此选择 finalLayout 与 SAMPLED 用途。
     bool sampleable = false;
@@ -60,6 +68,9 @@ public:
     // 颜色附件，用于呈现（Present）或作为纹理采样。
     // 返回的指针由 Framebuffer 拥有，生命周期与它相同。
     [[nodiscard]] virtual const ITexture* ColorAttachment() const = 0;
+
+    // 深度附件纹理视图（M15.0；仅 depthSampleable=true 时非空，由 Framebuffer 拥有）。
+    [[nodiscard]] virtual const ITexture* DepthAttachment() const noexcept { return nullptr; }
 
     // 把深度附件清到 1.0（远平面值），不触碰颜色附件。
     // 约定调用顺序：Bind() → device.Clear()（颜色）→ ClearDepth() → 3D 绘制 → 2D 绘制。

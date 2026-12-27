@@ -28,6 +28,9 @@ public:
 
     void SetEnabled(bool value) noexcept { m_Enabled = value; }
     [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled; }
+    // true：线框走无光照路径（自发光原色，M15.2 光源范围可视化用）；默认 false 保持旧行为。
+    void SetUnlit(bool value) noexcept { m_Unlit = value; }
+    [[nodiscard]] bool Unlit() const noexcept { return m_Unlit; }
 
     // 每帧一次（Renderer3D::BeginScene 之后）。
     void Begin(IRenderer3D& renderer) noexcept;
@@ -74,6 +77,7 @@ private:
     IRenderer3D* m_Renderer = nullptr;
     const Mesh* m_Mesh = nullptr;
     bool m_Enabled = true;
+    bool m_Unlit = false;
     u32 m_Submitted = 0;
 };
 

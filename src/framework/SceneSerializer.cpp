@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -10,9 +11,11 @@
 #include <nlohmann/json.hpp>
 
 #include "core/Log.h"
+#include "framework/AmbientLight.h"
 #include "framework/Animator.h"
 #include "framework/Camera.h"
 #include "framework/Components.h"
+#include "framework/Light.h"
 #include "framework/MeshRenderer.h"
 #include "framework/Rotator.h"
 #include "framework/Scene.h"
@@ -108,6 +111,8 @@ void SceneSerializer::RegisterBuiltinComponents() {
         Register<Animator>();
         Register<MeshRenderer>();
         Register<Rotator>();
+        Register<Light>();
+        Register<AmbientLight>();
         Register<Rigidbody2D>();
         Register<Collider2D>();
         Register<CharacterController2D>();
@@ -148,7 +153,7 @@ std::vector<std::string> SceneSerializer::ComponentTypeNames() {
 
 // ---- 保存 -------------------------------------------------------------------
 
-std::string SceneSerializer::SaveToString(const Scene& scene) {
+std::string SceneSerializer::SaveToString(const Scene& scene, bool includeRuntimeUid) {
     RegisterBuiltinComponents();
 
     // 按创建序（Entity::order）升序：存档数组顺序就是"创建顺序"的事实来源。
@@ -184,6 +189,10 @@ std::string SceneSerializer::SaveToString(const Scene& scene) {
         item["name"] = entity.name;
         item["tag"] = entity.tag;
         item["active"] = entity.active;
+        if (includeRuntimeUid) {
+            // 撤销快照专用瞬时字段：让重载后的实体找回原来的运行时身份（._uid）。
+            item["_uid"] = entity.uid;
+        }
 
         const Transform& transform = entity.transform;
         Json transformJson;
@@ -296,6 +305,8 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
     std::unordered_map<u32, Entity*> bySerial;
     // 父关系留到第二遍：父可能排在子后面，边读边建会漏。
     std::vector<std::pair<Entity*, u32>> pendingParents;
+    // 撤销快照里 "_uid" 的去重表：重复的 uid 会让撤销命令找错实体，重复者丢弃原值。
+    std::unordered_set<u64> usedUids;
 
     usize loaded = 0;
     usize skippedComponents = 0;
@@ -313,6 +324,25 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
         }
 
         Entity& entity = out.CreateEntity(ReadString(item, "name"), ReadString(item, "tag"));
+        // CreateEntity 已自动分配一个 uid；先占位，避免后面的 _uid（混合快照）撞上它。
+        usedUids.insert(entity.uid);
+
+        // 撤销快照的瞬时字段 "_uid"：还原运行时身份（普通场景文件没有该字段，保持自动分配）。
+        const auto uidIt = item.find("_uid");
+        if (uidIt != item.end() && uidIt->is_number_integer()) {
+            const long long rawUid = uidIt->get<long long>();
+            const u64 uid = rawUid > 0 ? static_cast<u64>(rawUid) : 0;
+            if (uid >= 1 && (uid == entity.uid || usedUids.insert(uid).second)) {
+                if (uid != entity.uid) {
+                    usedUids.erase(entity.uid); // 释放自动分配的占位，改用快照里的原值
+                    entity.uid = uid;
+                }
+                out.ReserveUid(uid);
+            } else {
+                GS_LOG_WARN("序列化: 实体 '{}' 的 _uid {} 非法或重复，已改用新 uid", entity.name,
+                            rawUid);
+            }
+        }
 
         const auto activeIt = item.find("active");
         if (activeIt != item.end() && activeIt->is_boolean()) {

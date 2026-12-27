@@ -38,6 +38,11 @@ VkSamplerAddressMode ToVkAddressMode(TextureWrap wrap) noexcept {
 
 VKTexture::VKTexture(VKContext& context, const Image& image, const TextureDesc& desc)
     : m_Context(&context) {
+    if (desc.format != TextureFormat::RGBA8 || desc.layers != 1 || desc.compare) {
+        GS_LOG_ERROR("CreateTexture: 带像素数据的路径仅支持 RGBA8/单层/无 compare（新格式请用 "
+                     "CreateEmptyTexture）");
+        return;
+    }
     if (image.Empty()) {
         GS_LOG_ERROR("CreateTexture: Image 为空");
         return;
@@ -65,6 +70,10 @@ VKTexture::VKTexture(VKContext& context, const Image& image, const TextureDesc& 
     m_Format = desc.sRGB ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     m_Filter = desc.filter;
     m_Mipmap = desc.mipmap;
+    m_FormatKind = TextureFormat::RGBA8;
+    m_Layers = 1;
+    m_Aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    m_SampleLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
     // 纹理要能被采样、被 staging 拷贝写入；mipmap 还要能作为 blit 源与目标。
     VkFormatProperties formatProps{};
@@ -152,7 +161,204 @@ VKTexture::VKTexture(VKContext& context, const Image& image, const TextureDesc& 
     m_Height = height;
     m_MipLevels = mipLevels;
 
-    WriteDescriptor(m_ImageView);
+    WriteDescriptor(m_ImageView, m_SampleLayout);
+}
+
+VKTexture::VKTexture(VKContext& context, int width, int height, const TextureDesc& desc)
+    : m_Context(&context) {
+    if (width <= 0 || height <= 0) {
+        GS_LOG_ERROR("CreateEmptyTexture: 尺寸非法 ({}x{})", width, height);
+        return;
+    }
+    if (desc.layers < 1 || desc.layers > 256) {
+        GS_LOG_ERROR("CreateEmptyTexture: layers 非法（{}，允许 1..256）", desc.layers);
+        return;
+    }
+    if (desc.compare && desc.format != TextureFormat::Depth32F) {
+        GS_LOG_ERROR("CreateEmptyTexture: compare 仅支持 Depth32F（当前格式 {}）",
+                     static_cast<int>(desc.format));
+        return;
+    }
+    if (!context.IsValid() || context.Allocator() == VK_NULL_HANDLE ||
+        context.TextureSetLayout() == VK_NULL_HANDLE || context.Device() == VK_NULL_HANDLE) {
+        GS_LOG_ERROR("CreateEmptyTexture: Vulkan 上下文/描述符布局未就绪");
+        return;
+    }
+
+    VkImageUsageFlags usage = 0;
+    switch (desc.format) {
+        case TextureFormat::RGBA8:
+            m_Format = desc.sRGB ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+            m_Aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+            m_SampleLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            break;
+        case TextureFormat::RGBA16F:
+            m_Format = VK_FORMAT_R16G16B16A16_SFLOAT;
+            m_Aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+            m_SampleLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            break;
+        case TextureFormat::R16F:
+            m_Format = VK_FORMAT_R16_SFLOAT;
+            m_Aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+            m_SampleLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            break;
+        case TextureFormat::Depth32F:
+            m_Format = VK_FORMAT_D32_SFLOAT;
+            m_Aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+            m_SampleLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+            break;
+        default:
+            GS_LOG_ERROR("CreateEmptyTexture: 未知纹理格式（{}）", static_cast<int>(desc.format));
+            return;
+    }
+
+    // 设备格式能力校验：采样是硬需求，颜色/深度附件按上面 usage 一并校验。
+    VkFormatProperties props{};
+    vkGetPhysicalDeviceFormatProperties(context.PhysicalDevice(), m_Format, &props);
+    const VkFormatFeatureFlags need =
+        (m_Aspect == VK_IMAGE_ASPECT_DEPTH_BIT
+             ? VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT
+             : VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((props.optimalTilingFeatures & need) != need) {
+        GS_LOG_ERROR("CreateEmptyTexture: 设备格式 {} 缺少所需特性（0x{:X}，需要 0x{:X}）",
+                     FormatName(m_Format), static_cast<u32>(props.optimalTilingFeatures),
+                     static_cast<u32>(need));
+        return;
+    }
+
+    const VkDevice device = context.Device();
+    const VmaAllocator allocator = context.Allocator();
+
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = ToVkMagFilter(desc.filter);
+    samplerInfo.minFilter = ToVkMinFilter(desc.filter);
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerInfo.addressModeU = ToVkAddressMode(desc.wrap);
+    samplerInfo.addressModeV = ToVkAddressMode(desc.wrap);
+    samplerInfo.addressModeW = ToVkAddressMode(desc.wrap);
+    samplerInfo.mipLodBias = 0.0f;
+    samplerInfo.anisotropyEnable = VK_FALSE;
+    samplerInfo.maxAnisotropy = 1.0f;
+    samplerInfo.compareEnable = desc.compare ? VK_TRUE : VK_FALSE;
+    samplerInfo.compareOp = desc.compare ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_ALWAYS;
+    samplerInfo.minLod = 0.0f;
+    samplerInfo.maxLod = 0.0f;
+    samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+    samplerInfo.unnormalizedCoordinates = VK_FALSE;
+    if (!GS_VK_CHECK(vkCreateSampler(device, &samplerInfo, nullptr, &m_Sampler),
+                     "vkCreateSampler(空纹理)")) {
+        m_Sampler = VK_NULL_HANDLE;
+        return;
+    }
+
+    m_DescriptorSet = context.AllocateTextureDescriptorSet();
+    if (m_DescriptorSet == VK_NULL_HANDLE) {
+        vkDestroySampler(device, m_Sampler, nullptr);
+        m_Sampler = VK_NULL_HANDLE;
+        return;
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = m_Format;
+    imageInfo.extent = {static_cast<u32>(width), static_cast<u32>(height), 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = static_cast<u32>(desc.layers);
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = usage;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    ImageResource resource;
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    if (!GS_VK_CHECK(vmaCreateImage(allocator, &imageInfo, &allocInfo, &resource.image,
+                                    &resource.allocation, nullptr),
+                     "vmaCreateImage(空纹理)")) {
+        resource.image = VK_NULL_HANDLE;
+        resource.allocation = VK_NULL_HANDLE;
+        vkDestroySampler(device, m_Sampler, nullptr);
+        m_Sampler = VK_NULL_HANDLE;
+        m_DescriptorSet = VK_NULL_HANDLE;
+        return;
+    }
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = resource.image;
+    viewInfo.viewType = desc.layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = m_Format;
+    viewInfo.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+                           VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY};
+    viewInfo.subresourceRange.aspectMask = m_Aspect;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = static_cast<u32>(desc.layers);
+    if (!GS_VK_CHECK(vkCreateImageView(device, &viewInfo, nullptr, &resource.view),
+                     "vkCreateImageView(空纹理)")) {
+        resource.view = VK_NULL_HANDLE;
+        vmaDestroyImage(allocator, resource.image, resource.allocation);
+        resource.image = VK_NULL_HANDLE;
+        resource.allocation = VK_NULL_HANDLE;
+        vkDestroySampler(device, m_Sampler, nullptr);
+        m_Sampler = VK_NULL_HANDLE;
+        m_DescriptorSet = VK_NULL_HANDLE;
+        return;
+    }
+
+    // 一次性提交把图像从 UNDEFINED 转到采样布局（空纹理无内容，只需布局合法）。
+    const VkImageLayout targetLayout = m_SampleLayout;
+    const VkImageAspectFlags aspect = m_Aspect;
+    const bool transitioned = context.ImmediateSubmit([&](VkCommandBuffer cmd) -> bool {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcAccessMask = 0;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        barrier.newLayout = targetLayout;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = resource.image;
+        barrier.subresourceRange.aspectMask = aspect;
+        barrier.subresourceRange.baseMipLevel = 0;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = static_cast<u32>(desc.layers);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                             &barrier);
+        return true;
+    });
+    if (!transitioned) {
+        DeferDestroyResource(resource);
+        vkDestroySampler(device, m_Sampler, nullptr);
+        m_Sampler = VK_NULL_HANDLE;
+        m_DescriptorSet = VK_NULL_HANDLE;
+        return;
+    }
+
+    m_Image = resource.image;
+    m_Allocation = resource.allocation;
+    m_ImageView = resource.view;
+    m_Width = width;
+    m_Height = height;
+    m_MipLevels = 1;
+    m_Layers = desc.layers;
+    m_FormatKind = desc.format;
+    m_Filter = desc.filter;
+    m_Mipmap = false;
+    m_Empty = true;
+
+    WriteDescriptor(m_ImageView, m_SampleLayout);
 }
 
 VKTexture::~VKTexture() {
@@ -174,9 +380,33 @@ VKTexture::~VKTexture() {
     m_Context = nullptr;
 }
 
-void VKTexture::Bind(u32 slot) const {
-    // Vulkan 的纹理绑定由 VKRenderer2D 在绘制时按 SpriteDrawCommand 切描述符集完成。
+void VKTexture::Bind(u32 slot) const {    // Vulkan 的纹理绑定由 VKRenderer2D 在绘制时按 SpriteDrawCommand 切描述符集完成。
     GS_UNUSED(slot);
+}
+
+VkImageView VKTexture::CreateLayerView(u32 layer) const {
+    if (m_Context == nullptr || m_Context->Device() == VK_NULL_HANDLE || m_Image == VK_NULL_HANDLE ||
+        layer >= static_cast<u32>(m_Layers)) {
+        return VK_NULL_HANDLE;
+    }
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = m_Image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = m_Format;
+    viewInfo.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+                           VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY};
+    viewInfo.subresourceRange.aspectMask = m_Aspect;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.baseArrayLayer = layer;
+    viewInfo.subresourceRange.layerCount = 1;
+    VkImageView view = VK_NULL_HANDLE;
+    if (!GS_VK_CHECK(vkCreateImageView(m_Context->Device(), &viewInfo, nullptr, &view),
+                     "vkCreateImageView(阴影层)")) {
+        return VK_NULL_HANDLE;
+    }
+    return view;
 }
 
 bool VKTexture::IsValid() const noexcept {
@@ -406,11 +636,11 @@ bool VKTexture::RecordUpload(const Image& image, VkImage target, int mipLevels,
     return true;
 }
 
-void VKTexture::WriteDescriptor(VkImageView view) {
+void VKTexture::WriteDescriptor(VkImageView view, VkImageLayout layout) {
     VkDescriptorImageInfo imageInfo{};
     imageInfo.sampler = m_Sampler;
     imageInfo.imageView = view;
-    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    imageInfo.imageLayout = layout;
 
     VkWriteDescriptorSet write{};
     write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -426,6 +656,10 @@ void VKTexture::WriteDescriptor(VkImageView view) {
 bool VKTexture::Upload(const Image& image) {
     if (!IsValid() || m_Context == nullptr) {
         GS_LOG_ERROR("VKTexture::Upload: 纹理无效（创建失败过）");
+        return false;
+    }
+    if (m_Empty) {
+        GS_LOG_ERROR("VKTexture::Upload: 空纹理（CreateEmptyTexture）不支持上传像素");
         return false;
     }
     // 与 GL 版一致的拒绝规则：这两种情况不碰 GPU，旧内容必然还在。
@@ -476,7 +710,7 @@ bool VKTexture::Upload(const Image& image) {
     }
 
     // 同一个描述符集对象：原地改指向新视图，上层持有的 ITexture* / shared_ptr 继续有效。
-    WriteDescriptor(next.view);
+    WriteDescriptor(next.view, m_SampleLayout);
     const ImageResource old{m_Image, m_Allocation, m_ImageView};
     DeferDestroyResource(old);
 
@@ -520,6 +754,15 @@ void VKTexture::DeferDestroyResource(const ImageResource& resource) {
 std::shared_ptr<ITexture> CreateTexture(VKContext& context, const Image& image,
                                         const TextureDesc& desc) {
     auto texture = std::make_shared<VKTexture>(context, image, desc);
+    if (!texture->IsValid()) {
+        return nullptr;
+    }
+    return texture;
+}
+
+std::shared_ptr<ITexture> CreateEmptyTexture(VKContext& context, int width, int height,
+                                             const TextureDesc& desc) {
+    auto texture = std::make_shared<VKTexture>(context, width, height, desc);
     if (!texture->IsValid()) {
         return nullptr;
     }

@@ -5,6 +5,8 @@
 // 只属于 render/backend/vk/。本头文件只被 VKBackend.cpp 与 VKCommon.cpp 引用，
 // Vulkan 类型随 VKCommon.h 一起出现，不会泄漏到 render 公共接口或别的后端。
 
+#include <functional>
+
 #include "render/Device.h"
 #include "render/backend/vk/VKCommon.h"
 
@@ -76,6 +78,8 @@ public:
         return m_PassOpen ? m_ActivePass : VK_NULL_HANDLE;
     }
     [[nodiscard]] VkFormat CurrentPassFormat() const noexcept { return m_PassFormat; }
+    // 当前打开 pass 的 renderArea 尺寸（M15.5 后处理链据此建 HDR 目标；未开 pass 时为 {0,0}）。
+    [[nodiscard]] VkExtent2D CurrentPassExtent() const noexcept { return m_PassExtent; }
     // 当前开着的 pass 是否带深度附件（3D 渲染器据此拒绝在无深度目标上开启深度测试）。
     [[nodiscard]] bool CurrentPassHasDepth() const noexcept {
         return m_PassOpen && m_PassHasDepth;
@@ -85,11 +89,21 @@ public:
     void ClearDepthAttachment(float depth = 1.0f);
     // 结束 Unbind 打开的离屏 pass；若当前开着的是默认 pass 则不归 Unbind 管（保持不动）。
     void EndOffscreenPass();
+    // 暂挂当前打开的 pass（结束录制并记住重开参数），供阴影深度通道等次级 pass 插入；
+    // 次级 pass 全部结束后调用 ResumeSuspendedPass 按原参数重开（loadOp=CLEAR 重新清屏）。
+    void SuspendActivePass();
+    [[nodiscard]] bool ResumeSuspendedPass();
+    [[nodiscard]] bool HasSuspendedPass() const noexcept { return m_Suspended.valid; }
     // 结束任何还开着的 pass（Presenter 的防御性兜底：Vulkan 的 pass 不能并存/嵌套）。
     void EndActivePass();
     // Presenter 已经把结果直接写进交换链图像（清黑 + blit + 布局转 PRESENT_SRC）：
     // 标记本帧已有交换链写入，EndFrame 不再补默认清屏 pass，否则会把呈现结果盖掉。
     void MarkSwapchainWritten() noexcept { m_FrameHadRenderPass = true; }
+    // M15.6：帧录制开始（命令缓冲已开始录制、尚未开启任何 render pass）时回调。
+    // 供渲染器录制必须在 render pass 之外执行的命令（时间戳查询池重置）；传空清除。
+    void SetFrameBeginRecorder(std::function<void(VkCommandBuffer)> recorder) {
+        m_FrameBeginRecorder = std::move(recorder);
+    }
 
 private:
     // 确保默认 render pass 与每个交换链图像的 framebuffer 存在且对应当前交换链（按 SwapchainGeneration 判断）。
@@ -108,6 +122,7 @@ private:
 
     bool m_Initialized = false;
     bool m_InFrame = false;          // BeginFrame 成功且尚未 EndFrame
+    std::function<void(VkCommandBuffer)> m_FrameBeginRecorder; // M15.6 帧起步回调（可为空）
     bool m_SwapchainDirty = false;   // OnResize 或 acquire/present 报告 SUBOPTIMAL
 
     u32 m_ImageIndex = 0;            // 本帧 acquire 到的交换链图像
@@ -119,6 +134,23 @@ private:
     VkRenderPass m_ActivePass = VK_NULL_HANDLE;
     VkFormat m_PassFormat = VK_FORMAT_UNDEFINED;
     bool m_PassHasDepth = false;
+
+    // 暂挂 pass 的重开参数（M15.3：阴影深度预通道插在主 pass 之前）。
+    VkFramebuffer m_PassFramebuffer = VK_NULL_HANDLE;
+    VkClearValue m_PassClearValues[2]{};
+    u32 m_PassClearCount = 0;
+    struct SuspendedPass {
+        bool valid = false;
+        bool isDefault = false;
+        VkRenderPass pass = VK_NULL_HANDLE;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        VkExtent2D extent{};
+        bool hasDepth = false;
+        u32 clearCount = 0;
+        VkClearValue clearValues[2]{};
+        Extent2D viewport{};
+    } m_Suspended{};
 
     // 默认 render pass / framebuffer 随交换链格式与图像数量缓存，交换链重建后按需重建。
     VkRenderPass m_DefaultPass = VK_NULL_HANDLE;

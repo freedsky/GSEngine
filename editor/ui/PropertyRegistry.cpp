@@ -8,6 +8,7 @@
 
 #include "editor/ui/ImGuiBackend.h"
 #include "editor/ui/GuiDrawers.h"
+#include "editor/ui/LightingDrawers.h"
 #include "editor/ui/PhysicsDrawers.h"
 #include "editor/ui/Widgets.h"
 #include "framework/Animator.h"
@@ -187,12 +188,22 @@ void DrawMeshRenderer(MeshRenderer& renderer, PropertyMode mode, PropertyDrawCon
         }
     }
 
-    // 图元：字符串枚举 box / plane（未识别值由 FromJson 回落 box + 告警一次）。
-    int primitiveIndex = renderer.primitive == MeshRenderer::Primitive::Plane ? 1 : 0;
-    const char* primitiveItems[] = {"box（立方体）", "plane（平面）"};
-    if (ImGui::Combo("图元", &primitiveIndex, primitiveItems, 2) && mode == PropertyMode::Edit) {
-        renderer.primitive =
-            primitiveIndex == 1 ? MeshRenderer::Primitive::Plane : MeshRenderer::Primitive::Box;
+    // 图元：字符串枚举 box / plane / terrain（未识别值由 FromJson 回落 box + 告警一次）。
+    int primitiveIndex = 0;
+    if (renderer.primitive == MeshRenderer::Primitive::Plane) {
+        primitiveIndex = 1;
+    } else if (renderer.primitive == MeshRenderer::Primitive::Terrain) {
+        primitiveIndex = 2;
+    }
+    const char* primitiveItems[] = {"box（立方体）", "plane（平面）", "terrain（地形夹具）"};
+    if (ImGui::Combo("图元", &primitiveIndex, primitiveItems, 3) && mode == PropertyMode::Edit) {
+        if (primitiveIndex == 1) {
+            renderer.primitive = MeshRenderer::Primitive::Plane;
+        } else if (primitiveIndex == 2) {
+            renderer.primitive = MeshRenderer::Primitive::Terrain;
+        } else {
+            renderer.primitive = MeshRenderer::Primitive::Box;
+        }
     }
     widgets::TrackEdit(ctx.edit); // 提交时 NeedsRebind 会按新图元回填 mesh 指针
 
@@ -217,6 +228,38 @@ void DrawMeshRenderer(MeshRenderer& renderer, PropertyMode mode, PropertyDrawCon
         renderer.color = glm::vec4{color[0], color[1], color[2], color[3]};
     }
     widgets::TrackEdit(ctx.edit);
+
+    bool receiveLight = renderer.receiveLight;
+    if (ImGui::Checkbox("接收光照", &receiveLight) && mode == PropertyMode::Edit) {
+        renderer.receiveLight = receiveLight;
+    }
+    widgets::TrackEdit(ctx.edit);
+    widgets::HintText("关闭 = 自发光口径：直接输出贴图 × 颜色，跳过场景光照与雾");
+
+    // M15.4：材质（轻量）——alpha test 遮罩与半透明。
+    bool alphaTest = renderer.alphaTest;
+    if (ImGui::Checkbox("Alpha 测试", &alphaTest) && mode == PropertyMode::Edit) {
+        renderer.alphaTest = alphaTest;
+    }
+    widgets::TrackEdit(ctx.edit);
+    if (renderer.alphaTest) {
+        float cutoff = renderer.alphaCutoff;
+        if (widgets::DragFloatRow("Alpha 阈值", &cutoff, 0.005f, 0.0f, 1.0f, "%.2f") &&
+            mode == PropertyMode::Edit) {
+            renderer.alphaCutoff = cutoff;
+        }
+        widgets::TrackEdit(ctx.edit);
+        widgets::HintText("片元 alpha 低于阈值时 discard；走不透明深度写入，无半透明排序问题");
+    }
+    bool translucent = renderer.translucent;
+    if (ImGui::Checkbox("半透明", &translucent) && mode == PropertyMode::Edit) {
+        renderer.translucent = translucent;
+    }
+    widgets::TrackEdit(ctx.edit);
+    if (renderer.translucent) {
+        widgets::HintText("颜色 Alpha 作不透明度：按视深度远→近排序，深度只测不写");
+    }
+
     widgets::HintText("尺寸经模型矩阵缩放；图元 Mesh 进程级共享，不随场景序列化");
 }
 
@@ -410,6 +453,8 @@ void PropertyRegistry::RegisterBuiltinDrawers() {
         RegisterGuiDrawers();
         // 物理组件（2D/3D 刚体/碰撞体/角色控制器/平台移动器）：M9.8 绘制器与移除桥。
         RegisterPhysicsDrawers();
+        // 光照组件（Light / AmbientLight）：M15.0 绘制器与移除桥。
+        RegisterLightingDrawers();
         return true;
     }();
     (void)s_Done;

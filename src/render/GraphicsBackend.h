@@ -18,10 +18,12 @@ class IRenderer3D;
 class IVertexBuffer;
 class IIndexBuffer;
 class IVertexArray;
+class IUniformBuffer;
 struct Image;
 struct TextureDesc;
 struct FramebufferDesc;
 struct ShaderSource;
+struct Renderer3DPostShaders;
 enum class BufferUsage : u8;
 
 // 一个图形后端 = 一套设备生命周期 + 一整套资源工厂。
@@ -58,6 +60,13 @@ public:
     // ---- 资源工厂：与公共 CreateXxx 一一对应 ----
     [[nodiscard]] virtual std::shared_ptr<ITexture> CreateTexture(const Image& image,
                                                                   const TextureDesc& desc) = 0;
+    [[nodiscard]] virtual std::shared_ptr<ITexture> CreateEmptyTexture(int width, int height,
+                                                                       const TextureDesc& desc) {
+        (void)width;
+        (void)height;
+        (void)desc;
+        return nullptr;
+    }
     [[nodiscard]] virtual std::unique_ptr<IShader> CreateShader(const ShaderSource& source) = 0;
     [[nodiscard]] virtual std::unique_ptr<IFramebuffer> CreateFramebuffer(
         const FramebufferDesc& desc) = 0;
@@ -68,9 +77,23 @@ public:
     // instancedShader 可空：为空时关闭自动实例化合批（逐物体绘制）；非空则同时创建实例化管线。
     [[nodiscard]] virtual std::unique_ptr<IRenderer3D> CreateRenderer3D(
         const ShaderSource& meshShader, const ShaderSource* instancedShader) = 0;
+    // M15.3：带阴影通道着色器（shadowdepth / shadowdebug）的版本；旧后端默认忽略阴影着色器。
+    // M15.5：postShaders 可空（为空 = 不启用 HDR 后处理链，保持旧 LDR 路径）。
+    // 实现放 BackendRegistry.cpp（必须见到 IRenderer3D 完整类型才能返回 unique_ptr）。
+    [[nodiscard]] virtual std::unique_ptr<IRenderer3D> CreateRenderer3D(
+        const ShaderSource& meshShader, const ShaderSource* instancedShader,
+        const ShaderSource* shadowDepthShader, const ShaderSource* shadowDebugShader,
+        const Renderer3DPostShaders* postShaders = nullptr);
     [[nodiscard]] virtual std::shared_ptr<IVertexBuffer> CreateVertexBuffer(BufferUsage usage) = 0;
     [[nodiscard]] virtual std::shared_ptr<IIndexBuffer> CreateIndexBuffer(BufferUsage usage) = 0;
     [[nodiscard]] virtual std::shared_ptr<IVertexArray> CreateVertexArray() = 0;
+    // 帧级 uniform 块缓冲（M15.0）：光照 UBO 等。默认返回空（旧后端未实现）。
+    [[nodiscard]] virtual std::shared_ptr<IUniformBuffer> CreateUniformBuffer(u32 sizeBytes,
+                                                                             BufferUsage usage) {
+        (void)sizeBytes;
+        (void)usage;
+        return nullptr;
+    }
 
 protected:
     IGraphicsBackend() = default;

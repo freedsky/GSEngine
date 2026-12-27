@@ -37,9 +37,11 @@ namespace gs::editor {
 namespace {
 
 // 结构变更统一套路：先兑现延迟销毁（保证快照与真实状态一致），再截 before。
+// includeRuntimeUid=true：快照带瞬时 "_uid" 字段，结构撤销/重做整场重载后实体身份不变，
+// 撤销栈里更早的字段/Transform 命令仍能按 uid 找回原实体（M15.3 验收修复）。
 std::string TakeStructureSnapshot(gs::Scene& scene) {
     scene.FlushPendingDestroy();
-    return gs::SceneSerializer::SaveToString(scene);
+    return gs::SceneSerializer::SaveToString(scene, true);
 }
 
 void PushStructureCommand(EditorContext& ctx, const char* displayName, std::string before,
@@ -236,7 +238,7 @@ EntityId CreateEmptyEntity(EditorContext& ctx) {
     // 默认放在画面左上角内侧（世界原点在视图左上角，放 (0,0) 会被裁掉一半），
     // 创建后立刻能在场景视图看到十字选中标记。
     entity.transform.SetLocalPosition(glm::vec2{64.0f, 64.0f});
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "创建空实体", before, after);
     ctx.selection.Select(entity.id);
     GS_LOG_INFO("编辑器: 创建空实体 '{}'", entity.name);
@@ -255,7 +257,7 @@ EntityId CreateSpriteEntity(EditorContext& ctx) {
     // 新对象就"看不见"了（验收要求"立即出现在场景视图"）。
     sprite.size = glm::vec2{64.0f, 64.0f};
     sprite.color = glm::vec4{1.0f, 1.0f, 1.0f, 1.0f};
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "创建 2D 对象", before, after);
     ctx.selection.Select(entity.id);
     GS_LOG_INFO("编辑器: 创建 2D 对象 '{}'", entity.name);
@@ -278,7 +280,7 @@ EntityId CreateMeshEntity(EditorContext& ctx, MeshEntityKind kind) {
                            : glm::vec4{0.75f, 0.80f, 0.75f, 1.0f};
     // 运行时资源（网格/纹理）不随序列化保存：创建后立刻回填，否则首帧不渲染。
     SceneTextureBinder::BindEntity(entity, ctx.engine.resources);
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "创建 3D 对象", before, after);
     ctx.selection.Select(entity.id);
     ctx.statusError.clear();
@@ -305,7 +307,7 @@ EntityId CreateCameraEntity(EditorContext& ctx) {
     entity.transform.SetLocalPosition(eye);
     entity.transform.SetLocalRotation(glm::quat_cast(basis));
     entity.Add<gs::Camera>();
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "创建相机", before, after);
     ctx.selection.Select(entity.id);
     ctx.statusError.clear();
@@ -340,7 +342,7 @@ EntityId CreatePhysics2DEntity(EditorContext& ctx, Physics2DEntityKind kind) {
     collider.restitution = isStatic ? 0.0f : 0.05f;
     collider.density = 1.0f;
 
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, isStatic ? "创建静态物理矩形" : "创建掉落方块", before, after);
     ctx.selection.Select(entity.id);
     ctx.statusError.clear();
@@ -375,7 +377,7 @@ EntityId CreatePhysics3DEntity(EditorContext& ctx, Physics3DEntityKind kind) {
     collider.restitution = 0.05f;
     collider.density = 1.0f;
 
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "创建掉落立方体", before, after);
     ctx.selection.Select(entity.id);
     ctx.statusError.clear();
@@ -539,7 +541,7 @@ EntityId CreateUIElement(EditorContext& ctx, UIElementKind kind, EntityId parent
         created->transform.SetParent(&parent->transform);
     }
 
-    const std::string after = gs::SceneSerializer::SaveToString(scene);
+    const std::string after = TakeStructureSnapshot(scene);
     PushStructureCommand(ctx, displayName, before, after);
     ctx.selection.Select(created->id);
     ctx.statusError.clear();
@@ -569,7 +571,7 @@ bool DeleteEntity(EditorContext& ctx, EntityId id) {
     // DestroyEntity 只是入队：紧接 FlushPendingDestroy 让删除立即生效（C6），
     // 同时让 before/after 快照真正反映差异；子节点由 FlushDestroyQueue 恢复成根。
     ctx.scene->FlushPendingDestroy();
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     if (before == after) {
         return false;
     }
@@ -617,7 +619,7 @@ EntityId DuplicateEntity(EditorContext& ctx, EntityId id) {
         }
         copy.Add(std::move(clone)); // Add(unique_ptr) 内部调 OnAttach
     }
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "复制实体", before, after);
     ctx.selection.Select(copy.id);
     GS_LOG_INFO("编辑器: 复制实体 '{}' → '{}'", source->name, copyName);
@@ -668,7 +670,7 @@ bool DetachEntityToRoot(EditorContext& ctx, EntityId id) {
         return false;
     }
     entity->transform.SetParent(nullptr);
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     PushStructureCommand(ctx, "设为根", before, after);
     GS_LOG_INFO("编辑器: 实体 '{}' 设为根", entity->name);
     return true;
@@ -956,7 +958,7 @@ bool ReparentEntity(EditorContext& ctx, EntityId child, EntityId newParent) {
     }
     ctx.scene->RefreshTransforms();
 
-    const std::string after = gs::SceneSerializer::SaveToString(*ctx.scene);
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
     if (before == after) {
         return false;
     }

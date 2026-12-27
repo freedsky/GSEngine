@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -109,6 +109,7 @@
     <ClCompile Include="editor\ui\GuiDrawers.cpp" />
     <ClCompile Include="editor\ui\PhysicsDrawers.cpp" />
     <ClCompile Include="editor\ui\ConsolePanel.cpp" />
+    <ClCompile Include="editor\ui\RenderSettingsPanel.cpp" />
     <ClCompile Include="editor\ui\HierarchyPanel.cpp" />
     <ClCompile Include="editor\ui\InspectorPanel.cpp" />
     <ClCompile Include="editor\ui\SceneViewPanel.cpp" />
@@ -141,6 +142,7 @@
     <ClInclude Include="editor\ui\GuiDrawers.h" />
     <ClInclude Include="editor\ui\PhysicsDrawers.h" />
     <ClInclude Include="editor\ui\ConsolePanel.h" />
+    <ClInclude Include="editor\ui\RenderSettingsPanel.h" />
     <ClInclude Include="editor\ui\HierarchyPanel.h" />
     <ClInclude Include="editor\ui\InspectorPanel.h" />
     <ClInclude Include="editor\ui\SceneViewPanel.h" />
@@ -173,6 +175,12 @@
       <Message>拷贝 SDL3.dll 到输出目录（内容相同则跳过；缺它 exe 起不来）</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="editor\ui\LightingDrawers.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="editor\ui\LightingDrawers.h" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

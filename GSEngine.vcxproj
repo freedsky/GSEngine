@@ -144,6 +144,7 @@
     <ClCompile Include="src\foundation\DebugOverlay.cpp" />
     <ClCompile Include="src\foundation\InputAction.cpp" />
     <ClCompile Include="src\foundation\PrimitiveMeshCache.cpp" />
+    <ClCompile Include="src\foundation\TerrainFixture.cpp" />
     <ClCompile Include="src\foundation\ModelCache.cpp" />
     <ClCompile Include="src\foundation\ProfilerCommands.cpp" />
     <ClCompile Include="src\foundation\ResourceManager.cpp" />
@@ -253,6 +254,7 @@
     <ClInclude Include="src\foundation\InputAction.h" />
     <ClInclude Include="src\foundation\PhysicsFactory.h" />
     <ClInclude Include="src\foundation\PrimitiveMeshCache.h" />
+    <ClInclude Include="src\foundation\TerrainFixture.h" />
     <ClInclude Include="src\foundation\ModelCache.h" />
     <ClInclude Include="src\foundation\ProfilerCommands.h" />
     <ClInclude Include="src\foundation\Renderer2DFactory.h" />
@@ -1652,6 +1654,32 @@
       <TreatSpecificWarningsAsErrors></TreatSpecificWarningsAsErrors>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">JPH_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\foundation\Lighting\CascadedShadow.cpp" />
+    <ClCompile Include="src\foundation\Lighting\LightingAssembler.cpp" />
+    <ClCompile Include="src\foundation\Lighting\LightSelector.cpp" />
+    <ClCompile Include="src\framework\Light.cpp" />
+    <ClCompile Include="src\framework\AmbientLight.cpp" />
+    <ClCompile Include="src\render\backend\gl\GLUniformBuffer.cpp" />
+    <ClCompile Include="src\render\backend\vk\VKUniformBuffer.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\render\UniformBuffer.h" />
+    <ClInclude Include="src\render\LightData.h" />
+    <ClInclude Include="src\render\LightSelection.h" />
+    <ClInclude Include="src\render\Material.h" />
+    <ClInclude Include="src\render\PipelineCache.h" />
+    <ClInclude Include="src\render\PostProcess.h" />
+    <ClInclude Include="src\render\RenderDebug.h" />
+    <ClInclude Include="src\render\RenderQueue.h" />
+    <ClInclude Include="src\foundation\Lighting\CascadedShadow.h" />
+    <ClInclude Include="src\foundation\Lighting\LightingAssembler.h" />
+    <ClInclude Include="src\foundation\Lighting\LightSelector.h" />
+    <ClInclude Include="src\framework\Light.h" />
+    <ClInclude Include="src\framework\AmbientLight.h" />
+    <ClInclude Include="src\foundation\Lighting\LightCollector.h" />
+    <ClInclude Include="src\render\backend\vk\VKUniformBuffer.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

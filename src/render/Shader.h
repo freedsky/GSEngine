@@ -57,6 +57,14 @@ public:
     virtual void SetVec4(std::string_view name, const glm::vec4& value) = 0;
     virtual void SetMat4(std::string_view name, const glm::mat4& value) = 0;
 
+    // 把着色器里名为 blockName 的 uniform block 关联到指定 binding 点（M15.0）。
+    //   GL：glGetUniformBlockIndex + glUniformBlockBinding（需在 program 链接后调用）；
+    //   VK：布局由 GLSL 的 layout(set=1, binding=0) 与管线布局静态决定，空操作。
+    virtual void SetUniformBlock(std::string_view blockName, u32 binding) {
+        GS_UNUSED(blockName);
+        GS_UNUSED(binding);
+    }
+
 protected:
     IShader() = default;
 };

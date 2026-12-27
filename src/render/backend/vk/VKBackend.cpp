@@ -13,6 +13,7 @@
 #include "render/Renderer3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
+#include "render/UniformBuffer.h"
 #include "render/backend/vk/VKBuffer.h"
 #include "render/backend/vk/VKCommon.h"
 #include "render/backend/vk/VKDevice.h"
@@ -22,6 +23,7 @@
 #include "render/backend/vk/VKRenderer3D.h"
 #include "render/backend/vk/VKShader.h"
 #include "render/backend/vk/VKTexture.h"
+#include "render/backend/vk/VKUniformBuffer.h"
 
 #include <memory>
 
@@ -92,6 +94,15 @@ std::shared_ptr<ITexture> VKBackend::CreateTexture(const Image& image, const Tex
     return vk::CreateTexture(*m_Context, image, desc);
 }
 
+std::shared_ptr<ITexture> VKBackend::CreateEmptyTexture(int width, int height,
+                                                        const TextureDesc& desc) {
+    if (m_Context == nullptr) {
+        GS_LOG_ERROR("Vulkan 后端: CreateEmptyTexture 时后端尚未初始化");
+        return nullptr;
+    }
+    return vk::CreateEmptyTexture(*m_Context, width, height, desc);
+}
+
 std::unique_ptr<IShader> VKBackend::CreateShader(const ShaderSource& source) {
     if (m_Context == nullptr || !m_Context->IsValid()) {
         GS_LOG_ERROR("Vulkan 后端: CreateShader 时后端尚未初始化");
@@ -141,6 +152,18 @@ std::unique_ptr<IRenderer3D> VKBackend::CreateRenderer3D(const ShaderSource& mes
     return vk::CreateRenderer3D(*m_Context, *m_Device, meshShader, instancedShader);
 }
 
+std::unique_ptr<IRenderer3D> VKBackend::CreateRenderer3D(
+    const ShaderSource& meshShader, const ShaderSource* instancedShader,
+    const ShaderSource* shadowDepthShader, const ShaderSource* shadowDebugShader,
+    const Renderer3DPostShaders* postShaders) {
+    if (m_Context == nullptr || !m_Context->IsValid() || m_Device == nullptr) {
+        GS_LOG_ERROR("Vulkan 后端: CreateRenderer3D 时后端尚未初始化");
+        return nullptr;
+    }
+    return vk::CreateRenderer3D(*m_Context, *m_Device, meshShader, instancedShader,
+                                shadowDepthShader, shadowDebugShader, postShaders);
+}
+
 std::shared_ptr<IVertexBuffer> VKBackend::CreateVertexBuffer(BufferUsage usage) {
     if (m_Context == nullptr || !m_Context->IsValid()) {
         GS_LOG_ERROR("Vulkan 后端: CreateVertexBuffer 时后端尚未初始化");
@@ -163,6 +186,14 @@ std::shared_ptr<IVertexArray> VKBackend::CreateVertexArray() {
         return nullptr;
     }
     return vk::CreateVertexArray(*m_Context);
+}
+
+std::shared_ptr<IUniformBuffer> VKBackend::CreateUniformBuffer(u32 sizeBytes, BufferUsage usage) {
+    if (m_Context == nullptr || !m_Context->IsValid()) {
+        GS_LOG_ERROR("Vulkan 后端: CreateUniformBuffer 时后端尚未初始化");
+        return nullptr;
+    }
+    return vk::CreateUniformBuffer(*m_Context, sizeBytes, usage);
 }
 
 bool VKBackend::QueryInitInfo(IVulkanInterop::InitInfo& out) {
