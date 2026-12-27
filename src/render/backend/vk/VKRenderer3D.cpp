@@ -535,6 +535,7 @@ void VKRenderer3D::BeginScene(const Camera3D& camera) {
     m_ActiveDebugView = m_IsUiShader ? RenderDebugView::Lit : NormalizeRenderDebugView(m_DebugView);
     CollectTimings();
     m_Stats = {};
+    m_Stats.backend = GraphicsApi::Vulkan;
     m_Stats.debugView = m_ActiveDebugView;
     m_Stats.pipelineCacheEntries = m_Pipelines.size();
     UpdateTimingStats();

@@ -268,6 +268,7 @@
     <ClInclude Include="src\framework\Camera.h" />
     <ClInclude Include="src\framework\Entity.h" />
     <ClInclude Include="src\framework\MeshRenderer.h" />
+    <ClInclude Include="src\framework\ResourceBinder.h" />
     <ClInclude Include="src\framework\Rotator.h" />
     <ClInclude Include="src\framework\Scene.h" />
     <ClInclude Include="src\framework\SpriteBatchSceneVisitor.h" />

@@ -273,8 +273,13 @@ void DrawStatsSection(const SceneViewPanel& sceneView) {
                             ? std::format("开 | MSAA {}x | {} pass", stats.postMsaaSamples,
                                           stats.postPasses)
                             : std::string{"关（旧 LDR 直渲染路径）"});
-    StatRow("管线缓存", std::format("{} 条（本帧逐出 {}）", stats.pipelineCacheEntries,
-                                    stats.pipelineCacheEvictions));
+    if (stats.backend == GraphicsApi::OpenGL) {
+        // GL 是可变状态机，不存在可缓存的管线对象；0 条不是错误，显示为"不适用"。
+        StatRow("管线缓存", std::string{"不适用（GL 状态机）"});
+    } else {
+        StatRow("管线缓存", std::format("{} 条（本帧逐出 {}）", stats.pipelineCacheEntries,
+                                        stats.pipelineCacheEvictions));
+    }
     StatRow("UBO 上传", std::format("{} B", stats.uboUploadBytes));
 }
 

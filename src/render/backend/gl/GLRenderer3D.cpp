@@ -1031,6 +1031,7 @@ void GLRenderer3D::BeginScene(const Camera3D& camera) {
     m_TimingSlot = (m_TimingSlot + 1) % kTimingSlots;
     CollectPassTimings(m_TimingSlot);
     m_Stats = {};
+    m_Stats.backend = GraphicsApi::OpenGL;
     m_Stats.debugView = m_ActiveDebugView;
     m_Stats.gpuTimingActive = m_TimingReady;
     m_Stats.gpuShadowMs = m_LastPassMs[0];

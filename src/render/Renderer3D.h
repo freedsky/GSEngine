@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include "core/Types.h"
+#include "render/GraphicsApi.h"
 #include "render/Material.h"
 #include "render/PostProcess.h"
 #include "render/RenderDebug.h"
@@ -37,6 +38,10 @@ struct Renderer3DStats {
     std::size_t lightSplitBatches = 0;
 
     // ---- 材质 / 管线缓存观测字段（M15.4）----
+    // 产出本帧统计的后端（OpenGL / Vulkan；BeginScene 时写入）：
+    //   GL 是可变状态机，没有管线对象，pipelineCache* 不适用（恒 0）；
+    //   VK 按管线缓存 key 创建 VkPipeline，下方两项才有意义。
+    GraphicsApi backend = GraphicsApi::Auto;
     // VK：当前图形管线缓存条目数（GL 恒 0——直接设置状态机，没有管线对象）；
     std::size_t pipelineCacheEntries = 0;
     // VK：本帧因缓存达到上限（256）被 LRU 逐出的条数（GL 恒 0）；
