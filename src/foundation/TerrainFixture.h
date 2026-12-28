@@ -39,4 +39,15 @@ inline constexpr float kTerrainWorldExtent = 64.0f;
 // 2 × (kTerrainGridSize-1)^2 个三角形（u32 索引，逆时针绕序，+Y 向上）。
 [[nodiscard]] MeshData MakeTerrainMeshData();
 
+// M16.3：夹具全局顶点网格的 XZ 采样坐标（col/row ∈ [0, gridSize-1]）。
+// 整幅 MakeTerrainMeshData 与 TerrainPatch 构网共用这一处 float 运算序列，
+// 保证 patch 顶点与整幅网格对应顶点逐位一致（含 FMA 收缩等代码生成差异的规避）。
+[[nodiscard]] inline glm::vec2 TerrainGridXZ(int col, int row, int gridSize, float extent) noexcept {
+    const int cellsPerSide = gridSize - 1;
+    const float halfExtent = extent * 0.5f;
+    const float u = static_cast<float>(col) / static_cast<float>(cellsPerSide);
+    const float v = static_cast<float>(row) / static_cast<float>(cellsPerSide);
+    return glm::vec2{-halfExtent + u * extent, -halfExtent + v * extent};
+}
+
 } // namespace gs

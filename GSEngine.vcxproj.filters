@@ -1465,4 +1465,22 @@
     <ClInclude Include="src\foundation\Lighting\LightCollector.h"><Filter>foundation</Filter></ClInclude>
     <ClInclude Include="src\render\backend\vk\VKUniformBuffer.h"><Filter>render\backend\vk</Filter></ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\foundation\World\WorldIndex.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\World\CellPackage.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\World\CellIO.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\World\StreamScheduler.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\World\TerrainPatch.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\framework\World\WorldHost.cpp"><Filter>framework</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\foundation\World\WorldLayout.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\World\WorldIndex.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\World\CellPackage.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\World\CellIO.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\World\StreamScheduler.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\World\TerrainPatch.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\World\WorldByteCodec.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\framework\World\WorldHost.h"><Filter>framework</Filter></ClInclude>
+  </ItemGroup>
   </Project>

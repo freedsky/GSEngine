@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "core/Types.h"
 #include "render/Texture.h"
@@ -80,6 +81,14 @@ public:
 
     // 是否带深度附件（depth=true 创建成功时为 true）。
     [[nodiscard]] virtual bool HasDepth() const noexcept = 0;
+
+    // M16.0：把颜色附件回读为 RGBA8 像素（行优先、自顶向下，尺寸 = Width()×Height()×4）。
+    // 供离屏帧哈希（--rendercheck）用：GL = glReadPixels（读后翻行序）；VK = 图像拷到
+    // host-visible staging buffer 并等待完成。不支持回读的实现返回 false（out 不改）。
+    [[nodiscard]] virtual bool ReadPixels(std::vector<u8>& out) const {
+        (void)out;
+        return false;
+    }
 
     [[nodiscard]] virtual int Width() const noexcept = 0;
     [[nodiscard]] virtual int Height() const noexcept = 0;

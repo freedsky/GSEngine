@@ -70,11 +70,19 @@ inline bool ObbContains(const WorldObb& obb, const glm::vec2& worldPos) {
 
 // 2D 拾取：worldPos 落在哪些带 SpriteRenderer 的实体旋转包围盒内 → 取 layer 最大的；
 // layer 相同取创建序（Entity::order）更大的（近似"后画者优先"，与层级树顺序口径一致）。
+// M16.4 世界流送内部实体（cell 根 / 地形 patch）：不作为普通可选中对象参与拾取。
+inline bool IsWorldInternalEntity(const gs::Entity& entity) {
+    return entity.tag == "world_cell" || entity.tag == "world_terrain";
+}
+
 inline gs::Entity* PickSpriteEntity2D(gs::Scene& scene, const glm::vec2& worldPos) {
     gs::Entity* best = nullptr;
     int bestLayer = -1;
     u64 bestOrder = 0;
     scene.ForEachEntity([&](gs::Entity& entity) {
+        if (IsWorldInternalEntity(entity)) {
+            return;
+        }
         const auto* sprite = entity.Get<gs::SpriteRenderer>();
         if (sprite == nullptr) {
             return;
@@ -171,6 +179,9 @@ inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera
     gs::Entity* best = nullptr;
     float bestT = std::numeric_limits<float>::max();
     scene.ForEachEntity([&](gs::Entity& entity) {
+        if (IsWorldInternalEntity(entity)) {
+            return;
+        }
         const auto* mesh = entity.Get<gs::MeshRenderer>();
         if (mesh == nullptr) {
             return;

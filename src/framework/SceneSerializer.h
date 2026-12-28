@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "framework/Component.h"
+#include "framework/Entity.h"
 
 namespace gs {
 
@@ -106,9 +107,32 @@ public:
     [[nodiscard]] static bool LoadFromString(Scene& out, std::string_view text,
                                              std::string* error = nullptr);
 
+    // ---- 世界 cell 实体片段（M16.1，供 CellPackage 的 ENTITIES 段使用）----
+    // 片段与场景文件同格式（{"version":2,"entities":[...]}），只是仅含给定实体：
+    //   - 每项恒带 "_uid"（WorldHost 按 uid 认领/重挂）；
+    //   - "transform.parent" 为片段内序号（1 起），0 = 顶层（挂载时由 WorldHost 指向 cell 根，
+    //     父不在片段内的也按 0 写出）；
+    //   - 顺序按创建序（Entity::order）规范化，输入 entityIds 次序不影响输出（确定性）。
+    [[nodiscard]] static std::string SaveEntityFragment(const Scene& scene,
+                                                        const std::vector<EntityId>& entityIds);
+
+    // 把实体片段**追加**进 scene（不清空场景）：
+    //   - 保留 _uid（经 Scene::ReserveUid；与场景已有 uid 冲突时告警并改用新 uid）；
+    //   - parent 第二遍绑定到片段内实体（片段外父不追）；
+    //   - 失败（语法错 / 版本不认识 / 缺 entities）时 scene 保持原样并返回 false。
+    // loadedOut 可空。
+    [[nodiscard]] static bool LoadEntityFragment(Scene& scene, std::string_view json,
+                                                 usize* loadedOut = nullptr,
+                                                 std::string* error = nullptr);
+
 private:
     // 类型名 → 工厂表。函数内 static（见 .cpp）：避免静态初始化顺序问题。
     static std::unordered_map<std::string, ComponentFactory>& Registry();
+
+    // 把实体 JSON 数组填入 out 的公共实现（LoadFromString 清空后调用；LoadEntityFragment 追加调用）。
+    // clearFirst=true：先 out.Clear()（整场加载）；false：保留现有实体，预置已有 uid 去重表。
+    static void LoadEntityItems(Scene& out, const nlohmann::json& entitiesArray, bool clearFirst,
+                                usize* loadedOut, usize* skippedOut);
 };
 
 } // namespace gs

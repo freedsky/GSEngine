@@ -23,7 +23,9 @@ bool PlayModeController::Play(gs::Scene& scene, Selection& selection, UndoStack&
     // 否则已被删除但未落地的实体会被一起存进快照、Stop 时"复活"。
     scene.FlushPendingDestroy();
 
-    std::string snapshot = gs::SceneSerializer::SaveToString(scene);
+    // M16.4：快照带 "_uid"——播放往返后实体身份不变（世界模式下 WorldHost 按 uid 认领
+    // 流送实体，与结构撤销同一口径）；普通场景只是额外保留 uid，行为不变。
+    std::string snapshot = gs::SceneSerializer::SaveToString(scene, true);
     if (snapshot.empty()) {
         GS_LOG_ERROR("播放模式: 无法生成场景快照，保持编辑状态");
         return false;

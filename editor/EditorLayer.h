@@ -1,13 +1,16 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 
 #include "app/Layer.h"
 #include "editor/core/EditorSettings.h"
 #include "editor/core/ProjectMode.h"
+#include "editor/core/RenderCheck.h"
 #include "editor/ui/ConsolePanel.h"
 #include "editor/ui/HierarchyPanel.h"
 #include "editor/ui/ImGuiBackend.h"
@@ -15,6 +18,11 @@
 #include "editor/ui/ProjectPanel.h"
 #include "editor/ui/RenderSettingsPanel.h"
 #include "editor/ui/SceneViewPanel.h"
+#include "editor/ui/WorldPanel.h"
+
+namespace gs {
+class WorldHost;
+}
 
 namespace gs::editor {
 
@@ -28,8 +36,12 @@ struct EditorContext;
 class EditorLayer final : public Layer {
 public:
     // initialScenePath 来自命令行 --open=<path>（为空则打开 assets/scenes 第一个场景）。
+    // initialWorldPath 来自 --world=<path>（M16.4：直接进入世界编辑模式，优先于 --open）。
     // projectMode 来自 --project=<项目根>（M4；active=false 时行为与无项目模式完全一致）。
-    explicit EditorLayer(std::string initialScenePath = {}, EditorProjectMode projectMode = {});
+    // renderCheck 来自 --rendercheck=<scene>（M16.0 帧哈希模式；Active()=false 时行为不变）。
+    explicit EditorLayer(std::string initialScenePath = {}, EditorProjectMode projectMode = {},
+                         RenderCheckOptions renderCheck = {},
+                         std::string initialWorldPath = {});
     ~EditorLayer() override;
 
     void OnAttach(EngineContext& ctx) override;
@@ -42,14 +54,61 @@ public:
 
 private:
     void SaveSettings();
+    // M16.0 --rendercheck 模式的初始化：跳过 ImGui/设置加载/编辑器叠加层，只准备场景与离屏渲染。
+    // M16.3 世界模式（--rendercheck-world / --worldwalk）走同一入口。
+    void RenderCheckAttach(EngineContext& ctx);
+    // 回读第 N 帧 → 哈希 → 可选 BMP → 关窗（场景模式与世界哈希模式共用）。
+    void CompleteRenderCheckReadback();
+    // M16.3 世界模式辅助：哈希模式每帧推进流送；走查模式状态机（预热 → 匀速穿越 → 汇总）。
+    void UpdateWorldHash();
+    void UpdateWorldWalk(float dt);
 
     ImGuiBackend m_ImGui;
     std::unique_ptr<EditorContext> m_Editor;
     std::string m_InitialScenePath;
+    std::string m_InitialWorldPath;
     EditorProjectMode m_ProjectMode;
     std::string m_SettingsPath;
     EditorSettings m_Settings;
     bool m_Ready = false;
+
+    // ---- M16.0 帧哈希模式（--rendercheck）----
+    RenderCheckOptions m_RenderCheck;
+    int m_RenderCheckFrame = 0;        // 已渲染帧数
+    bool m_RenderCheckPending = false; // 第 N 帧已渲染，下一帧 OnUpdate 回读
+    bool m_RenderCheckDone = false;
+
+    // ---- M16.3 世界模式（--rendercheck-world / --worldwalk）----
+    std::unique_ptr<gs::WorldHost> m_WorldHost;
+    bool m_WorldMode = false;
+    // M16.4 编辑器世界编辑模式（world.open）：视角/重挂状态跟踪
+    bool m_EditorWorldActive = false;
+    // 进入世界编辑后：等场景相机实体挂载，一次性把轨道相机对齐到其位姿（超时放弃）。
+    bool m_WorldCameraSyncPending = false;
+    float m_WorldCameraSyncElapsed = 0.0f;
+    // 哈希模式：流送收敛判定（收敛后冻结锚点、开始计帧；超时则报错关窗）
+    bool m_WorldSettled = false;
+    int m_WorldStableFrames = 0;
+    int m_WorldWarmFrames = 0;
+    // 走查状态机：0=预热（等流送收敛） 1=匀速穿越 2=结束
+    int m_WalkPhase = 0;
+    int m_WalkWarmFrames = 0;
+    int m_WalkStableFrames = 0;
+    int m_WalkFrames = 0;
+    int m_WalkShots = 0;
+    int m_WalkOver50 = 0;
+    double m_WalkElapsed = 0.0;
+    double m_WalkMaxMs = 0.0;
+    double m_WalkSumMs = 0.0;
+    float m_WalkNextShot = 0.0f;
+    float m_WalkPendingShotTime = 0.0f;
+    bool m_WalkShotPending = false;
+    bool m_WalkHasLast = false;
+    std::chrono::steady_clock::time_point m_WalkLastUpdate{};
+    // 穿越路径（世界 XZ 边界内缩后的对角起点/终点；y 每帧按 TerrainHeight 采样）
+    glm::vec3 m_WalkStartPos{0.0f, 0.0f, 0.0f};
+    glm::vec3 m_WalkEndPos{0.0f, 0.0f, 0.0f};
+    bool m_WalkPathReady = false;
 
     // ---- M4.1 输入路由门控 ----
     // 上一帧 ImGui 的捕获状态（OnRender 末尾写入，OnEvent/OnUpdate 读取）。
@@ -73,6 +132,7 @@ private:
     ProjectPanel m_ProjectPanel;
     ConsolePanel m_ConsolePanel;
     RenderSettingsPanel m_RenderSettingsPanel; // M15.6 修订：渲染设置浮窗（设置 → 渲染设置）
+    WorldPanel m_WorldPanel;                   // M16.5：世界面板（视图 → 世界）
 };
 
 } // namespace gs::editor

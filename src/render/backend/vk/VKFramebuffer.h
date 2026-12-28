@@ -98,6 +98,9 @@ public:
     [[nodiscard]] int Height() const noexcept override { return m_Height; }
     [[nodiscard]] bool IsValid() const noexcept override;
 
+    // M16.0：颜色附件回读为 RGBA8（自顶向下行序）。staging buffer + 一次性提交（复制后等待 fence）。
+    [[nodiscard]] bool ReadPixels(std::vector<u8>& out) const override;
+
     // 供 VKPresenter（同目录内部）取 blit 源。
     [[nodiscard]] VkImage Image() const noexcept { return m_Image; }
     [[nodiscard]] VkImageView ImageView() const noexcept { return m_ImageView; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -47,6 +48,10 @@ public:
 
     // 非拥有：归 PrimitiveMeshCache（或宿主网格缓存）；nullptr 表示尚未回填。
     const Mesh* mesh = nullptr;
+
+    // M16.3：宿主自建并持有所有权的运行时网格（如流送地形 patch）。非空时优先于
+    // primitive 缓存：SceneTextureBinder 不再用图元缓存覆盖 mesh；不进存档、不参与序列化。
+    std::shared_ptr<Mesh> ownedMesh;
 
     // 模型来源（与 primitive 二选一）：非空时忽略 primitive/size 的图元形状，
     // size 仍作为整体等比/非等比缩放乘进模型矩阵；纹理字段作为材质缺贴图时的回退。

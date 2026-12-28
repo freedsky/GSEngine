@@ -59,7 +59,7 @@ void PrintStatus(Console& console) {
 }
 
 void CommandProf(Console& console, const std::vector<std::string>& args,
-                 const RenderStatsReport& renderReport) {
+                 const RenderStatsReport& renderReport, const WorldStatsReport& worldReport) {
     Profiler& profiler = Profiler::Get();
 
     if (args.empty()) {
@@ -73,6 +73,14 @@ void CommandProf(Console& console, const std::vector<std::string>& args,
             renderReport(console);
         } else {
             console.Print("Profiler: 当前宿主未接入渲染统计（prof render 需要编辑器等宿主注入回调）");
+        }
+        return;
+    }
+    if (sub == "world") {
+        if (worldReport) {
+            worldReport(console);
+        } else {
+            console.Print("Profiler: 当前宿主未接入世界流送统计（prof world 需要编辑器等宿主注入回调）");
         }
         return;
     }
@@ -103,18 +111,22 @@ void CommandProf(Console& console, const std::vector<std::string>& args,
         return;
     }
 
-    console.Print(std::format("未知子命令: prof {}（可用 on / off / save / reset / render）", sub));
+    console.Print(std::format("未知子命令: prof {}（可用 on / off / save / reset / render / world）",
+                              sub));
 }
 
 } // namespace
 
-void RegisterProfilerCommands(Console& console, RenderStatsReport renderReport) {
-    console.Register("prof",
-                     "prof [on|off|save|reset|render]   性能采样：无参数看状态，render 看 3D 渲染统计",
-                     [report = std::move(renderReport)](Console& out,
-                                                        const std::vector<std::string>& args) {
-                         CommandProf(out, args, report);
-                     });
+void RegisterProfilerCommands(Console& console, RenderStatsReport renderReport,
+                              WorldStatsReport worldReport) {
+    console.Register(
+        "prof",
+        "prof [on|off|save|reset|render|world]   性能采样：无参数看状态，render 看 3D 渲染统计，"
+        "world 看世界流送统计",
+        [report = std::move(renderReport), worldReport = std::move(worldReport)](
+            Console& out, const std::vector<std::string>& args) {
+            CommandProf(out, args, report, worldReport);
+        });
 }
 
 } // namespace gs

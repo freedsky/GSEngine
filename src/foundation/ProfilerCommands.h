@@ -18,6 +18,8 @@
 //   prof render          最近一帧 3D 渲染统计（逐 pass GPU 计时 / draw 计数 / 后处理与资源）
 //                        ——宿主经 RegisterProfilerCommands 的报告回调提供（foundation 不认识
 //                        渲染器与场景视图；没有注入回调时只提示"当前宿主未接入"）
+//   prof world           M16.5 世界流送统计（各态计数 / 队列深度 / 本帧与峰值 / 累计 / 运行态）
+//                        ——同上，由编辑器等宿主注入回调；非世界模式时提示当前未进入世界
 //
 // 为什么"默认 240 帧"：那是环形缓冲的容量（约 4 秒 @60fps）。
 // 导出更多没有意义——更旧的已经被覆盖了。
@@ -29,8 +31,12 @@ class Console;
 // `prof render` 的报告回调：宿主把最近一帧 3D 统计打印到 console。
 using RenderStatsReport = std::function<void(Console&)>;
 
+// `prof world` 的报告回调：宿主把世界流送统计打印到 console（M16.5）。
+using WorldStatsReport = std::function<void(Console&)>;
+
 // 注册 `prof` 命令。重复注册会覆盖旧实现（Console 的约定）。
-// renderReport 为空时 `prof render` 打印"当前宿主未接入渲染统计"。
-void RegisterProfilerCommands(Console& console, RenderStatsReport renderReport = nullptr);
+// renderReport / worldReport 为空时对应子命令打印"当前宿主未接入"。
+void RegisterProfilerCommands(Console& console, RenderStatsReport renderReport = nullptr,
+                              WorldStatsReport worldReport = nullptr);
 
 } // namespace gs

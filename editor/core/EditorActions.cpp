@@ -7,15 +7,19 @@
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "assets/AssetPaths.h"
 #include "core/Log.h"
 #include "editor/core/EditorContext.h"
 #include "editor/core/SceneCommands.h"
 #include "editor/core/SceneTextureBinder.h"
+#include "editor/core/WorldFileService.h"
+#include "foundation/World/WorldIndex.h"
 #include "framework/Camera.h"
 #include "framework/Components.h"
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "platform/FileSystem.h"
 #include "framework/physics/Collider2D.h"
 #include "framework/physics/Collider3D.h"
 #include "framework/physics/Rigidbody2D.h"
@@ -59,6 +63,11 @@ void ResetEditingState(EditorContext& ctx) {
     ctx.undo.Clear();
     ctx.undo.MarkSaved();
     ctx.statusError.clear();
+}
+
+// 世界流送内部实体（M16.4 cell 根 / 地形 patch）：不可删除/改名/改显隐/改父。
+bool IsWorldInternalEntity(const gs::Entity& entity) {
+    return entity.tag == "world_cell" || entity.tag == "world_terrain";
 }
 
 // 找场景里最早的 UIRoot（创建序最小）；没有返回 nullptr。
@@ -120,6 +129,9 @@ bool OpenScene(EditorContext& ctx, const std::string& path) {
     if (!ctx.IsEditable()) {
         return false;
     }
+    if (ctx.worldHost != nullptr) {
+        CloseWorldEditor(ctx);
+    }
     if (!ctx.files.Open(path, &ctx.engine.resources)) {
         return false;
     }
@@ -130,6 +142,9 @@ bool OpenScene(EditorContext& ctx, const std::string& path) {
 bool ReloadScene(EditorContext& ctx) {
     if (!ctx.IsEditable()) {
         return false;
+    }
+    if (ctx.worldHost != nullptr) {
+        CloseWorldEditor(ctx);
     }
     if (!ctx.files.Reload(&ctx.engine.resources)) {
         return false;
@@ -142,6 +157,9 @@ void NewScene(EditorContext& ctx) {
     if (!ctx.IsEditable()) {
         return;
     }
+    if (ctx.worldHost != nullptr) {
+        CloseWorldEditor(ctx);
+    }
     ctx.files.New();
     ResetEditingState(ctx);
 }
@@ -149,6 +167,9 @@ void NewScene(EditorContext& ctx) {
 bool SaveScene(EditorContext& ctx) {
     if (!ctx.IsEditable()) {
         return false;
+    }
+    if (ctx.worldHost != nullptr) {
+        return SaveWorld(ctx);
     }
     if (!ctx.files.HasPath()) {
         return false; // 调用方（RequestSave / 菜单）负责转另存为
@@ -164,6 +185,10 @@ bool SaveScene(EditorContext& ctx) {
 
 bool SaveSceneAs(EditorContext& ctx, const std::string& rawInput) {
     if (!ctx.IsEditable()) {
+        return false;
+    }
+    if (ctx.worldHost != nullptr) {
+        ctx.statusError = "世界模式不支持另存为（用 world.save 写回当前世界）";
         return false;
     }
     if (!ctx.files.SaveAs(rawInput)) {
@@ -191,11 +216,94 @@ void RequestSave(EditorContext& ctx) {
     if (!ctx.IsEditable()) {
         return;
     }
+    if (ctx.worldHost != nullptr) {
+        SaveWorld(ctx);
+        return;
+    }
     if (ctx.files.HasPath()) {
         SaveScene(ctx);
         return;
     }
     ctx.requestSaveAs = true;
+}
+
+// ---- 世界（M16.4）----------------------------------------------------------
+
+bool OpenWorldEditor(EditorContext& ctx, const std::string& worldPath) {
+    if (!ctx.IsEditable() || ctx.scene == nullptr) {
+        return false;
+    }
+    if (worldPath.empty()) {
+        ctx.statusError = "打开世界失败：路径为空";
+        return false;
+    }
+    // 先解析路径并校验清单可读：失败时保持当前场景/世界不变，不再先清空再报错。
+    std::string resolveError;
+    const std::string resolved = ResolveWorldPath(worldPath, &resolveError);
+    if (resolved.empty()) {
+        ctx.statusError = "打开世界失败: " +
+                          (resolveError.empty() ? worldPath : resolveError);
+        GS_LOG_WARN("编辑器: {}", ctx.statusError);
+        return false;
+    }
+    {
+        WorldIndex probe;
+        std::string parseError;
+        if (!WorldIndex::Load(resolved, probe, &parseError)) {
+            ctx.statusError = "打开世界失败: " + resolved +
+                              (parseError.empty() ? std::string{} : "（" + parseError + "）");
+            GS_LOG_WARN("编辑器: {}", ctx.statusError);
+            return false;
+        }
+    }
+    if (ctx.worldHost != nullptr) {
+        CloseWorldEditor(ctx);
+    }
+    ctx.files.New();
+    ResetEditingState(ctx);
+    auto host = std::make_unique<gs::WorldHost>(ctx.worldStreamConfig);
+    if (!host->Open(resolved, *ctx.scene, &ctx.engine.resources)) {
+        ctx.statusError = "打开世界失败: " + resolved;
+        GS_LOG_ERROR("编辑器: 打开世界失败: {}", resolved);
+        return false;
+    }
+    ctx.worldHost = std::move(host);
+    ctx.worldPath = resolved;
+    ctx.worldStreamConfig = ctx.worldHost->Config(); // 记录钳制后的实际配置
+    ctx.showWorld = true;                            // M16.5：进入世界模式自动打开世界面板
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 已打开世界 {}（{} cell）", resolved, ctx.worldHost->Index().CellCount());
+    return true;
+}
+
+void CloseWorldEditor(EditorContext& ctx) {
+    if (ctx.worldHost == nullptr) {
+        return;
+    }
+    ctx.worldHost->Close();
+    ctx.worldHost.reset();
+    ctx.worldPath.clear();
+    GS_LOG_INFO("编辑器: 已关闭世界编辑模式");
+}
+
+bool SaveWorld(EditorContext& ctx, std::string* error) {
+    if (ctx.worldHost == nullptr) {
+        return false;
+    }
+    std::string err;
+    if (!ctx.worldHost->Save(&err)) {
+        ctx.statusError = "保存世界失败（详见控制台日志）";
+        if (error != nullptr) {
+            *error = err;
+        }
+        return false;
+    }
+    ctx.undo.MarkSaved();
+    ctx.statusError.clear();
+    if (error != nullptr) {
+        error->clear();
+    }
+    return true;
 }
 
 // ---- 撤销 / 重做 -------------------------------------------------------------
@@ -208,8 +316,17 @@ bool UndoAction(EditorContext& ctx) {
     if (!ctx.undo.Undo()) {
         return false;
     }
+    if (ctx.worldHost != nullptr) {
+        // M16.4：先按旧快照标脏（字段/Transform 撤销的差异），再从当前场景显式重挂
+        // （结构撤销是整场重载，cell 根/地形实体的 id 可能恰好复用，不能只靠 id 失效检测）。
+        (void)ctx.worldHost->SyncAfterEdit();
+        ctx.worldHost->OnSceneRebuilt();
+    }
     // 结构命令会把场景整份重载（实体 id 全部重排）：失效的选中由 Prune 剔除。
     ctx.selection.Prune(*ctx.scene);
+    if (ctx.worldHost != nullptr) {
+        ctx.worldHost->SyncSelectionPins(ctx.selection.All());
+    }
     GS_LOG_INFO("编辑器: 已撤销 '{}'", name);
     return true;
 }
@@ -222,7 +339,14 @@ bool RedoAction(EditorContext& ctx) {
     if (!ctx.undo.Redo()) {
         return false;
     }
+    if (ctx.worldHost != nullptr) {
+        (void)ctx.worldHost->SyncAfterEdit();
+        ctx.worldHost->OnSceneRebuilt();
+    }
     ctx.selection.Prune(*ctx.scene);
+    if (ctx.worldHost != nullptr) {
+        ctx.worldHost->SyncSelectionPins(ctx.selection.All());
+    }
     GS_LOG_INFO("编辑器: 已重做 '{}'", name);
     return true;
 }
@@ -564,6 +688,10 @@ bool DeleteEntity(EditorContext& ctx, EntityId id) {
     if (entity == nullptr) {
         return false;
     }
+    if (IsWorldInternalEntity(*entity)) {
+        GS_LOG_WARN("编辑器: '{}' 是世界流送内部实体，不能删除", entity->name);
+        return false;
+    }
     const std::string name = entity->name;
 
     const std::string before = TakeStructureSnapshot(*ctx.scene);
@@ -634,6 +762,10 @@ bool RenameEntity(EditorContext& ctx, EntityId id, const std::string& newName) {
     if (entity == nullptr || entity->name == newName) {
         return false;
     }
+    if (IsWorldInternalEntity(*entity)) {
+        GS_LOG_WARN("编辑器: '{}' 是世界流送内部实体，不能改名", entity->name);
+        return false;
+    }
     const std::string oldName = entity->name;
     entity->name = newName; // 控件/调用方已写入值：Push 登记即可
     ctx.undo.Push(std::make_unique<EntityNameCommand>(*ctx.scene, id, oldName, newName));
@@ -649,6 +781,10 @@ bool SetEntityActive(EditorContext& ctx, EntityId id, bool active) {
     if (entity == nullptr || entity->active == active) {
         return false;
     }
+    if (IsWorldInternalEntity(*entity)) {
+        GS_LOG_WARN("编辑器: '{}' 是世界流送内部实体，不能修改显隐", entity->name);
+        return false;
+    }
     const bool before = entity->active;
     entity->active = active;
     ctx.undo.Push(std::make_unique<EntityActiveCommand>(*ctx.scene, id, before, active));
@@ -662,6 +798,10 @@ bool DetachEntityToRoot(EditorContext& ctx, EntityId id) {
     }
     gs::Entity* entity = ctx.scene->Find(id);
     if (entity == nullptr || entity->transform.IsRoot()) {
+        return false;
+    }
+    if (IsWorldInternalEntity(*entity)) {
+        GS_LOG_WARN("编辑器: '{}' 是世界流送内部实体，不能设为根", entity->name);
         return false;
     }
     const std::string before = TakeStructureSnapshot(*ctx.scene);
@@ -731,6 +871,12 @@ bool PlayStart(EditorContext& ctx) {
     if (!ctx.play.Play(*ctx.scene, ctx.selection, ctx.undo)) {
         return false;
     }
+    // M16.4：播放期冻结流送（不提交/不卸载/不自动标脏），停止后重挂。
+    if (ctx.worldHost != nullptr) {
+        ctx.worldHost->SetFrozen(true);
+        // Play() 已清空选中：同步清掉选中 pin，避免播放/停止日志残留「选中 pin 1 cell」。
+        ctx.worldHost->SyncSelectionPins(ctx.selection.All());
+    }
     StartPlayPhysics(ctx);
     return true;
 }
@@ -752,6 +898,12 @@ bool PlayStop(EditorContext& ctx) {
         return false;
     }
     TeardownPlayPhysics(ctx);
+    if (ctx.worldHost != nullptr) {
+        // 停止=整场重载回播放前快照：解冻并按当前场景重挂流送运行态（脏 cell 常驻保留）。
+        ctx.worldHost->SetFrozen(false);
+        ctx.worldHost->OnSceneRebuilt();
+        ctx.worldHost->SyncSelectionPins(ctx.selection.All());
+    }
     return true;
 }
 
@@ -788,8 +940,10 @@ const std::vector<EditorActionEntry>& EditorActionTable() {
     static const std::vector<EditorActionEntry> kTable = {
         {EditorActionId::NewScene, "新建场景", "Ctrl+N", Key::N, true, false},
         {EditorActionId::OpenScene, "打开场景…", "Ctrl+O", Key::O, true, false},
+        {EditorActionId::OpenWorld, "打开世界…", "", Key::Unknown, false, false},
         {EditorActionId::Save, "保存", "Ctrl+S", Key::S, true, false},
         {EditorActionId::SaveAs, "另存为…", "Ctrl+Shift+S", Key::S, true, true},
+        {EditorActionId::CloseWorld, "关闭世界", "", Key::Unknown, false, false},
         {EditorActionId::Undo, "撤销", "Ctrl+Z", Key::Z, true, false},
         {EditorActionId::Redo, "重做", "Ctrl+Y", Key::Y, true, false},
         {EditorActionId::Duplicate, "复制选中", "Ctrl+D", Key::D, true, false},
@@ -818,9 +972,14 @@ bool IsActionEnabled(const EditorContext& ctx, EditorActionId id) {
     switch (id) {
         case EditorActionId::NewScene:
         case EditorActionId::OpenScene:
+        case EditorActionId::OpenWorld:
         case EditorActionId::Save:
-        case EditorActionId::SaveAs:
             return editable;
+        case EditorActionId::SaveAs:
+            // M16.5：世界模式不支持另存为（导出走 world.pack），菜单禁用且快捷键不触发。
+            return editable && !ctx.IsWorldMode();
+        case EditorActionId::CloseWorld:
+            return editable && ctx.IsWorldMode();
         case EditorActionId::Undo:
             return editable && ctx.undo.CanUndo();
         case EditorActionId::Redo:
@@ -855,6 +1014,13 @@ void InvokeAction(EditorContext& ctx, EditorActionId id) {
             break;
         case EditorActionId::OpenScene:
             ctx.requestOpenScene = true;
+            break;
+        case EditorActionId::OpenWorld:
+            ctx.requestOpenWorld = true;
+            break;
+        case EditorActionId::CloseWorld:
+            CloseWorldEditor(ctx);
+            NewScene(ctx);
             break;
         case EditorActionId::Save:
             RequestSave(ctx);
@@ -924,6 +1090,10 @@ bool ReparentEntity(EditorContext& ctx, EntityId child, EntityId newParent) {
     const std::string before = TakeStructureSnapshot(*ctx.scene);
     gs::Entity* childEntity = ctx.scene->Find(child);
     if (childEntity == nullptr) {
+        return false;
+    }
+    if (IsWorldInternalEntity(*childEntity)) {
+        GS_LOG_WARN("编辑器: '{}' 是世界流送内部实体，不能改父", childEntity->name);
         return false;
     }
     gs::Transform* newParentTransform = nullptr;

@@ -2,10 +2,12 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 
 #include "core/SlotMap.h"
+#include "core/Types.h"
 #include "framework/Entity.h"
 #include "editor/core/SceneCommands.h"
 #include "editor/ui/SceneGizmo.h"
@@ -133,6 +135,27 @@ public:
     // 每次 RenderScene 的 3D 段 EndScene 后拷出（面板隐藏/无 3D 段时保留上次值）。
     [[nodiscard]] const gs::Renderer3DStats& Stats() const noexcept { return m_LastStats; }
 
+    // ---- M16.0 帧哈希（--rendercheck）钩子 ----
+    // 固定离屏目标尺寸：每帧 RenderScene 用该尺寸代替 Draw() 记录的可用区（跳过 ImGui 布局）。
+    void SetForcedViewport(int width, int height) noexcept;
+    // 3D 视图强制使用场景 Camera 组件（不要求播放态）；找不到相机时回落轨道相机。
+    void SetForceSceneCamera(bool enabled) noexcept { m_ForceSceneCamera = enabled; }
+    // 回读最近一帧离屏颜色附件（RGBA8 自顶向下行序）；无有效 FBO / 后端不支持 → false。
+    [[nodiscard]] bool ReadbackFrame(std::vector<gs::u8>& outRGBA) const;
+
+    // ---- M16.3 世界走查：自由相机覆盖（优先于场景相机与轨道相机）----
+    // 世界模式下相机实体可能位于未加载 cell 或随流送卸载，走查用宿主直接给出的位姿渲染。
+    void SetFreeCamera(const glm::vec3& position, const glm::vec3& target) noexcept;
+    void ClearFreeCamera() noexcept;
+
+    // ---- M16.4 世界编辑模式视角 ----
+    // 进入世界编辑时把轨道相机对齐到场景相机位姿（position + forward 决定 target/yaw/pitch），
+    // 之后仍由轨道/飞行输入自由操控（不锁场景相机，Alt+LMB 环绕 / RMB 环视飞行 / 中键平移 / 滚轮缩放）。
+    void SetOrbitPoseFromDirection(const glm::vec3& cameraPosition, const glm::vec3& forward,
+                                   float distance) noexcept;
+    // 3D 视图当前实际渲染相机位置（世界编辑模式流送锚点；轨道/场景/自由相机均已反映）。
+    [[nodiscard]] glm::vec3 ViewCameraPosition3D() const noexcept { return m_Camera3D.Position(); }
+
 private:
     bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
     void DrawGrid();
@@ -194,6 +217,15 @@ private:
     // Draw 记录面板可用区（像素取整）→ 下一帧 RenderScene 使用；≤0 表示面板不可见。
     int m_PendingWidth = 0;
     int m_PendingHeight = 0;
+
+    // M16.0 帧哈希钩子：>0 时每帧强制用该尺寸渲染；true 时 3D 视图无条件用场景 Camera。
+    int m_ForcedWidth = 0;
+    int m_ForcedHeight = 0;
+    bool m_ForceSceneCamera = false;
+    // M16.3 世界走查自由相机（m_FreeCameraActive 时覆盖 3D 相机）。
+    bool m_FreeCameraActive = false;
+    glm::vec3 m_FreeCameraPos{0.0f, 0.0f, 0.0f};
+    glm::vec3 m_FreeCameraTarget{0.0f, 0.0f, 1.0f};
 
     int m_FramebufferWidth = 0;
     int m_FramebufferHeight = 0;

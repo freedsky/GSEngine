@@ -63,15 +63,15 @@ MeshData MakeTerrainMeshData() {
     MeshData data;
     const int gridSize = kTerrainGridSize;
     const int cellsPerSide = gridSize - 1;
-    const float halfExtent = kTerrainWorldExtent * 0.5f;
 
     data.vertices.resize(static_cast<std::size_t>(gridSize) * static_cast<std::size_t>(gridSize));
     for (int row = 0; row < gridSize; ++row) {
         const float v = static_cast<float>(row) / static_cast<float>(cellsPerSide);
-        const float z = -halfExtent + v * kTerrainWorldExtent;
         for (int col = 0; col < gridSize; ++col) {
             const float u = static_cast<float>(col) / static_cast<float>(cellsPerSide);
-            const float x = -halfExtent + u * kTerrainWorldExtent;
+            const glm::vec2 xz = TerrainGridXZ(col, row, gridSize, kTerrainWorldExtent);
+            const float x = xz.x;
+            const float z = xz.y;
             MeshVertex& vertex =
                 data.vertices[static_cast<std::size_t>(row) * static_cast<std::size_t>(gridSize) +
                               static_cast<std::size_t>(col)];

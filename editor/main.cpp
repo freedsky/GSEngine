@@ -3,10 +3,33 @@
 // 参数：
 //   --api=gl|vulkan|auto   图形后端（默认 opengl；auto 由引擎按可用性选择）
 //   --open=<path>  启动后打开的场景路径（相对 assets/ 或绝对路径）
+//   --world=<path> M16.4 启动后直接进入世界编辑模式（.world 清单；优先于 --open）
 //   --project=<dir> 项目模式（M4）：资源根=<dir>/assets（进程内 GS_ASSETS），
 //                  editor.settings.json 与 imgui.ini 落 <dir>/.editor，场景保存全在项目内
 //   --fixeddt=<秒> 覆盖固定步长（默认 1/60）
 //   --maxfixedsteps=<n> 覆盖单帧最大固定步数（默认 5）
+//   --rendercheck=<scene>  M16.0 帧哈希模式（见 editor/core/RenderCheck.h）：跳过 ImGui 与编辑器
+//                  叠加层，离屏渲染固定 N 帧后回读 RGBA8 算哈希并关窗；此时 --open 被忽略
+//   --frame=<n>    --rendercheck 取第 n 帧（1 起，默认 64）
+//   --size=WxH     --rendercheck 离屏分辨率（默认 1280x720）
+//   --view=auto|2d|3d  --rendercheck 视图模式（默认 auto：场景有 Camera 实体走 3D，否则 2D）
+//   --out=<bmp>    --rendercheck 可选：把第 n 帧写成 BMP 供目测
+//   --rendercheck-world=<world>  M16.3 世界模式帧哈希：空场景 + WorldHost 流送挂载世界后
+//                  离屏渲染取第 n 帧（且流送收敛后）回读哈希并关窗；--view 固定 3D 场景相机
+//   --worldwalk[=<秒>]  M16.3 世界走查（默认 60 s）：相机匀速穿越地形，逐帧统计耗时；
+//                  世界缺省 worlds/world_demo/world_demo.world（或与 --rendercheck-world 同用）；
+//                  --walk-out=<dir> 每 --walk-interval 秒（默认 5）写 BMP 采样供目测
+//   --gen-world[=<dir>]  M16.3 生成验收世界 world_demo（默认 assets/worlds/world_demo；
+//                  --gen-source=<scene> 源场景，默认 scenes/demo_lighting.scene）后退出
+//   --pack-world=<scene>  M16.4 把场景打包为世界（默认输出 assets/worlds/<name>，
+//                  --pack-out=<dir> 指定目录、--pack-name=<name> 指定世界名）后退出
+//   --selftest[=world]  M16.1 世界数据地基无头自测（WorldLayout / WorldIndex / CellPackage /
+//                  ENTITIES 片段往返）
+//   --selftest=terrain  M16.3 地形 patch 切分/TERRAIN 段编解码/世界生成无头自测
+//   --selftest=stream   M16.2 流送核心无头自测（StreamScheduler / CellIO / WorldHost）
+//   --selftest=edit     M16.4 世界编辑无头自测（打包 / 脏 cell 回写 / 重建重挂 / pin）
+//   --selftest=all      依次跑 world / terrain / stream / edit 四组自测
+//                  自测均不建窗，打印结果后以 0/1 退出
 //   --version      打印 "GSEngineEditor <commit7>" 后退出（不建窗、不初始化日志；供管理器版本检测）
 //
 // 注意：
@@ -38,9 +61,17 @@
 #endif
 
 #include "app/Application.h"
+#include "assets/AssetPaths.h"
 #include "core/Log.h"
 #include "editor/EditorLayer.h"
 #include "editor/core/ProjectMode.h"
+#include "editor/core/RenderCheck.h"
+#include "editor/core/StreamSelfTest.h"
+#include "editor/core/TerrainSelfTest.h"
+#include "editor/core/WorldEditSelfTest.h"
+#include "editor/core/WorldFileService.h"
+#include "editor/core/WorldGen.h"
+#include "editor/core/WorldSelfTest.h"
 #include "editor/ui/ConsolePanel.h"
 #include "platform/Console.h"
 #include "render/GraphicsApi.h"
@@ -104,19 +135,48 @@ int main(int argc, char** argv) {
     gs::editor::ConsolePanel::InstallLogCapture();
 
     std::string sceneToOpen;
+    std::string worldToOpen;
     std::string rawProjectPath;
     bool hasFixedDt = false;
     double fixedDt = 1.0 / 60.0;
     bool hasMaxFixedSteps = false;
     int maxFixedSteps = 5;
+    // M16.0 帧哈希模式参数（--rendercheck 非空才启用）
+    gs::editor::RenderCheckOptions renderCheck;
+    // M16 无头自测分组（空 = 未启用；支持 world / terrain / stream / all）
+    std::string selfTestGroup;
+    // M16.3 世界生成工具（--gen-world）
+    bool generateWorld = false;
+    std::string generateWorldOut;
+    std::string generateSource = "scenes/demo_lighting.scene";
+    // M16.4 场景打包为世界（--pack-world）
+    std::string packWorldScene;
+    std::string packWorldOut;
+    std::string packWorldName;
     gs::GraphicsApi requestedApi = gs::GraphicsApi::OpenGL; // 默认 GL（不传 --api 行为不变）
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string_view arg = args[i];
         constexpr std::string_view kApiPrefix = "--api=";
         constexpr std::string_view kOpenPrefix = "--open=";
+        constexpr std::string_view kWorldPrefix = "--world=";
         constexpr std::string_view kProjectPrefix = "--project=";
         constexpr std::string_view kFixedDtPrefix = "--fixeddt=";
         constexpr std::string_view kMaxStepsPrefix = "--maxfixedsteps=";
+        constexpr std::string_view kRenderCheckPrefix = "--rendercheck=";
+        constexpr std::string_view kFramePrefix = "--frame=";
+        constexpr std::string_view kSizePrefix = "--size=";
+        constexpr std::string_view kViewPrefix = "--view=";
+        constexpr std::string_view kOutPrefix = "--out=";
+        constexpr std::string_view kSelfTestPrefix = "--selftest=";
+        constexpr std::string_view kRenderCheckWorldPrefix = "--rendercheck-world=";
+        constexpr std::string_view kWorldWalkPrefix = "--worldwalk=";
+        constexpr std::string_view kWalkOutPrefix = "--walk-out=";
+        constexpr std::string_view kWalkIntervalPrefix = "--walk-interval=";
+        constexpr std::string_view kGenWorldPrefix = "--gen-world=";
+        constexpr std::string_view kGenSourcePrefix = "--gen-source=";
+        constexpr std::string_view kPackWorldPrefix = "--pack-world=";
+        constexpr std::string_view kPackOutPrefix = "--pack-out=";
+        constexpr std::string_view kPackNamePrefix = "--pack-name=";
 
         if (arg.starts_with(kApiPrefix)) {
             const std::string_view value = arg.substr(kApiPrefix.size());
@@ -133,6 +193,8 @@ int main(int argc, char** argv) {
             }
         } else if (arg.starts_with(kOpenPrefix)) {
             sceneToOpen = std::string{arg.substr(kOpenPrefix.size())};
+        } else if (arg.starts_with(kWorldPrefix)) {
+            worldToOpen = std::string{arg.substr(kWorldPrefix.size())};
         } else if (arg.starts_with(kProjectPrefix)) {
             rawProjectPath = std::string{arg.substr(kProjectPrefix.size())};
         } else if (arg.starts_with(kFixedDtPrefix)) {
@@ -155,7 +217,167 @@ int main(int argc, char** argv) {
             } else {
                 GS_LOG_WARN("无法解析 --maxfixedsteps 参数: {}（应为整数）", arg);
             }
+        } else if (arg.starts_with(kRenderCheckPrefix)) {
+            renderCheck.scenePath = std::string{arg.substr(kRenderCheckPrefix.size())};
+        } else if (arg.starts_with(kFramePrefix)) {
+            const std::string_view value = arg.substr(kFramePrefix.size());
+            int parsed = 0;
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
+                parsed >= 1) {
+                renderCheck.frame = parsed;
+            } else {
+                GS_LOG_WARN("无法解析 --frame={}（应为 ≥1 的整数），保持默认 {}", std::string{value},
+                            renderCheck.frame);
+            }
+        } else if (arg.starts_with(kSizePrefix)) {
+            const std::string_view value = arg.substr(kSizePrefix.size());
+            const std::size_t sep = value.find_first_of("xX");
+            int width = 0;
+            int height = 0;
+            bool ok = false;
+            if (sep != std::string_view::npos) {
+                const std::string_view wText = value.substr(0, sep);
+                const std::string_view hText = value.substr(sep + 1);
+                const auto rw =
+                    std::from_chars(wText.data(), wText.data() + wText.size(), width);
+                const auto rh =
+                    std::from_chars(hText.data(), hText.data() + hText.size(), height);
+                ok = rw.ec == std::errc{} && rw.ptr == wText.data() + wText.size() &&
+                     rh.ec == std::errc{} && rh.ptr == hText.data() + hText.size() &&
+                     width > 0 && height > 0 && width <= 8192 && height <= 8192;
+            }
+            if (ok) {
+                renderCheck.width = width;
+                renderCheck.height = height;
+            } else {
+                GS_LOG_WARN("无法解析 --size={}（应为 WxH，如 1280x720），保持默认 {}x{}",
+                            std::string{value}, renderCheck.width, renderCheck.height);
+            }
+        } else if (arg.starts_with(kViewPrefix)) {
+            renderCheck.view = std::string{arg.substr(kViewPrefix.size())};
+        } else if (arg.starts_with(kOutPrefix)) {
+            renderCheck.outputPath = std::string{arg.substr(kOutPrefix.size())};
+        } else if (arg == "--selftest") {
+            selfTestGroup = "world";
+        } else if (arg.starts_with(kSelfTestPrefix)) {
+            selfTestGroup = std::string{arg.substr(kSelfTestPrefix.size())};
+        } else if (arg.starts_with(kRenderCheckWorldPrefix)) {
+            renderCheck.worldPath = std::string{arg.substr(kRenderCheckWorldPrefix.size())};
+        } else if (arg == "--worldwalk") {
+            renderCheck.walkSeconds = 60.0f;
+        } else if (arg.starts_with(kWorldWalkPrefix)) {
+            const std::string_view value = arg.substr(kWorldWalkPrefix.size());
+            float parsed = 0.0f;
+            const auto result =
+                std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
+                parsed > 0.0f && parsed <= 3600.0f) {
+                renderCheck.walkSeconds = parsed;
+            } else {
+                GS_LOG_WARN("无法解析 {}（应为 0<秒<=3600），保持默认 60", arg);
+                renderCheck.walkSeconds = 60.0f;
+            }
+        } else if (arg.starts_with(kWalkOutPrefix)) {
+            renderCheck.walkOutDir = std::string{arg.substr(kWalkOutPrefix.size())};
+        } else if (arg.starts_with(kWalkIntervalPrefix)) {
+            const std::string_view value = arg.substr(kWalkIntervalPrefix.size());
+            float parsed = 0.0f;
+            const auto result =
+                std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
+                parsed > 0.0f) {
+                renderCheck.walkInterval = parsed;
+            } else {
+                GS_LOG_WARN("无法解析 {}（应为正秒数），保持默认 {}", arg,
+                            renderCheck.walkInterval);
+            }
+        } else if (arg == "--gen-world") {
+            generateWorld = true;
+        } else if (arg.starts_with(kGenWorldPrefix)) {
+            generateWorld = true;
+            generateWorldOut = std::string{arg.substr(kGenWorldPrefix.size())};
+        } else if (arg.starts_with(kGenSourcePrefix)) {
+            generateSource = std::string{arg.substr(kGenSourcePrefix.size())};
+        } else if (arg.starts_with(kPackWorldPrefix)) {
+            packWorldScene = std::string{arg.substr(kPackWorldPrefix.size())};
+        } else if (arg.starts_with(kPackOutPrefix)) {
+            packWorldOut = std::string{arg.substr(kPackOutPrefix.size())};
+        } else if (arg.starts_with(kPackNamePrefix)) {
+            packWorldName = std::string{arg.substr(kPackNamePrefix.size())};
         }
+    }
+
+    // M16.4 场景打包为世界：无头写盘后退出（不建窗、不初始化图形后端）。
+    if (!packWorldScene.empty()) {
+        const std::string worldName = packWorldName.empty()
+                                          ? gs::editor::DefaultWorldNameFromScene(packWorldScene)
+                                          : packWorldName;
+        std::string outDir = packWorldOut;
+        if (outDir.empty()) {
+            outDir = gs::AssetPaths::PathOf("worlds/" + worldName);
+        }
+        if (outDir.empty()) {
+            GS_LOG_ERROR("世界打包失败: 无法解析默认输出目录（assets 根不可用，可用 --pack-out=<dir>）");
+            gs::Log::Shutdown();
+            return 1;
+        }
+        gs::editor::WorldPackStats stats;
+        std::string error;
+        const bool ok = gs::editor::PackSceneFileToWorld(packWorldScene, worldName, outDir, &stats,
+                                                         &error, /*requireTerrain=*/false);
+        gs::Log::Shutdown();
+        return ok ? 0 : 1;
+    }
+
+    // M16.3 世界生成工具：无头写盘后退出（不建窗、不初始化图形后端）。
+    if (generateWorld) {
+        std::string outDir = generateWorldOut;
+        if (outDir.empty()) {
+            outDir = gs::AssetPaths::PathOf("worlds/world_demo");
+        }
+        if (outDir.empty()) {
+            GS_LOG_ERROR("世界生成失败: 无法解析默认输出目录（assets 根不可用，可用 --gen-world=<dir>）");
+            gs::Log::Shutdown();
+            return 1;
+        }
+        gs::editor::WorldGenStats stats;
+        std::string error;
+        const bool ok =
+            gs::editor::GenerateWorldDemo(generateSource, outDir, &stats, &error);
+        gs::Log::Shutdown();
+        return ok ? 0 : 1;
+    }
+    // --worldwalk 缺省世界：world_demo。
+    if (renderCheck.walkSeconds > 0.0f && renderCheck.worldPath.empty()) {
+        renderCheck.worldPath = "worlds/world_demo/world_demo.world";
+    }
+
+    // M16 无头自测：不建窗、不初始化图形后端，跑完以 0/1 退出。
+    if (!selfTestGroup.empty()) {
+        if (selfTestGroup != "world" && selfTestGroup != "terrain" &&
+            selfTestGroup != "stream" && selfTestGroup != "edit" &&
+            selfTestGroup != "all") {
+            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / all）",
+                         selfTestGroup);
+            gs::Log::Shutdown();
+            return 1;
+        }
+        int failures = 0;
+        if (selfTestGroup == "world" || selfTestGroup == "all") {
+            failures += gs::editor::RunWorldSelfTest();
+        }
+        if (selfTestGroup == "terrain" || selfTestGroup == "all") {
+            failures += gs::editor::RunTerrainSelfTest();
+        }
+        if (selfTestGroup == "stream" || selfTestGroup == "all") {
+            failures += gs::editor::RunStreamSelfTest();
+        }
+        if (selfTestGroup == "edit" || selfTestGroup == "all") {
+            failures += gs::editor::RunWorldEditSelfTest();
+        }
+        gs::Log::Shutdown();
+        return failures == 0 ? 0 : 1;
     }
 
     // M4 项目模式：必须在创建 Application 之前完成（AssetPaths 首次解析会读 GS_ASSETS，
@@ -203,8 +425,9 @@ int main(int argc, char** argv) {
             GS_LOG_ERROR("编辑器: Application 初始化失败，退出");
             exitCode = 1;
         } else {
-            app.PushLayer(std::make_unique<gs::editor::EditorLayer>(std::move(sceneToOpen),
-                                                                    std::move(projectMode)));
+            app.PushLayer(std::make_unique<gs::editor::EditorLayer>(
+                std::move(sceneToOpen), std::move(projectMode), std::move(renderCheck),
+                std::move(worldToOpen)));
             app.Run();
         }
     }

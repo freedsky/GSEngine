@@ -1682,6 +1682,24 @@
     <ClInclude Include="src\foundation\Lighting\LightCollector.h" />
     <ClInclude Include="src\render\backend\vk\VKUniformBuffer.h" />
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\foundation\World\WorldIndex.cpp" />
+    <ClCompile Include="src\foundation\World\CellPackage.cpp" />
+    <ClCompile Include="src\foundation\World\CellIO.cpp" />
+    <ClCompile Include="src\foundation\World\StreamScheduler.cpp" />
+    <ClCompile Include="src\foundation\World\TerrainPatch.cpp" />
+    <ClCompile Include="src\framework\World\WorldHost.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\foundation\World\WorldLayout.h" />
+    <ClInclude Include="src\foundation\World\WorldIndex.h" />
+    <ClInclude Include="src\foundation\World\CellPackage.h" />
+    <ClInclude Include="src\foundation\World\CellIO.h" />
+    <ClInclude Include="src\foundation\World\StreamScheduler.h" />
+    <ClInclude Include="src\foundation\World\TerrainPatch.h" />
+    <ClInclude Include="src\foundation\World\WorldByteCodec.h" />
+    <ClInclude Include="src\framework\World\WorldHost.h" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

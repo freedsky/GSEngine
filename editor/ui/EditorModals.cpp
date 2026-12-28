@@ -11,6 +11,7 @@
 #include "assets/AssetPaths.h"
 #include "editor/core/EditorActions.h"
 #include "editor/core/EditorContext.h"
+#include "editor/core/WorldFileService.h"
 #include "platform/FileSystem.h"
 
 namespace gs::editor {
@@ -19,6 +20,7 @@ namespace {
 constexpr const char* kNewConfirmTitle = "未保存修改##new_confirm";
 constexpr const char* kSaveAsTitle = "另存为##save_as";
 constexpr const char* kOpenSceneTitle = "打开场景##open_scene";
+constexpr const char* kOpenWorldTitle = "打开世界##open_world";
 
 std::string FileNameOf(const std::string& path) {
     const std::string::size_type slash = path.find_last_of("/\\");
@@ -214,6 +216,86 @@ void DrawOpenScene(EditorContext& ctx) {
     ImGui::EndPopup();
 }
 
+// M16.5：文件 →「打开世界…」→ 列出 assets/worlds/*/*.world 的模态框。
+// 打开失败保持当前场景/世界不变（OpenWorldEditor 先解析与校验清单，再关闭旧世界）。
+void DrawOpenWorld(EditorContext& ctx) {
+    static std::vector<std::string> s_Worlds;
+    static int s_Selected = -1;
+    static std::string s_Error;
+
+    if (ctx.requestOpenWorld) {
+        ctx.requestOpenWorld = false;
+        s_Error.clear();
+        s_Selected = -1;
+        s_Worlds = ListWorlds();
+        // 预选当前世界：ctx.worldPath 是解析后的绝对路径，以 "/<相对路径>" 结尾即命中。
+        for (int i = 0; i < static_cast<int>(s_Worlds.size()); ++i) {
+            const std::string& relative = s_Worlds[static_cast<std::size_t>(i)];
+            if (ctx.worldPath.size() > relative.size() &&
+                ctx.worldPath.compare(ctx.worldPath.size() - relative.size(), relative.size(),
+                                      relative) == 0 &&
+                (ctx.worldPath[ctx.worldPath.size() - relative.size() - 1] == '/' ||
+                 ctx.worldPath[ctx.worldPath.size() - relative.size() - 1] == '\\')) {
+                s_Selected = i;
+                break;
+            }
+        }
+        ImGui::OpenPopup(kOpenWorldTitle);
+    }
+    if (!ImGui::BeginPopupModal(kOpenWorldTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    ctx.anyModalOpen = true;
+
+    ImGui::TextUnformatted("选择要打开的世界（assets/worlds/*/*.world）：");
+    ImGui::Spacing();
+    if (s_Worlds.empty()) {
+        ImGui::TextDisabled("（assets/worlds 下没有 .world 文件，可用 world.pack 打包当前场景）");
+    } else {
+        ImGui::BeginChild("##open_world_list", ImVec2(420.0f, 180.0f), true);
+        for (int i = 0; i < static_cast<int>(s_Worlds.size()); ++i) {
+            const bool selected = (s_Selected == i);
+            const std::string& relative = s_Worlds[static_cast<std::size_t>(i)];
+            if (ImGui::Selectable(relative.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick)) {
+                s_Selected = i;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    if (OpenWorldEditor(ctx, relative)) {
+                        ctx.statusError.clear();
+                        s_Error.clear();
+                        ImGui::CloseCurrentPopup();
+                    } else {
+                        s_Error = "打开失败（当前场景/世界保持不变，详见控制台日志）";
+                    }
+                }
+            }
+        }
+        ImGui::EndChild();
+    }
+    if (!s_Error.empty()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "%s", s_Error.c_str());
+    }
+
+    ImGui::Spacing();
+    ImGui::BeginDisabled(s_Selected < 0);
+    const bool openClicked = ImGui::Button("打开", ImVec2(120.0f, 0.0f));
+    ImGui::EndDisabled();
+    if (openClicked && s_Selected >= 0) {
+        const std::string relative = s_Worlds[static_cast<std::size_t>(s_Selected)];
+        if (OpenWorldEditor(ctx, relative)) {
+            ctx.statusError.clear();
+            s_Error.clear();
+            ImGui::CloseCurrentPopup();
+        } else {
+            s_Error = "打开失败（当前场景/世界保持不变，详见控制台日志）";
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("取消", ImVec2(120.0f, 0.0f))) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 } // namespace
 
 void EditorModals::Draw(EditorContext& ctx) {
@@ -221,6 +303,7 @@ void EditorModals::Draw(EditorContext& ctx) {
     DrawNewConfirm(ctx);
     DrawSaveAs(ctx);
     DrawOpenScene(ctx);
+    DrawOpenWorld(ctx);
 }
 
 } // namespace gs::editor

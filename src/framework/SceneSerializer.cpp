@@ -84,6 +84,47 @@ bool ReadSerial(const Json& object, const char* key, u32& out) {
     return true;
 }
 
+// 单个实体 → 存档 JSON 项（场景文件 entities[] 单项；世界 cell 的 ENTITIES 片段同构）。
+// serial 为片段内序号（1 起）；parentSerial 为片段内父序号（0 = 顶层/片段外父）。
+Json BuildEntityJson(const Entity& entity, u32 serial, u32 parentSerial, bool includeRuntimeUid) {
+    Json item;
+    item["id"] = serial;
+    item["name"] = entity.name;
+    item["tag"] = entity.tag;
+    item["active"] = entity.active;
+    if (includeRuntimeUid) {
+        // 撤销快照 / 世界实体片段：让重载后的实体找回原来的运行时身份（._uid）。
+        item["_uid"] = entity.uid;
+    }
+
+    const Transform& transform = entity.transform;
+    Json transformJson;
+    const glm::vec3 position = transform.GetLocalPosition();
+    const glm::vec3 scale = transform.GetLocalScale();
+    transformJson["pos"] = {position.x, position.y, position.z};
+    // 旋转写出规则（确定性，§3.1）：仅当欧拉 x、y 均为 0 时写 "rot"（绕 z 标量），
+    // 否则写 "euler" 三元组（弧度）；两者互斥、读取时同现 euler 优先。
+    const glm::vec3 euler = transform.GetLocalEuler();
+    if (euler.x == 0.0f && euler.y == 0.0f) {
+        transformJson["rot"] = euler.z;
+    } else {
+        transformJson["euler"] = {euler.x, euler.y, euler.z};
+    }
+    transformJson["scale"] = {scale.x, scale.y, scale.z};
+    transformJson["parent"] = parentSerial;
+    item["transform"] = std::move(transformJson);
+
+    Json components = Json::array();
+    for (const auto& component : entity.Components()) {
+        Json one;
+        one["type"] = std::string{component->TypeName()};
+        component->ToJson(one); // 组件只写自己的参数，type 由这里加
+        components.push_back(std::move(one));
+    }
+    item["components"] = std::move(components);
+    return item;
+}
+
 } // namespace
 
 // ---- 组件注册表 -------------------------------------------------------------
@@ -184,33 +225,8 @@ std::string SceneSerializer::SaveToString(const Scene& scene, bool includeRuntim
     for (usize i = 0; i < entities.size(); ++i) {
         const Entity& entity = *entities[i];
 
-        Json item;
-        item["id"] = static_cast<u32>(i + 1);
-        item["name"] = entity.name;
-        item["tag"] = entity.tag;
-        item["active"] = entity.active;
-        if (includeRuntimeUid) {
-            // 撤销快照专用瞬时字段：让重载后的实体找回原来的运行时身份（._uid）。
-            item["_uid"] = entity.uid;
-        }
-
-        const Transform& transform = entity.transform;
-        Json transformJson;
-        const glm::vec3 position = transform.GetLocalPosition();
-        const glm::vec3 scale = transform.GetLocalScale();
-        transformJson["pos"] = {position.x, position.y, position.z};
-        // 旋转写出规则（确定性，§3.1）：仅当欧拉 x、y 均为 0 时写 "rot"（绕 z 标量），
-        // 否则写 "euler" 三元组（弧度）；两者互斥、读取时同现 euler 优先。
-        const glm::vec3 euler = transform.GetLocalEuler();
-        if (euler.x == 0.0f && euler.y == 0.0f) {
-            transformJson["rot"] = euler.z;
-        } else {
-            transformJson["euler"] = {euler.x, euler.y, euler.z};
-        }
-        transformJson["scale"] = {scale.x, scale.y, scale.z};
-
         u32 parentSerial = 0; // 0 = 没有父（id 从 1 起，所以 0 是安全哨兵）
-        if (const Transform* parent = transform.GetParent()) {
+        if (const Transform* parent = entity.transform.GetParent()) {
             const auto it = serialOf.find(parent);
             if (it != serialOf.end()) {
                 parentSerial = it->second;
@@ -221,19 +237,9 @@ std::string SceneSerializer::SaveToString(const Scene& scene, bool includeRuntim
                              entity.name);
             }
         }
-        transformJson["parent"] = parentSerial;
-        item["transform"] = std::move(transformJson);
 
-        Json components = Json::array();
-        for (const auto& component : entity.Components()) {
-            Json one;
-            one["type"] = std::string{component->TypeName()};
-            component->ToJson(one); // 组件只写自己的参数，type 由这里加
-            components.push_back(std::move(one));
-        }
-        item["components"] = std::move(components);
-
-        array.push_back(std::move(item));
+        array.push_back(BuildEntityJson(entity, static_cast<u32>(i + 1), parentSerial,
+                                        includeRuntimeUid));
     }
 
     // 缩进 2 空格 + 末尾换行：为了人能读、git 能 diff。
@@ -300,18 +306,41 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
 
     // ---- 以上全是"整份存档不可信"的检查，失败时 out 一个字节都没动过 ----
     // 从这里开始才清空并填充；之后的失败按容错规则逐个跳过。
-    out.Clear();
+    usize loaded = 0;
+    usize skippedComponents = 0;
+    LoadEntityItems(out, *entitiesIt, true, &loaded, &skippedComponents);
+
+    GS_LOG_INFO("场景已加载: {} 个实体{}", loaded,
+                 skippedComponents > 0
+                     ? "（跳过 " + std::to_string(skippedComponents) + " 个组件）"
+                     : "");
+    return true;
+}
+
+void SceneSerializer::LoadEntityItems(Scene& out, const Json& entitiesIt, bool clearFirst,
+                                      usize* loadedOut, usize* skippedOut) {
+    if (clearFirst) {
+        out.Clear();
+    }
 
     std::unordered_map<u32, Entity*> bySerial;
     // 父关系留到第二遍：父可能排在子后面，边读边建会漏。
     std::vector<std::pair<Entity*, u32>> pendingParents;
-    // 撤销快照里 "_uid" 的去重表：重复的 uid 会让撤销命令找错实体，重复者丢弃原值。
+    // "_uid" 去重表：撤销快照里重复的 uid 会让撤销命令找错实体，重复者丢弃原值；
+    // 追加加载（世界实体片段）时先放入场景已有 uid，冲突者同样丢弃原值。
     std::unordered_set<u64> usedUids;
+    if (!clearFirst) {
+        out.ForEachEntity([&usedUids](const Entity& entity) {
+            if (entity.uid != 0) {
+                usedUids.insert(entity.uid);
+            }
+        });
+    }
 
     usize loaded = 0;
     usize skippedComponents = 0;
 
-    for (const Json& item : *entitiesIt) {
+    for (const Json& item : entitiesIt) {
         if (!item.is_object()) {
             GS_LOG_WARN("序列化: entities 里有一项不是对象，已跳过");
             continue;
@@ -331,16 +360,23 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
         const auto uidIt = item.find("_uid");
         if (uidIt != item.end() && uidIt->is_number_integer()) {
             const long long rawUid = uidIt->get<long long>();
-            const u64 uid = rawUid > 0 ? static_cast<u64>(rawUid) : 0;
-            if (uid >= 1 && (uid == entity.uid || usedUids.insert(uid).second)) {
-                if (uid != entity.uid) {
-                    usedUids.erase(entity.uid); // 释放自动分配的占位，改用快照里的原值
-                    entity.uid = uid;
-                }
-                out.ReserveUid(uid);
+            if (rawUid == 0) {
+                // M16.4：宿主内部实体（世界 cell 根 / 地形子实体）显式写 "_uid": 0 表示
+                // "不占 uid 空间"；保持 0 且不进入去重表（FindByUid(0) 恒不命中）。
+                usedUids.erase(entity.uid);
+                entity.uid = 0;
             } else {
-                GS_LOG_WARN("序列化: 实体 '{}' 的 _uid {} 非法或重复，已改用新 uid", entity.name,
-                            rawUid);
+                const u64 uid = rawUid > 0 ? static_cast<u64>(rawUid) : 0;
+                if (uid >= 1 && (uid == entity.uid || usedUids.insert(uid).second)) {
+                    if (uid != entity.uid) {
+                        usedUids.erase(entity.uid); // 释放自动分配的占位，改用快照里的原值
+                        entity.uid = uid;
+                    }
+                    out.ReserveUid(uid);
+                } else {
+                    GS_LOG_WARN("序列化: 实体 '{}' 的 _uid {} 非法或重复，已改用新 uid", entity.name,
+                                rawUid);
+                }
             }
         }
 
@@ -442,7 +478,104 @@ bool SceneSerializer::LoadFromString(Scene& out, std::string_view text,
         child->transform.SetParent(&it->second->transform);
     }
 
-    GS_LOG_INFO("场景已加载: {} 个实体{}", loaded,
+    if (loadedOut != nullptr) {
+        *loadedOut = loaded;
+    }
+    if (skippedOut != nullptr) {
+        *skippedOut = skippedComponents;
+    }
+}
+
+std::string SceneSerializer::SaveEntityFragment(const Scene& scene,
+                                                const std::vector<EntityId>& entityIds) {
+    RegisterBuiltinComponents();
+
+    std::vector<const Entity*> entities;
+    entities.reserve(entityIds.size());
+    for (const EntityId id : entityIds) {
+        if (const Entity* entity = scene.Find(id); entity != nullptr) {
+            entities.push_back(entity);
+        }
+    }
+    // 与整场保存同一排序口径：创建序升序（order 相等时以槽位兜底成全序）。
+    std::sort(entities.begin(), entities.end(), [](const Entity* a, const Entity* b) {
+        if (a->order != b->order) {
+            return a->order < b->order;
+        }
+        return a->id.index < b->id.index;
+    });
+    entities.erase(std::unique(entities.begin(), entities.end()), entities.end());
+
+    // 仅片段内实体参与 parent 序号映射：父不在片段内（如 cell 根）→ 写 0（顶层）。
+    std::unordered_map<const Transform*, u32> serialOf;
+    serialOf.reserve(entities.size());
+    for (usize i = 0; i < entities.size(); ++i) {
+        serialOf.emplace(&entities[i]->transform, static_cast<u32>(i + 1));
+    }
+
+    Json root;
+    root["version"] = kVersion;
+    Json& array = root["entities"] = Json::array();
+    for (usize i = 0; i < entities.size(); ++i) {
+        const Entity& entity = *entities[i];
+        u32 parentSerial = 0;
+        if (const Transform* parent = entity.transform.GetParent()) {
+            const auto it = serialOf.find(parent);
+            if (it != serialOf.end()) {
+                parentSerial = it->second;
+            }
+        }
+        array.push_back(
+            BuildEntityJson(entity, static_cast<u32>(i + 1), parentSerial, /*includeRuntimeUid=*/true));
+    }
+    return root.dump(2) + "\n";
+}
+
+bool SceneSerializer::LoadEntityFragment(Scene& scene, std::string_view json, usize* loadedOut,
+                                         std::string* error) {
+    RegisterBuiltinComponents();
+
+    const auto fail = [error](std::string reason) {
+        GS_LOG_ERROR("实体片段加载失败: {}", reason);
+        if (error != nullptr) {
+            *error = std::move(reason);
+        }
+        return false;
+    };
+    if (error != nullptr) {
+        error->clear();
+    }
+
+    const std::string buffer(json);
+    const Json root = Json::parse(buffer, nullptr, false);
+    if (root.is_discarded()) {
+        return fail("JSON 语法错误");
+    }
+    if (!root.is_object()) {
+        return fail("根节点不是对象");
+    }
+    const auto versionIt = root.find("version");
+    if (versionIt == root.end() || !versionIt->is_number_integer()) {
+        return fail("缺少整数 \"version\" 字段");
+    }
+    const i64 version = versionIt->get<i64>();
+    if (version != kVersion && version != kMinSupportedVersion) {
+        return fail("不认识的片段版本 " + std::to_string(version) + "（本引擎支持 " +
+                    std::to_string(kMinSupportedVersion) + "、" + std::to_string(kVersion) + "）");
+    }
+    const auto entitiesIt = root.find("entities");
+    if (entitiesIt == root.end() || !entitiesIt->is_array()) {
+        return fail("缺少 \"entities\" 数组");
+    }
+
+    // 以上失败时 scene 一个字节都没动；这里开始追加（不清空场景）。
+    usize loaded = 0;
+    usize skippedComponents = 0;
+    LoadEntityItems(scene, *entitiesIt, /*clearFirst=*/false, &loaded, &skippedComponents);
+    if (loadedOut != nullptr) {
+        *loadedOut = loaded;
+    }
+    GS_LOG_INFO("实体片段已加载: {} 个实体{}", loaded,
                  skippedComponents > 0
                      ? "（跳过 " + std::to_string(skippedComponents) + " 个组件）"
                      : "");

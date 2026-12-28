@@ -26,6 +26,18 @@ if hasattr(sys.stdout, "reconfigure"):
 
 # third_party include whitelist exported into include/third_party (plan §4.6)
 THIRD_PARTY_EXPORT = ["glm", "nlohmann", "stb", "imgui", "SDL3"]
+# Required public headers that MUST be exported into include/gs (milestone whitelist).
+# M16.6: World streaming public headers (foundation/World + framework/World/WorldHost.h)
+# must be present in every snapshot and pass the include-boundary self-check.
+REQUIRED_PUBLIC_HEADERS = (
+    "foundation/World/WorldLayout.h",
+    "foundation/World/WorldIndex.h",
+    "foundation/World/CellPackage.h",
+    "foundation/World/CellIO.h",
+    "foundation/World/StreamScheduler.h",
+    "foundation/World/TerrainPatch.h",
+    "framework/World/WorldHost.h",
+)
 # third_party dirs/headers that must NEVER be reachable from public headers
 FORBIDDEN_PREFIXES = ("box2d/", "Jolt/", "vulkan/", "KHR/", "glad/", "vma/", "volk.h")
 ENGINE_TOP_DIRS = ("app", "assets", "core", "foundation", "framework", "physics", "platform",
@@ -185,6 +197,14 @@ def cmd_pack(args: argparse.Namespace) -> int:
     os.makedirs(stage, exist_ok=True)
 
     n_headers = copy_headers(engine, stage)
+    missing_required = [
+        rel for rel in REQUIRED_PUBLIC_HEADERS
+        if not os.path.isfile(os.path.join(stage, "include", "gs", rel))
+    ]
+    if missing_required:
+        print("[sdk_pack] 必需公开头缺失（白名单校验失败）：" + ", ".join(missing_required))
+        return 4
+    print(f"[sdk_pack] 必需公开头白名单校验通过（{len(REQUIRED_PUBLIC_HEADERS)} 个，含 World 流送）")
     tp = copy_third_party(engine, stage)
     copy_binaries(engine, stage, configs, args.version)
     has_editor = not args.skip_editor

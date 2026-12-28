@@ -17,8 +17,10 @@ struct EditorContext;
 enum class EditorActionId {
     NewScene,
     OpenScene,
+    OpenWorld, // M16.5：打开世界模态框（assets/worlds/*/*.world）
     Save,
     SaveAs,
+    CloseWorld, // M16.5：退出世界编辑模式并清空场景（同 world.close）
     Undo,
     Redo,
     Duplicate,
@@ -78,6 +80,16 @@ bool SaveSceneAs(EditorContext& ctx, const std::string& rawInput);
 void RequestNewScene(EditorContext& ctx);
 // 菜单「保存」入口：有路径 → SaveScene；否则置 requestSaveAs。
 void RequestSave(EditorContext& ctx);
+
+// ---- 世界（M16.4）----
+// 打开 .world 进入世界编辑模式：清空场景与编辑状态，WorldHost 流式挂载 cell
+// （流送参数取 ctx.worldStreamConfig；成功后自动打开世界面板并回写钳制后的配置）；
+// 之后保存（Ctrl+S / SaveScene / 文件→保存世界）走 WorldHost::Save（只重写脏 cell）。
+bool OpenWorldEditor(EditorContext& ctx, const std::string& worldPath);
+// 关闭世界编辑模式：销毁挂载实体并释放 WorldHost（场景清空）。
+void CloseWorldEditor(EditorContext& ctx);
+// 保存当前世界（脏 cell 回写；失败写 statusError 与 error）。
+bool SaveWorld(EditorContext& ctx, std::string* error = nullptr);
 
 // ---- 撤销 / 重做 ----
 bool UndoAction(EditorContext& ctx);

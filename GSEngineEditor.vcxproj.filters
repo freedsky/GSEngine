@@ -78,6 +78,9 @@
     <ClCompile Include="editor\ui\RenderSettingsPanel.cpp">
       <Filter>editor\ui</Filter>
     </ClCompile>
+    <ClCompile Include="editor\ui\WorldPanel.cpp">
+      <Filter>editor\ui</Filter>
+    </ClCompile>
     <ClCompile Include="editor\ui\HierarchyPanel.cpp">
       <Filter>editor\ui</Filter>
     </ClCompile>
@@ -100,6 +103,30 @@
       <Filter>editor\core</Filter>
     </ClCompile>
     <ClCompile Include="editor\core\ProjectMode.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\RenderCheck.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\WorldSelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\StreamSelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\TerrainSelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\WorldGen.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\WorldFileService.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\WorldEditSelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\WorldReport.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
   </ItemGroup>
@@ -167,6 +194,9 @@
     <ClInclude Include="editor\ui\RenderSettingsPanel.h">
       <Filter>editor\ui</Filter>
     </ClInclude>
+    <ClInclude Include="editor\ui\WorldPanel.h">
+      <Filter>editor\ui</Filter>
+    </ClInclude>
     <ClInclude Include="editor\ui\HierarchyPanel.h">
       <Filter>editor\ui</Filter>
     </ClInclude>
@@ -198,6 +228,30 @@
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\ProjectMode.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\RenderCheck.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\WorldSelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\StreamSelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\TerrainSelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\WorldGen.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\WorldFileService.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\WorldEditSelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\WorldReport.h">
       <Filter>editor\core</Filter>
     </ClInclude>
   </ItemGroup>

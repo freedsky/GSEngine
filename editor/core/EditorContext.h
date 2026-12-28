@@ -11,6 +11,7 @@
 #include "foundation/Console.h"
 #include "framework/physics/PhysicsSystem2D.h"
 #include "framework/physics/PhysicsSystem3D.h"
+#include "framework/World/WorldHost.h"
 #include "physics/CharacterBridge3D.h"
 #include "physics/IPhysicsWorld2D.h"
 #include "physics/IPhysicsWorld3D.h"
@@ -50,6 +51,17 @@ struct EditorContext {
     // 当前编辑场景的便捷指针（= &files.Scene()，全程稳定）。
     Scene* scene = nullptr;
 
+    // ---- M16.4 世界编辑模式（world.open / 打包→打开世界）----
+    // worldHost 非空 = 当前编辑的是 .world：内容由 WorldHost 流式挂载进同一个 Scene，
+    // 保存走 WorldHost::Save（脏 cell 回写），普通场景保存仍走 files.Save。
+    // 声明在 files 之后 → 析构先于场景释放（关闭时销毁挂载实体）。
+    std::unique_ptr<gs::WorldHost> worldHost;
+    std::string worldPath; // 当前世界的 .world 绝对路径
+    // M16.5：世界流送参数（随 editor.settings.json 持久化；打开世界时传给 WorldHost，
+    // 世界面板滑条实时 SetConfig 后回写这里）。未打开世界时也保持有效。
+    gs::StreamConfig worldStreamConfig;
+    [[nodiscard]] bool IsWorldMode() const noexcept { return worldHost != nullptr; }
+
     // ---- 面板可见性（「视图」菜单勾选；面板右上角关闭只是隐藏，可再打开）----
     bool showHierarchy = true;
     bool showInspector = true;
@@ -57,11 +69,13 @@ struct EditorContext {
     bool showProject = true;
     bool showConsole = true;
     bool showRenderSettings = false; // M15.6 修订：渲染设置浮窗（设置菜单开关；默认隐藏，首次从菜单打开）
+    bool showWorld = false;          // M16.5：世界面板（视图 → 世界；进入世界模式自动打开）
 
     // ---- M3 交互请求与状态（EditorActions 置位、面板/模态框消费）----
     bool requestNewConfirm = false; // 弹「未保存修改，放弃并新建？」
     bool requestSaveAs = false;     // 弹「另存为」输入框
     bool requestOpenScene = false;  // 弹「打开场景」选择框（M4.2）
+    bool requestOpenWorld = false;  // 弹「打开世界」选择框（M16.5）
     bool requestFocusSelection = false; // 场景视图下一帧把相机移到选中实体（M4.2 F 键）
     bool anyModalOpen = false;      // 本帧有编辑器模态框打开（快捷键据此让路）
     std::string statusError;        // 最近一次失败提示（状态栏红字；下次成功清空）

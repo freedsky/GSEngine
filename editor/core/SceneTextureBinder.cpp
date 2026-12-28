@@ -39,7 +39,11 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
 
     // 3D 网格（M8.2）：网格指针由进程级缓存回填，纹理与 SpriteRenderer 同路径同规则。
     if (auto* mesh = entity.Get<gs::MeshRenderer>()) {
-        if (!mesh->modelPath.empty()) {
+        if (mesh->ownedMesh != nullptr) {
+            // M16.3 流送地形 patch 等宿主自建网格：保持 ownedMesh，不用图元缓存覆盖。
+            mesh->model = nullptr;
+            mesh->mesh = mesh->ownedMesh.get();
+        } else if (!mesh->modelPath.empty()) {
             // 模型实体（M10）：解析/取缓存 → 回填借用指针；失败时 model=nullptr（Scene 跳过绘制）。
             mesh->model = gs::ModelCache::Load(mesh->modelPath, resources);
             mesh->mesh = nullptr;

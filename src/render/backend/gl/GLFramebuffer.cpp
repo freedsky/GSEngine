@@ -136,6 +136,42 @@ public:
         return m_Fbo != 0 && m_Color != nullptr;
     }
 
+    // M16.0：颜色附件 → RGBA8（glReadPixels 原生自底向上，读后翻成自顶向下，与 VK 口径一致）。
+    [[nodiscard]] bool ReadPixels(std::vector<u8>& out) const override {
+        if (!IsValid() || m_Width <= 0 || m_Height <= 0) {
+            return false;
+        }
+        // 只回读 RGBA8 附件（RGBA16F 的 HDR 目标不在本接口口径内）。
+        if (m_Desc.colorFormat != TextureFormat::RGBA8) {
+            GS_LOG_ERROR("Framebuffer: ReadPixels 仅支持 RGBA8 颜色附件");
+            return false;
+        }
+        const std::size_t rowBytes = static_cast<std::size_t>(m_Width) * 4u;
+        std::vector<u8> bottomUp(rowBytes * static_cast<std::size_t>(m_Height));
+        GLint prevReadFbo = 0;
+        GLint prevPack = 4;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFbo);
+        glGetIntegerv(GL_PACK_ALIGNMENT, &prevPack);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_Fbo);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, m_Width, m_Height, GL_RGBA, GL_UNSIGNED_BYTE, bottomUp.data());
+        const GLenum err = glGetError();
+        glPixelStorei(GL_PACK_ALIGNMENT, prevPack);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(prevReadFbo));
+        if (err != GL_NO_ERROR) {
+            GS_LOG_ERROR("Framebuffer: glReadPixels 失败（GL 错误 0x{:X}）", static_cast<unsigned>(err));
+            return false;
+        }
+        out.resize(bottomUp.size());
+        for (int y = 0; y < m_Height; ++y) {
+            const u8* src = bottomUp.data() + rowBytes * static_cast<std::size_t>(m_Height - 1 - y);
+            u8* dst = out.data() + rowBytes * static_cast<std::size_t>(y);
+            std::copy(src, src + rowBytes, dst);
+        }
+        return true;
+    }
+
 private:
     // 按 desc 重建颜色（以及可选深度）附件并挂到 FBO 上；失败时返回 false 并清理。
     bool CreateAttachments(const FramebufferDesc& desc, int width, int height);

@@ -78,6 +78,27 @@ EditorSettings EditorSettings::Load(const std::string& path) {
         settings.showProject = ReadBool(panels, "project", true);
         settings.showConsole = ReadBool(panels, "console", true);
         settings.showRenderSettings = ReadBool(panels, "renderSettings", false);
+        settings.showWorld = ReadBool(panels, "world", false);
+    }
+
+    if (const auto it = root.find("world"); it != root.end() && it->is_object()) {
+        const nlohmann::json& world = *it;
+        // 越界值钳制（与开源调度器 SetConfig 同口径：unload ≥ load 形成迟滞带、预算 ≥ 1）。
+        settings.worldLoadRadius =
+            std::clamp(static_cast<int>(ReadFloat(world, "loadRadius", 3.0f)), 0, 16);
+        settings.worldUnloadRadius =
+            std::clamp(static_cast<int>(ReadFloat(world, "unloadRadius", 4.0f)), 0, 24);
+        if (settings.worldUnloadRadius < settings.worldLoadRadius) {
+            settings.worldUnloadRadius = settings.worldLoadRadius;
+        }
+        settings.worldUnloadDelaySec =
+            std::clamp(ReadFloat(world, "unloadDelaySec", 1.5f), 0.0f, 10.0f);
+        settings.worldEntitiesPerFrame =
+            std::clamp(static_cast<int>(ReadFloat(world, "entitiesPerFrame", 256.0f)), 1, 4096);
+        settings.worldGpuResourcesPerFrame = std::clamp(
+            static_cast<int>(ReadFloat(world, "gpuResourcesPerFrame", 64.0f)), 1, 1024);
+        settings.worldPackagesPerFrame =
+            std::clamp(static_cast<int>(ReadFloat(world, "packagesPerFrame", 8.0f)), 1, 64);
     }
 
     if (const auto it = root.find("render"); it != root.end() && it->is_object()) {
@@ -151,6 +172,26 @@ EditorSettings EditorSettings::Load(const std::string& path) {
     return settings;
 }
 
+gs::StreamConfig EditorSettings::ToStreamConfig() const {
+    gs::StreamConfig config;
+    config.loadRadius = worldLoadRadius;
+    config.unloadRadius = worldUnloadRadius;
+    config.unloadDelaySec = worldUnloadDelaySec;
+    config.budget.entitiesPerFrame = worldEntitiesPerFrame;
+    config.budget.gpuResourcesPerFrame = worldGpuResourcesPerFrame;
+    config.budget.packagesPerFrame = worldPackagesPerFrame;
+    return config;
+}
+
+void EditorSettings::SetStreamConfig(const gs::StreamConfig& config) {
+    worldLoadRadius = config.loadRadius;
+    worldUnloadRadius = config.unloadRadius;
+    worldUnloadDelaySec = config.unloadDelaySec;
+    worldEntitiesPerFrame = config.budget.entitiesPerFrame;
+    worldGpuResourcesPerFrame = config.budget.gpuResourcesPerFrame;
+    worldPackagesPerFrame = config.budget.packagesPerFrame;
+}
+
 bool EditorSettings::Save(const std::string& path) const {
     nlohmann::json root = nlohmann::json::object();
     root["lastScene"] = lastScene;
@@ -168,11 +209,21 @@ bool EditorSettings::Save(const std::string& path) const {
     panels["project"] = showProject;
     panels["console"] = showConsole;
     panels["renderSettings"] = showRenderSettings;
+    panels["world"] = showWorld;
     root["openPanels"] = std::move(panels);
 
     nlohmann::json render = nlohmann::json::object();
     render["debugView"] = renderDebugView;
     root["render"] = std::move(render);
+
+    nlohmann::json world = nlohmann::json::object();
+    world["loadRadius"] = worldLoadRadius;
+    world["unloadRadius"] = worldUnloadRadius;
+    world["unloadDelaySec"] = worldUnloadDelaySec;
+    world["entitiesPerFrame"] = worldEntitiesPerFrame;
+    world["gpuResourcesPerFrame"] = worldGpuResourcesPerFrame;
+    world["packagesPerFrame"] = worldPackagesPerFrame;
+    root["world"] = std::move(world);
 
     nlohmann::json shadows = nlohmann::json::object();
     shadows["maxDistance"] = shadowMaxDistance;

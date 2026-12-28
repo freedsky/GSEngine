@@ -16,9 +16,9 @@
 | `platform/` | 窗口、输入、文件、音频设备、高精度睡眠（SDL 只在这里） | `backend/SDLWindow.cpp` |
 | `render/` | Device / Texture / Shader / Buffer / FBO / Camera2D / 合批渲染器 / Camera3D / Renderer3D / Mesh / Model / 自动合批规划 / 光照数据与选光 / 后处理链 / 渲染调试档位 | `SpriteBatch.cpp` `Mesh.cpp` `Model.cpp` `InstanceBatch.cpp` `LightData.h` `LightSelection.h` `PostProcess.h` `RenderDebug.h` `backend/gl/GLRenderer3D.cpp` `backend/vk/VKRenderer3D.cpp` |
 | `assets/` | 资源根寻址、图片解码、BMFont、图集、模型导入器（OBJ / glTF·GLB） | `AssetPaths.h` `TextureAtlas.h` `loaders/ModelLoader.cpp` `loaders/GltfModelLoader.cpp` |
-| `foundation/` | 资源管理、模型缓存、光照装配（`Lighting/`：LightingAssembler / LightSelector / CascadedShadow）、地形夹具（TerrainFixture）、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` `Lighting/LightingAssembler.cpp` `TerrainFixture.cpp` |
+| `foundation/` | 资源管理、模型缓存、光照装配（`Lighting/`：LightingAssembler / LightSelector / CascadedShadow）、地形夹具（TerrainFixture）、世界分块与流送（`World/`：WorldLayout / WorldIndex / CellPackage / CellIO / StreamScheduler / TerrainPatch）、文本排版、音频系统、输入映射、控制台、调试绘制 | `TextRenderer.cpp` `AudioSystem.h` `ModelCache.cpp` `Lighting/LightingAssembler.cpp` `TerrainFixture.cpp` `World/StreamScheduler.cpp` |
 | `app/` | `Application`（组合根）、`Layer` / `LayerStack`、`EngineContext` | `Application.h` |
-| `framework/` | 场景与实体、动画、瓦片地图、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、GUI 组件体系 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `UISystem.h` |
+| `framework/` | 场景与实体、动画、瓦片地图、2D/3D 渲染组件（`SpriteRenderer` / `MeshRenderer` / `Camera` / `Rotator`）、世界流送宿主（`World/WorldHost`）、GUI 组件体系 | `Scene.h` `MeshRenderer.h` `Camera.h` `Rotator.h` `World/WorldHost.h` `UISystem.h` |
 
 | 留在游戏侧（**没有搬**） | 为什么 |
 |---|---|
@@ -78,6 +78,8 @@ GSEngine/
 ├── tools/create_project.ps1 从模板创建独立游戏项目（-Template 选模板 id，替换占位符、复制资源基线，支持 -Embed / -GitInit）
 ├── tools/vcxproj_build.py   无 MSBuild 的 vcxproj 直编（解析 ProjectReference / 生成后事件，供发布脚本与 CI）
 ├── tools/compile_shaders.bat        用 Vulkan SDK 的 glslc 重编 assets/shaders/vk/*.spv（构建本身不依赖 SDK）
+├── tools/rendercheck.ps1    离屏确定性帧哈希批量回归（7 场景 + 2 世界 × GL/VK 第 64 帧，逐位比对基线）
+├── tools/worldwalk.ps1      世界流送「穿越走查」回归靶（默认 Release GL 60 s，校验帧耗时/IO/挂载/0 ERROR）
 ├── docs/游戏工程隔离方案计划书.md   引擎 → SDK 快照 → 游戏工程单向流水与项目管理器方案（M0–M4）
 ├── log/项目管理器.md                项目管理器 M0–M4 开发记录、验收证据与偏离项
 ├── log/添加Vulkan图形库支持.md      双后端的方案、里程碑与每轮实施记录
@@ -176,14 +178,15 @@ third_party/include/imgui/
 - 默认停靠布局：左「层级」/ 右「检视」/ 中「场景视图」/ 下「项目 + 控制台」双 Tab + 顶部主菜单（文件/编辑/播放/视图/设置/帮助）+ 工具栏（新建/打开/保存 | 播放/暂停/单步/停止 | 场景名[*] | 状态 | 缩放）+ 底部状态栏（fps / 后端 / 渲染目标 / 场景路径与未保存 `*` / 编辑·播放中·已暂停 / 缩放）；渲染设置是独立浮窗（不参与默认停靠，默认浮在主视口右上方，可通过「设置 → 渲染设置」开关并拖拽到停靠区外）；
 - **动作表** `EditorActionTable`（`editor/core/EditorActions.*`）一处定义，菜单 / 工具栏 / 快捷键共用：Ctrl+N/O/S/Shift+S、Ctrl+Z/Y（Ctrl+Shift+Z 重做）、Ctrl+D、Delete、F5/F6/F10/Shift+F5、F 聚焦；快捷键在 `OnEvent` 处理，`WantCaptureKeyboard/WantTextInput` 或模态框打开时不触发；
 - **输入门控**（M4.1）：ImGui 捕获键盘/鼠标时 `OnEvent` 吞掉输入事件；文本框激活（`WantTextInput`）时 `OnUpdate` 对账 `input.SetEnabled(false)`，退出恢复，`OnDetach` 兜底恢复；
-- 六块面板：
+- 七块面板：
   - **层级**：搜索框（过滤 + 命中路径自动展开）、拖拽改父（保持世界位置、拒绝挂到后代、一步撤销，拖到空白 = 设为根）、创建 / 复制 / 删除 / 改名 / 右键「设为根」；
   - **检视**：Transform 与内置 4 组件全字段可编辑（一次拖拽 = 一条撤销）、组件添加/移除、名称/启用状态、纹理路径「使用所选」、`SpriteRenderer` 32×32 纹理缩略图；
   - **场景视图**：网格（自适应细分）+ 相机平移/缩放/`F` 聚焦/重置、顶部播放控制条、左键旋转 OBB 拾取 + 拖动 + 选中框、空白清选中；
   - **项目**：懒加载目录树、递归搜索框、右键「引用到选中实体」（写入选中实体的 `SpriteRenderer.texturePath`，可撤销）、双击 `.scene` 打开、另存为后自动刷新；
   - **控制台**：实时日志 Sink 4096 条 + 级别过滤/清空/自动滚动 + 命令输入（`help`、`edit.*`、`scene`、`play/pause/resume/step/stop`、`prof [on|off|save|reset|render]`、`quit` 等；`prof render` 由编辑器宿主注入回调，打印最近一帧 3D 渲染统计）；
   - **渲染设置**（M15.6 修订，独立浮窗）：由顶栏「设置 → 渲染设置」开关，默认隐藏；整合六档调试视图单选（完全受光 / 法线 / 深度 / 阴影级联 / 光源范围 / 过绘制）、阴影设置（级联距离 / 切分 λ / 混合带 / Shadow 调试 / 级联分界带 / 三项 bias + 「恢复默认」按钮；三项 bias 全为 0 时橙色提示「受光面会出现阴影痤疮黑斑」）、后处理链设置（总开关 / MSAA / Bloom·Tonemap·调色·FXAA 开关与全部参数）、GPU 逐 pass 计时条（阴影 / 主场景 / 后处理 / 合计 + CPU 帧均值）、绘制计数（draw / 三角 / 合批前提交 / 实例化 / 选光拆分 / 遮罩 / 半透明 / 阴影预通道）、后处理与资源（后处理链与 MSAA pass、管线缓存〔VK 显示条数与逐出，GL 显示「不适用（GL 状态机）」〕、UBO 上传字节）；窗口默认以浮动窗口出现在主视口右上，可拖拽标题栏到任意位置（停靠区外）；原场景视图内的阴影/后处理/调试视图设置行与原底部「渲染调试」页签已移除整合于此；
-- **状态持久化**（M4.4 / M15）：`imgui.ini`（布局与渲染设置浮窗位置/大小）+ `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 六项（含 `renderSettings`，默认 `false`）、`post` 后处理链参数、`shadows` 阴影参数、`render.debugView` 调试档位），退出时写出、启动时恢复；默认写 exe 同目录，带 `--project` 时写 `<项目>/.editor/`；两者已在 `.gitignore`；
+  - **世界**（M16.5，独立浮窗）：由顶栏「视图 → 世界」开关，进入世界模式自动打开；cell 状态网格（灰=未加载 / 黄=加载挂载中 / 绿=已挂载 / 橙=卸载中；白框=常驻 pin、蓝框=锚点 cell、红点=脏；悬停看坐标/状态/环距离/计时），流送统计（六态计数 / 队列深度 / 本帧与峰值 / 累计 / 运行态），流送参数滑条（加载环 / 卸载环 / 卸载延迟 / 每帧实体·GPU·收包预算）+ 保守/默认/激进预设，改动实时 `WorldHost::SetConfig` 并随 `editor.settings.json` 的 `world` 段持久化；
+- **状态持久化**（M4.4 / M15 / M16.5）：`imgui.ini`（布局与渲染设置/世界浮窗位置/大小）+ `editor.settings.json`（`lastScene`、`camera{x,y,zoom}`、`openPanels` 七项（含 `renderSettings` 与 `world`，默认 `false`）、`post` 后处理链参数、`shadows` 阴影参数、`render.debugView` 调试档位、`world{loadRadius,unloadRadius,unloadDelaySec,entitiesPerFrame,gpuResourcesPerFrame,packagesPerFrame}` 流送参数），退出时写出、启动时恢复（越界值钳制）；默认写 exe 同目录，带 `--project` 时写 `<项目>/.editor/`；两者已在 `.gitignore`；
 - 撤销栈：`UndoStack`（`Execute`/`Push` 双入口、`Revision` 驱动 Dirty、深度 256）+ 命令（`ComponentFieldCommand`、`SceneStructureCommand`、`EntityNameCommand`、`EntityActiveCommand`、`TransformCommand`）；
 - 文件：保存（Ctrl+S）、另存为（Ctrl+Shift+S，内置模态框）、打开（Ctrl+O，内置场景列表模态框）、新建（Ctrl+N，脏态确认）、重新加载；中文 UTF-8 路径可读写；
 - 播放模式：`PlayModeController` 进入播放时 `SaveToString` 快照，仅 `Playing` 时调 `Scene::Update`，停止用快照回滚并清选中/撤销栈（保留播放前 Dirty）；播放期面板「允许看、禁止改」；
@@ -220,7 +223,7 @@ D:/games/<项目>/         游戏工程（project.json / *.slnx / *.vcxproj / sr
    └─ project.json.sdk = "gs-sdk://<commit7>"（共享）或 "local://engine-sdk"（embed 快照随项目）
 ```
 
-- **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`；`-SkipBuild` 复用已有 lib/编辑器 exe，`-SkipEditor` 仅调试用：产出不含编辑器的快照 `hasEditor=false`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。快照自带编辑器（`bin/x64/<Cfg>/GSEngineEditor.exe` + 同目录 `SDL3.dll`），dirty 约束覆盖 `src third_party assets editor tools *.vcxproj *.filters *.slnx`。
+- **发布 SDK**：`tools/export_sdk.ps1`（默认 `-Config Both`；脏工作区默认拒绝，需 `-AllowDirty` 并记 `dirty=true`；同版本拒绝覆盖，需 `-Force`；`-SkipBuild` 复用已有 lib/编辑器 exe，`-SkipEditor` 仅调试用：产出不含编辑器的快照 `hasEditor=false`）；打包、include 边界自检、SHA256 由 `tools/sdk_pack.py` 完成（需要 PATH 中有 Python 3 与 git）。必需公开头白名单（`REQUIRED_PUBLIC_HEADERS`）含 `foundation/World/*.h` 与 `framework/World/WorldHost.h`，缺失即拒发（退出码 4）。产物落在 `D:/GSEngine/gs-sdk/`（已 gitignore）。快照自带编辑器（`bin/x64/<Cfg>/GSEngineEditor.exe` + 同目录 `SDL3.dll`），dirty 约束覆盖 `src third_party assets editor tools *.vcxproj *.filters *.slnx`。
 - **编辑器版本绑定**：管理器「启动编辑器」优先用项目自己 SDK 快照内的编辑器（`[快照 <ver>]` / `[embed <ver>]`），旧快照不含编辑器或 SDK 解析失败时回退全局兜底 `editorExe` 并弹二次确认（`[全局兜底]`）；`GSEngineEditor.exe --version` 输出 `GSEngineEditor <commit7>`，设置页「检测编辑器版本」对选中项目实际将使用的编辑器（快照内 exe，或回退时的兜底 exe）与项目 SDK 做诊断比对。详见 `docs/编辑器版本绑定方案计划书.md`、`log/版本管理器优化.md`。
 - **SDK 升级迁移（P5）**：项目页每行「升级 SDK...」按新旧快照 `sdk.json` 的 SHA256 清单出差异报告（新增提示 / 头文件变化·库·编辑器·资源变化警告 / 头文件删除高危标红）；仅支持低 → 高（目标晚于当前按 registry `buildDate` 判定），同版本提示无需迁移，高 → 低被红字拦截并说明机制原因。迁移前自动备份（项目根目录自身含 `.git` 时建 `migrate/<target>` 分支，否则 `project.json` 与含 `<GSSDK_DIR>` 的 vcxproj 原文备份到 `<项目>/.editor/migration-backup/`）；共享项目改写 `project.json.sdk` 与 `<GSSDK_DIR>`，embed 项目整目录只读重导出 `engine-sdk`；清 `build/obj` 后 `tools/vcxproj_build.py -c Debug` 编译验证，失败自动回滚。SDK 页选中版本显示引用项目数与「批量升级...」（逐项目可升级/跳过，串行执行、独立备份与回滚；不含 embed 项目）。
 - **创建项目**：`tools/create_project.ps1 -Name <名> -Location <目录> [-Template <模板id>] [-SdkVersion <版本>] [-Embed] [-GitInit]`；也可用管理器「新建项目」页（模板下拉：`基础游戏模板 game-template` / `JRPG 框架模板 jrpg-template`）。默认模板 `game-template`，默认位置 `D:/games`，可任意改；生成物中 SDK 引用只出现在 vcxproj 的 `<GSSDK_DIR>` 一行（同盘相对、跨盘绝对；JRPG 模板的 `tests/Tests.vcxproj` 另有一行按 tests 目录求值）与 project.json 的 `sdk`。模板目录布局 `template/<目录>/template.json`（按 `id` 匹配 `-Template`，管理器新建页动态读取）。`jrpg-template` 为纯项目侧资产（不改引擎源码）：落地 `src/{core,systems,game,tools}` + `tests/` 目录规范、F0 全套骨架（`GameContext` / `EventBus` / `LogicClock` / `Rng` / `GameStateStack` / `SaveManager+ISaveFragment` / `TableLoader` / `Registry<T>`）与不依赖 `src/game` 的无头测试工程（`Tests.vcxproj`）；十类表 schema 与数据由项目自建，模板不预置。
@@ -324,6 +327,21 @@ renderer3d->EndScene();                                  // 此处统一规划�
 // renderer3d->SetBatching(false);                      // 对照基线：逐物体提交
 // 退出顺序：ModelCache::Clear() → ResourceManager::Clear() → 图形后端销毁
 ```
+
+## 世界与流送（M16）
+
+**cell 16 m 的世界分块 + 流式挂载**（`foundation/World/` 数据与调度、`framework/World/WorldHost` 宿主胶水；详细设计与每阶段验收见 `log/地形世界分块和流送处理.md`）：
+
+- **世界数据**：`.world` 清单（JSON，`WorldIndex`；cell 按 (y, x) 排序）+ `cells/c_<x>_<y>.gsc` 包（`GSCP` 头 + 段表：`ENTITIES` / `TERRAIN`，预留 `LIGHTMAP` / `PROBES`）。地形夹具按 cell 切 patch，静态实体按父子子树根的世界中心归 cell，跨 cell 上浮并 WARN；包内实体保留 `_uid`，`world_cell` / `world_terrain` 为宿主内部实体（uid=0，不参与拾取/编辑）。
+- **流送核心**：`StreamScheduler` 六态（Unloaded / IoInFlight / Decoded / Mounting / Mounted / Unloading）+ 迟滞环（加载环 3 / 卸载环 4 / 延迟 1.5 s）+ 三预算（每帧实体 / GPU 资源 / 包；默认 256 / 64 / 8）；`CellIO` 后台 worker 读包；`WorldHost` 每帧 `Update(anchor, dt)` 驱动挂载/卸载、自动脏追踪（`SyncAfterEdit`）、选中/脏 cell 常驻（pinned，不卸载）、`Save` 只重写脏 cell（未脏包逐字节不变，新 cell 追加清单）、`OnSceneRebuilt` 处理撤销/播放停止后的整场重挂。
+- **编辑器入口**：`--world=<世界名|路径>` 直接进入世界编辑模式（进入后视角对齐场景相机，之后 Alt+左键环绕 / 右键飞行 / 中键平移 / 滚轮缩放）；文件菜单「打开世界…」（列出 `assets/worlds/*/*.world`）/「关闭世界」/ 世界模式下「保存」显示为「保存世界」（Ctrl+S 回写脏 cell，另存为在世界模式禁用）；控制台 `world.open <世界名|路径>`、`world.save`、`world.close`、`world.pack [输出目录] [世界名]`（当前场景打包为世界）、`world.gen`（生成 `world_demo`）；无头 `--pack-world=<scene> --pack-out=<dir> --pack-name=<name>`。
+- **观测**：底部状态栏在世界模式追加「世界 挂载 N/总 加载 N 卸载 N 脏 N」；世界面板（见「编辑器与 imgui」）；控制台 `prof world` 打印世界名 / 锚点 cell / 帧号 / 流送配置 / 六态计数 / 队列深度 / 本帧与峰值 / 累计 / 运行态（与调度器 `Stats()` 同源，`editor/core/WorldReport`）。
+- **世界模式编辑**：移动/增删/改字段 → 所属 cell 自动标脏并常驻；跨 cell 移动新旧 cell 都标脏；结构撤销/重做与播放开始/停止走 `OnSceneRebuilt` 重挂（播放期冻结流送）；选中实体仅常驻不标脏。
+- **回归工具**：`--rendercheck=<scene>` / `--rendercheck-world=<world>` 逐位帧哈希（`tools/rendercheck.ps1`）；无头自测 `--selftest=world|terrain|stream|edit|all`（世界布局/地形 patch/流送核心/世界编辑）；`--worldwalk[=<秒>]` 世界穿越走查（`tools/worldwalk.ps1` 默认对 `world_demo` 跑 Release GL 60 s，校验 超50ms=0 / IO·挂载失败=0 / 末态 mounted>0 / 0 ERROR / 0 慢帧 WARN，任一不满足返回 1；`-Backends opengl,vulkan`、`-OutDir` 可选）。
+- **流送验收靶（M16.6 定稿，M17 T4 回归基准）**：`world_demo` + `tools/worldwalk.ps1` 穿越走查 + `rendercheck.ps1` 世界项（`world_demo.world` GL `4EDA085A63FCB21C` / VK `41A1F96FA57D53C4`，与 `scenes/demo_lighting.scene` 同后端逐位一致）；M17 地形系统改造后必须重跑这两项，保持逐位一致且全程无慢帧、无 IO/挂载失败。
+- **验收资产**：`assets/worlds/world_demo/`（8×8 cell 地形世界，`scenes/demo_lighting.scene` 生成）、`assets/worlds/demo_models/`（64 cell 纯实体世界，`scenes/demo_models.scene` 打包）。
+
+---
 
 ## 稳定性与验证
 

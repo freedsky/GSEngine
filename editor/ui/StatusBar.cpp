@@ -11,6 +11,7 @@
 #include "app/EngineContext.h"
 #include "core/Profiler.h"
 #include "editor/core/EditorContext.h"
+#include "framework/World/WorldHost.h"
 #include "render/GraphicsApi.h"
 
 namespace gs::editor {
@@ -43,10 +44,22 @@ void StatusBar::Draw(const EditorContext& ctx) {
             playText = "已暂停";
         }
 
-        const std::string left =
+        std::string left =
             std::format("fps {:.1f}  |  后端 {}  |  渲染目标 {}x{}  |  场景 {}{}  |  状态 {}  |  缩放 {:.0f}%",
                         fps, ToString(ctx.engine.api), size.width, size.height, sceneText,
                         dirtyMark, playText, ctx.sceneViewZoom * 100.0f);
+        // M16.5：世界模式追加流送计数（与 WorldHost/调度器 Stats 同源）。
+        if (ctx.worldHost != nullptr) {
+            const gs::StreamStats& ws = ctx.worldHost->Stats();
+            const int mounted = ws.stateCounts[static_cast<int>(gs::CellState::Mounted)];
+            const int loading = ws.stateCounts[static_cast<int>(gs::CellState::IoInFlight)] +
+                                ws.stateCounts[static_cast<int>(gs::CellState::Decoded)] +
+                                ws.stateCounts[static_cast<int>(gs::CellState::Mounting)];
+            const int unloading = ws.stateCounts[static_cast<int>(gs::CellState::Unloading)];
+            left += std::format("  |  世界 挂载 {}/{} 加载 {} 卸载 {} 脏 {}", mounted, ws.cellCount,
+                                loading, unloading,
+                                static_cast<int>(ctx.worldHost->DirtyCells().size()));
+        }
 
         ImGui::TextUnformatted(left.c_str());
 

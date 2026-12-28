@@ -59,7 +59,38 @@ std::optional<std::string> GetEnv(std::string_view name) {
 #endif
 }
 
+// 候选目录是否像完整的资源根：至少包含 shaders / scenes / data 之一。
+// 用来跳过输出目录里残留的空壳 assets（例如 x64/Debug/assets 只被写过一次
+// 打包产物），避免从 x64/Debug 启动时先命中它而遮蔽工程根目录下真正的 assets。
+bool LooksLikeAssetsRoot(const fs::path& candidate) {
+    std::error_code error;
+    for (const char* marker : {"shaders", "scenes", "data"}) {
+        if (fs::is_directory(candidate / marker, error) && !error) {
+            return true;
+        }
+        error.clear();
+    }
+    return false;
+}
+
+std::optional<std::string> PathToUtf8(const fs::path& path) {
+    // path::generic_string() 在 Windows 按系统代码页（中文 Windows 为 GBK）转窄串，
+    // 而引擎路径约定一律 UTF-8；含非 ASCII 字符时下游按 UTF-8 解码会找不到文件。
+    const std::wstring wide = path.generic_wstring();
+    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                           static_cast<int>(wide.size()), nullptr, 0,
+                                           nullptr, nullptr);
+    if (length <= 0) {
+        return std::nullopt;
+    }
+    std::string utf8(static_cast<std::size_t>(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                        utf8.data(), length, nullptr, nullptr);
+    return utf8;   // 统一 '/' 分隔
+}
+
 // 从当前工作目录向上找 assets/。先查 cwd 本身，再逐级查父目录。
+// 优先返回像完整资源根的候选；若一路上只有空壳目录，则退回第一个存在的。
 std::optional<std::string> DetectRoot() {
     std::error_code error;
     fs::path dir = fs::current_path(error);
@@ -68,22 +99,21 @@ std::optional<std::string> DetectRoot() {
         return std::nullopt;
     }
 
+    fs::path fallback;
+    bool hasFallback = false;
     for (int level = 0; level <= kMaxUpLevels; ++level) {
         const fs::path candidate = dir / "assets";
         if (fs::is_directory(candidate, error) && !error) {
-            // path::generic_string() 在 Windows 按系统代码页（中文 Windows 为 GBK）转窄串，
-            // 而引擎路径约定一律 UTF-8；含非 ASCII 字符时下游按 UTF-8 解码会找不到文件。
-            const std::wstring wide = candidate.generic_wstring();
-            const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
-                                                   static_cast<int>(wide.size()), nullptr, 0,
-                                                   nullptr, nullptr);
-            if (length > 0) {
-                std::string utf8(static_cast<std::size_t>(length), '\0');
-                WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
-                                    utf8.data(), length, nullptr, nullptr);
-                return utf8;   // 统一 '/' 分隔
+            if (LooksLikeAssetsRoot(candidate)) {
+                if (const auto utf8 = PathToUtf8(candidate)) {
+                    return utf8;
+                }
+                return std::nullopt;
             }
-            return std::nullopt;
+            if (!hasFallback) {
+                fallback = candidate;
+                hasFallback = true;
+            }
         }
         error.clear();
 
@@ -94,6 +124,9 @@ std::optional<std::string> DetectRoot() {
         dir = parent;
     }
 
+    if (hasFallback) {
+        return PathToUtf8(fallback);
+    }
     return std::nullopt;
 }
 

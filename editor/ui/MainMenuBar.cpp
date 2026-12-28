@@ -38,11 +38,15 @@ void MainMenuBar::Draw(EditorContext& ctx) {
     if (ImGui::BeginMenu("文件")) {
         ActionMenuItem(ctx, EditorActionId::NewScene);
         ActionMenuItem(ctx, EditorActionId::OpenScene);
+        ActionMenuItem(ctx, EditorActionId::OpenWorld); // M16.5：打开世界…
         if (ImGui::MenuItem("重新加载当前场景", nullptr, false, editable && ctx.files.HasPath())) {
             ReloadScene(ctx);
         }
+        if (ctx.IsWorldMode()) {
+            ActionMenuItem(ctx, EditorActionId::CloseWorld); // M16.5：退出世界编辑模式
+        }
         ImGui::Separator();
-        ActionMenuItem(ctx, EditorActionId::Save);
+        ActionMenuItem(ctx, EditorActionId::Save, ctx.IsWorldMode() ? "保存世界" : nullptr);
         ActionMenuItem(ctx, EditorActionId::SaveAs);
         ImGui::Separator();
         if (ImGui::MenuItem("退出", "Alt+F4")) {
@@ -84,6 +88,7 @@ void MainMenuBar::Draw(EditorContext& ctx) {
         ImGui::MenuItem(kSceneViewWindow, nullptr, &ctx.showSceneView);
         ImGui::MenuItem(kProjectWindow, nullptr, &ctx.showProject);
         ImGui::MenuItem(kConsoleWindow, nullptr, &ctx.showConsole);
+        ImGui::MenuItem(kWorldWindow, nullptr, &ctx.showWorld); // M16.5：世界面板
         ImGui::Separator();
         ActionMenuItem(ctx, EditorActionId::Focus);
         ImGui::EndMenu();

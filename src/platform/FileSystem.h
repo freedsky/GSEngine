@@ -44,6 +44,12 @@ public:
     // 确实删掉了文件返回 true；文件不存在或删除失败返回 false，不抛异常。
     [[nodiscard]] static bool RemoveFile(std::string_view path);
 
+    // 递归创建目录（已存在视为成功）。M16.3 世界生成工具写 cells/ 用。
+    [[nodiscard]] static bool CreateDirectories(std::string_view path);
+
+    // 删除空目录（非递归；目录非空/不存在/失败返回 false）。测试临时目录清理用。
+    [[nodiscard]] static bool RemoveEmptyDirectory(std::string_view path);
+
     // 最后修改时间（Unix 时间戳，秒）。M2 的热重载靠它判断文件是否变了。
     [[nodiscard]] static std::optional<i64> LastWriteTime(std::string_view path);
 

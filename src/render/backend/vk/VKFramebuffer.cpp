@@ -1,5 +1,7 @@
 #include "render/backend/vk/VKFramebuffer.h"
 
+#include <cstring>
+
 #include "core/Log.h"
 #include "render/backend/vk/VKDevice.h"
 
@@ -490,6 +492,122 @@ void VKFramebuffer::DeferDestroyResources() {
             vmaDestroyImage(allocator, depthImage, depthAllocation);
         }
     });
+}
+
+bool VKFramebuffer::ReadPixels(std::vector<u8>& out) const {
+    if (!IsValid() || m_Width <= 0 || m_Height <= 0) {
+        return false;
+    }
+    if (m_ColorFormat != TextureFormat::RGBA8) {
+        GS_LOG_ERROR("Vulkan: VKFramebuffer::ReadPixels 仅支持 RGBA8 颜色附件");
+        return false;
+    }
+    if (m_Context == nullptr || m_Context->Device() == VK_NULL_HANDLE ||
+        m_Context->Allocator() == VK_NULL_HANDLE) {
+        return false;
+    }
+    const VmaAllocator allocator = m_Context->Allocator();
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(m_Width) *
+                               static_cast<VkDeviceSize>(m_Height) * 4u;
+
+    // host-visible staging buffer（回读目的地；VK_MEMORY 随机访问 + 常驻映射）。
+    VkBufferCreateInfo bufferInfo{};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = bytes;
+    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                      VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation stagingAllocation = VK_NULL_HANDLE;
+    VmaAllocationInfo stagingInfo{};
+    if (!GS_VK_CHECK(vmaCreateBuffer(allocator, &bufferInfo, &allocInfo, &staging,
+                                     &stagingAllocation, &stagingInfo),
+                     "vmaCreateBuffer(readback)")) {
+        return false;
+    }
+    if (stagingInfo.pMappedData == nullptr) {
+        GS_LOG_ERROR("Vulkan: 回读 staging 缓冲映射失败（pMappedData 为空）");
+        vmaDestroyBuffer(allocator, staging, stagingAllocation);
+        return false;
+    }
+
+    // 上一次 render pass 结束时的布局：sampleable=true → SHADER_READ_ONLY，否则 TRANSFER_SRC。
+    const VkImageLayout baseLayout = m_Sampleable ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                                  : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    const VkImage image = m_Image;
+    const bool copied = m_Context->ImmediateSubmit([&](VkCommandBuffer cmd) -> bool {
+        const auto barrier = [cmd, image](VkImageLayout oldL, VkImageLayout newL,
+                                          VkPipelineStageFlags srcStage, VkAccessFlags srcAccess,
+                                          VkPipelineStageFlags dstStage, VkAccessFlags dstAccess) {
+            VkImageMemoryBarrier b{};
+            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            b.srcAccessMask = srcAccess;
+            b.dstAccessMask = dstAccess;
+            b.oldLayout = oldL;
+            b.newLayout = newL;
+            b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = image;
+            b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            b.subresourceRange.baseMipLevel = 0;
+            b.subresourceRange.levelCount = 1;
+            b.subresourceRange.baseArrayLayer = 0;
+            b.subresourceRange.layerCount = 1;
+            vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+        };
+
+        // ① 渲染写入 → TRANSFER_SRC（可作拷贝源）。
+        barrier(baseLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT);
+
+        // ② 整图 → staging（行优先紧凑排布，与 GL 的自顶向下行序一致）。
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = {0, 0, 0};
+        region.imageExtent = {static_cast<u32>(m_Width), static_cast<u32>(m_Height), 1};
+        vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging, 1,
+                               &region);
+
+        // ③ 恢复原布局（下一帧 render pass 的 initialLayout=UNDEFINED 本就不看旧布局，
+        //    但保持状态干净便于 validation 与后续采样/呈现路径复用）。
+        if (m_Sampleable) {
+            barrier(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, baseLayout,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        } else {
+            barrier(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, baseLayout,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0);
+        }
+        return true;
+    });
+
+    bool ok = false;
+    if (copied) {
+        if (vmaInvalidateAllocation(allocator, stagingAllocation, 0, bytes) == VK_SUCCESS) {
+            out.resize(static_cast<std::size_t>(bytes));
+            std::memcpy(out.data(), stagingInfo.pMappedData, static_cast<std::size_t>(bytes));
+            ok = true;
+        } else {
+            GS_LOG_ERROR("Vulkan: 回读 staging 缓冲 invalidate 失败");
+        }
+    }
+    // ImmediateSubmit 已在 fence 上等完，此缓冲不再有 GPU 使用，可立即销毁。
+    vmaDestroyBuffer(allocator, staging, stagingAllocation);
+    return ok;
 }
 
 } // namespace vk

@@ -1,6 +1,8 @@
 #include "editor/EditorLayer.h"
 
+#include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <memory>
@@ -13,12 +15,16 @@
 #include "imgui.h"
 #include "ImGuizmo.h"
 
+#include "assets/AssetPaths.h"
 #include "core/Color.h"
 #include "core/Event.h"
 #include "core/Log.h"
 #include "editor/core/EditorActions.h"
 #include "editor/core/EditorCommands.h"
 #include "editor/core/EditorContext.h"
+#include "editor/core/WorldFileService.h"
+#include "editor/core/WorldGen.h"
+#include "editor/core/WorldReport.h"
 #include "editor/ui/EditorLayout.h"
 #include "editor/ui/EditorModals.h"
 #include "editor/ui/MainMenuBar.h"
@@ -29,10 +35,15 @@
 #include "foundation/ModelCache.h"
 #include "foundation/PrimitiveMeshCache.h"
 #include "foundation/ProfilerCommands.h"
+#include "foundation/TerrainFixture.h"
+#include "foundation/World/StreamScheduler.h"
+#include "framework/Camera.h"
 #include "framework/Scene.h"
+#include "framework/World/WorldHost.h"
 #include "framework/gui/UISystem.h"
 #include "framework/physics/CharacterController2D.h"
 #include "framework/physics/CharacterController3D.h"
+#include "platform/FileSystem.h"
 #include "platform/Input.h"
 #include "platform/Window.h"
 #include "render/Device.h"
@@ -153,16 +164,57 @@ void DrainScenePhysicsEvents(EditorContext& ctx) {
     }
 }
 
+// M16.3 世界模式路径：绝对路径原样，相对路径解析到 assets/ 下。
+std::string ResolveRenderCheckWorldPath(const std::string& path) {
+    if (path.empty()) {
+        return {};
+    }
+    const bool absolute = (path.size() >= 2 && path[1] == ':') || path.front() == '/' ||
+                          path.front() == '\\';
+    if (absolute) {
+        return path;
+    }
+    const std::string resolved = gs::AssetPaths::PathOf(path);
+    return resolved.empty() ? path : resolved;
+}
+
+// 流送是否静止：无在途 IO / 待挂载 / 挂载中 / 卸载中，且至少有一个已挂载 cell。
+bool StreamSettled(const gs::StreamStats& stats) {
+    return stats.stateCounts[static_cast<int>(gs::CellState::IoInFlight)] == 0 &&
+           stats.stateCounts[static_cast<int>(gs::CellState::Decoded)] == 0 &&
+           stats.stateCounts[static_cast<int>(gs::CellState::Mounting)] == 0 &&
+           stats.stateCounts[static_cast<int>(gs::CellState::Unloading)] == 0 && stats.submitQueue == 0 &&
+           stats.mountQueue == 0 && stats.unmountQueue == 0 && stats.pendingIoResults == 0 &&
+           stats.stateCounts[static_cast<int>(gs::CellState::Mounted)] > 0;
+}
+
+// 世界模式锚点：场景活动相机的世界位置（相机所在 cell 尚未挂载时退回原点）。
+glm::vec3 ActiveCameraAnchor(gs::Scene& scene) {
+    if (gs::Entity* cameraEntity = gs::Camera::FindActive(scene); cameraEntity != nullptr) {
+        return cameraEntity->transform.WorldPosition3D();
+    }
+    return glm::vec3{0.0f, 0.0f, 0.0f};
+}
+
 } // namespace
 
-EditorLayer::EditorLayer(std::string initialScenePath, EditorProjectMode projectMode)
+EditorLayer::EditorLayer(std::string initialScenePath, EditorProjectMode projectMode,
+                         RenderCheckOptions renderCheck, std::string initialWorldPath)
     : m_InitialScenePath(std::move(initialScenePath)),
-      m_ProjectMode(std::move(projectMode)) {}
+      m_InitialWorldPath(std::move(initialWorldPath)),
+      m_ProjectMode(std::move(projectMode)),
+      m_RenderCheck(std::move(renderCheck)) {}
 
 EditorLayer::~EditorLayer() = default;
 
 void EditorLayer::OnAttach(EngineContext& ctx) {
     Layer::OnAttach(ctx);
+
+    // M16.0：帧哈希模式走独立轻量初始化（不建 ImGui、不读设置、不挂事件钩子）。
+    if (m_RenderCheck.Active()) {
+        RenderCheckAttach(ctx);
+        return;
+    }
 
     // ① ImGui 后端（GL 上下文此时已由 Application 建好；失败则本层保持非就绪）
     //    M4 项目模式：imgui.ini 落 <项目>/.editor（stateDir 为空 = 旧行为 exe 同目录）。
@@ -202,8 +254,133 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
                               stats.postChainActive ? "开" : "关", stats.postMsaaSamples,
                               stats.postPasses, stats.pipelineCacheEntries,
                               stats.pipelineCacheEvictions, stats.uboUploadBytes));
+    }, [this](Console& out) {
+        // M16.5 prof world：报告主体在 core/WorldReport（与自测共用同一份格式化实现）。
+        if (m_Editor == nullptr || m_Editor->worldHost == nullptr) {
+            out.Print("世界流送: 当前不在世界模式（用 world.open <世界名|路径> 或 --world= 进入）");
+            return;
+        }
+        for (const std::string& line : FormatWorldStreamReport(*m_Editor->worldHost)) {
+            out.Print(line);
+        }
     });
     RegisterEditorCommands(*m_Editor);
+    // M16.3 世界生成工具（控制台命令；无头等价入口 --gen-world）
+    m_Editor->console.Register(
+        "world.gen",
+        "world.gen [输出目录]   生成演示世界 world_demo（默认 assets/worlds/world_demo；"
+        "源 scenes/demo_lighting.scene）",
+        [this](Console& out, const std::vector<std::string>& args) {
+            std::string dir = args.empty() ? std::string{"worlds/world_demo"} : args[0];
+            const bool absolute = (dir.size() >= 2 && dir[1] == ':') || dir.front() == '/' ||
+                                  dir.front() == '\\';
+            const std::string resolved = absolute ? dir : gs::AssetPaths::PathOf(dir);
+            if (resolved.empty()) {
+                out.Print("world.gen 失败: 无法解析输出目录（assets 根不可用，请用绝对路径）");
+                return;
+            }
+            gs::editor::WorldGenStats stats;
+            std::string error;
+            if (!GenerateWorldDemo("scenes/demo_lighting.scene", resolved, &stats, &error)) {
+                out.Print(std::format("world.gen 失败: {}",
+                                      error.empty() ? std::string{"未知错误"} : error));
+                return;
+            }
+            m_Editor->projectRefreshSerial++;
+            out.Print(std::format(
+                "world.gen 完成: {} | {} cell（地形 {} / 实体 {}），写入实体 {} 个，包体 {} 字节",
+                resolved, stats.cells, stats.terrainCells, stats.entityCells, stats.entities,
+                stats.packageBytes));
+        });
+
+    // M16.4 场景打包为世界 / 世界编辑模式（控制台命令；无头等价入口 --pack-world）
+    m_Editor->console.Register(
+        "world.pack",
+        "world.pack [输出目录] [世界名]   把当前场景打包为世界（默认 assets/worlds/<世界名>，"
+        "世界名取当前场景名）",
+        [this](Console& out, const std::vector<std::string>& args) {
+            if (m_Editor->worldHost != nullptr) {
+                out.Print("world.pack 失败: 当前处于世界模式，请先 world.save 或 world.close");
+                return;
+            }
+            std::string name = args.size() >= 2 ? args[1] : std::string{};
+            if (name.empty()) {
+                name = m_Editor->files.HasPath()
+                           ? gs::editor::DefaultWorldNameFromScene(m_Editor->files.Path())
+                           : std::string{"world"};
+            }
+            std::string dir = args.empty() ? std::string{} : args[0];
+            if (dir.empty()) {
+                dir = "worlds/" + name;
+            }
+            const bool absolute = (dir.size() >= 2 && dir[1] == ':') || dir.front() == '/' ||
+                                  dir.front() == '\\';
+            const std::string resolved = absolute ? dir : gs::AssetPaths::PathOf(dir);
+            if (resolved.empty()) {
+                out.Print("world.pack 失败: 无法解析输出目录（assets 根不可用，请用绝对路径）");
+                return;
+            }
+            gs::editor::WorldPackStats stats;
+            std::string error;
+            if (!gs::editor::PackSceneToWorld(*m_Editor->scene, name, resolved, &stats, &error)) {
+                out.Print(std::format("world.pack 失败: {}",
+                                      error.empty() ? std::string{"未知错误"} : error));
+                return;
+            }
+            m_Editor->projectRefreshSerial++;
+            out.Print(std::format(
+                "world.pack 完成: {}/{}.world | {} cell（地形 {} / 实体 {}），写入实体 {} 个，"
+                "跨 cell 上浮 {}，包体 {} 字节",
+                resolved, name, stats.cells, stats.terrainCells, stats.entityCells,
+                stats.entities, stats.crossCellMoved, stats.packageBytes));
+        });
+    m_Editor->console.Register(
+        "world.open",
+        "world.open <世界名|路径>   打开世界进入世界编辑模式（Ctrl+S 回写脏 cell；"
+        "如 world.open demo_models 或 worlds/demo_models/demo_models.world）",
+        [this](Console& out, const std::vector<std::string>& args) {
+            if (args.empty()) {
+                out.Print("用法: world.open <世界名|路径>（如 world.open demo_models）");
+                return;
+            }
+            if (!OpenWorldEditor(*m_Editor, args[0])) {
+                out.Print(std::format("world.open 失败: {}",
+                                      m_Editor->statusError.empty() ? std::string{"未知错误"}
+                                                                    : m_Editor->statusError));
+                return;
+            }
+            out.Print(std::format("world.open 完成: {}", m_Editor->worldPath));
+        });
+    m_Editor->console.Register(
+        "world.save",
+        "world.save   保存当前世界（只重写有改动的脏 cell）",
+        [this](Console& out, const std::vector<std::string>& args) {
+            (void)args;
+            if (m_Editor->worldHost == nullptr) {
+                out.Print("world.save: 当前不在世界模式");
+                return;
+            }
+            std::string error;
+            if (!SaveWorld(*m_Editor, &error)) {
+                out.Print(std::format("world.save 失败: {}",
+                                      error.empty() ? std::string{"未知错误"} : error));
+                return;
+            }
+            out.Print(std::format("world.save 完成: {}", m_Editor->worldPath));
+        });
+    m_Editor->console.Register(
+        "world.close",
+        "world.close   退出世界编辑模式并清空场景",
+        [this](Console& out, const std::vector<std::string>& args) {
+            (void)args;
+            if (m_Editor->worldHost == nullptr) {
+                out.Print("world.close: 当前不在世界模式");
+                return;
+            }
+            CloseWorldEditor(*m_Editor);
+            NewScene(*m_Editor);
+            out.Print("world.close 完成");
+        });
 
     // ④ 日志接收器：main 已在创建 Application 前安装（捕获启动日志），这里幂等补齐
     ConsolePanel::InstallLogCapture();
@@ -223,11 +400,23 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     m_Editor->showProject = m_Settings.showProject;
     m_Editor->showConsole = m_Settings.showConsole;
     m_Editor->showRenderSettings = m_Settings.showRenderSettings;
+    // M16.5：世界面板可见性与流送参数（必须在下面的 --world 打开世界之前填好，
+    // OpenWorldEditor 会用 ctx.worldStreamConfig 构造 WorldHost）。
+    m_Editor->showWorld = m_Settings.showWorld;
+    m_Editor->worldStreamConfig = m_Settings.ToStreamConfig();
 
     bool openedInitial = false;
-    if (!m_InitialScenePath.empty()) {
+    if (!m_InitialWorldPath.empty()) {
+        // M16.4：--world=<.world> 直接进入世界编辑模式（失败回退默认场景）。
+        if (!OpenWorldEditor(*m_Editor, m_InitialWorldPath)) {
+            GS_LOG_WARN("编辑器: --world={} 打开失败，回退到普通场景", m_InitialWorldPath);
+        } else {
+            openedInitial = true;
+        }
+    }
+    if (!openedInitial && !m_InitialScenePath.empty()) {
         openedInitial = m_Editor->files.OpenInitial(m_InitialScenePath, &ctx.resources);
-    } else if (!m_Settings.lastScene.empty()) {
+    } else if (!openedInitial && !m_Settings.lastScene.empty()) {
         openedInitial = m_Editor->files.Open(m_Settings.lastScene, &ctx.resources);
         if (!openedInitial) {
             GS_LOG_WARN("编辑器: 上次打开的场景 '{}' 已无法打开，回退到默认场景", m_Settings.lastScene);
@@ -331,13 +520,358 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
                                      : std::string{"(无，传统模式)"});
 }
 
+void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
+    m_Editor = std::make_unique<EditorContext>(ctx);
+    // 无编辑器叠加层：选中为空（选中框/十字自然不画）、物理线框关、无 ImGui。
+    m_Editor->physicsWireframeVisible = false;
+
+    // ---- M16.3 世界模式（--rendercheck-world / --worldwalk）：空场景 + WorldHost 流送挂载 ----
+    if (m_RenderCheck.WorldMode()) {
+        if (!m_Editor->files.New() || m_Editor->scene == nullptr) {
+            GS_LOG_ERROR("rendercheck: 世界模式无法初始化空场景");
+            ctx.window.RequestClose();
+            return;
+        }
+        const std::string worldPath = ResolveRenderCheckWorldPath(m_RenderCheck.worldPath);
+        m_WorldHost = std::make_unique<gs::WorldHost>();
+        if (!m_WorldHost->Open(worldPath, *m_Editor->scene, &ctx.resources)) {
+            GS_LOG_ERROR("rendercheck: 世界打开失败: {}", worldPath);
+            m_WorldHost.reset();
+            ctx.window.RequestClose();
+            return;
+        }
+        m_WorldMode = true;
+
+        // 走查路径：世界 cell 网格 XZ 包围盒内缩 6 m，对角匀速穿越。
+        float minX = 1.0e9f;
+        float minZ = 1.0e9f;
+        float maxX = -1.0e9f;
+        float maxZ = -1.0e9f;
+        for (const gs::WorldCellEntry& entry : m_WorldHost->Index().cells) {
+            minX = std::min(minX, static_cast<float>(entry.coord.x) * gs::kWorldCellSize);
+            minZ = std::min(minZ, static_cast<float>(entry.coord.y) * gs::kWorldCellSize);
+            maxX = std::max(maxX, static_cast<float>(entry.coord.x + 1) * gs::kWorldCellSize);
+            maxZ = std::max(maxZ, static_cast<float>(entry.coord.y + 1) * gs::kWorldCellSize);
+        }
+        // 走查路径：从地形夹具东北角斜向穿越地形覆盖区（[-32,32]² 内缩 0.5 m 起，终点约
+        // (-19.8,-19.8)，并钳在世界内）。默认环半径 3 cell：全程相机位于地形覆盖的 4×4 cell 内
+        // → 16 块地形 patch 始终在加载环内（最重渲染负载，环边界不会露出未加载的远处地形缺块）；
+        // 环边界外空 cell 随相机进出：末段相机进入西南角 cell (-2,-2) 停留数秒，使东北侧远端
+        // cell 超卸载环+延迟后真正卸载（验证进出无残影）。终点不贴角点，末段视野仍以地形为主。
+        const float halfExtent = gs::kTerrainWorldExtent * 0.5f - 0.5f;
+        const float endExtent = halfExtent * 0.63f;
+        m_WalkStartPos = glm::vec3{std::min(maxX - 0.5f, halfExtent), 0.0f,
+                                   std::min(maxZ - 0.5f, halfExtent)};
+        m_WalkEndPos = glm::vec3{std::max(minX + 0.5f, -endExtent), 0.0f,
+                                 std::max(minZ + 0.5f, -endExtent)};
+        m_WalkPathReady = true;
+
+        m_SceneViewPanel.Init(*m_Editor);
+        m_SceneViewPanel.SetViewMode(SceneViewPanel::ViewMode::ThreeD);
+        m_SceneViewPanel.SetForcedViewport(m_RenderCheck.width, m_RenderCheck.height);
+        m_SceneViewPanel.SetForceSceneCamera(true);
+        if (m_RenderCheck.Walk() && !m_RenderCheck.walkOutDir.empty()) {
+            if (!gs::FileSystem::CreateDirectories(m_RenderCheck.walkOutDir)) {
+                GS_LOG_WARN("worldwalk: 截图目录不可用: {}", m_RenderCheck.walkOutDir);
+            }
+        }
+        m_WalkPhase = 0;
+        m_WalkWarmFrames = 0;
+        m_WalkStableFrames = 0;
+        m_WalkFrames = 0;
+        m_WalkShots = 0;
+        m_WalkOver50 = 0;
+        m_WalkElapsed = 0.0;
+        m_WalkMaxMs = 0.0;
+        m_WalkSumMs = 0.0;
+        m_WalkNextShot = m_RenderCheck.walkInterval;
+        m_WalkPendingShotTime = 0.0f;
+        m_WalkShotPending = false;
+        m_WalkHasLast = false;
+        m_WorldSettled = false;
+        m_WorldStableFrames = 0;
+        m_WorldWarmFrames = 0;
+        m_Ready = true;
+        GS_LOG_INFO(
+            "rendercheck: 世界={} 视图=3D（流送挂载） 分辨率={}x{} | {}",
+            worldPath, m_RenderCheck.width, m_RenderCheck.height,
+            m_RenderCheck.Walk()
+                ? std::format("走查 {:.1f}s（采样间隔 {:.1f}s，输出 {}）", m_RenderCheck.walkSeconds,
+                              m_RenderCheck.walkInterval,
+                              m_RenderCheck.walkOutDir.empty() ? std::string{"(不截图)"}
+                                                               : m_RenderCheck.walkOutDir)
+                : std::format("取第 {} 帧（流送收敛后开始计帧）", m_RenderCheck.frame));
+        return;
+    }
+
+    if (!m_Editor->files.OpenInitial(m_RenderCheck.scenePath, &ctx.resources) ||
+        m_Editor->scene == nullptr) {
+        GS_LOG_ERROR("rendercheck: 场景打开失败: {}", m_InitialScenePath);
+        ctx.window.RequestClose();
+        return;
+    }
+    m_SceneViewPanel.Init(*m_Editor);
+
+    // 视图模式：显式 2d/3d，或 auto = 场景存在 Camera 实体 → 3D（用该相机），否则 2D 默认视角。
+    std::string view = m_RenderCheck.view;
+    if (view != "auto" && view != "2d" && view != "3d") {
+        GS_LOG_WARN("rendercheck: 无法识别的 --view={}（支持 auto/2d/3d），按 auto 处理", view);
+        view = "auto";
+    }
+    bool auto3D = false;
+    if (view == "auto") {
+        m_Editor->scene->ForEachEntity([&auto3D](Entity& entity) {
+            if (entity.Get<Camera>() != nullptr) {
+                auto3D = true;
+            }
+        });
+    }
+    const bool view3D = (view == "3d") || (view == "auto" && auto3D);
+    m_SceneViewPanel.SetViewMode(view3D ? SceneViewPanel::ViewMode::ThreeD
+                                        : SceneViewPanel::ViewMode::TwoD);
+    m_SceneViewPanel.SetForcedViewport(m_RenderCheck.width, m_RenderCheck.height);
+    m_SceneViewPanel.SetForceSceneCamera(true);
+    // 阴影/后处理/调试视图/合光上限一律用默认构造值（不读 editor.settings.json），保证基线可复现。
+    m_Ready = true;
+    GS_LOG_INFO("rendercheck: 场景={} 视图={} 分辨率={}x{} 取第 {} 帧 | 编辑态静态/默认渲染设置",
+                m_RenderCheck.scenePath, view3D ? "3D（场景相机）" : "2D（默认视角）",
+                m_RenderCheck.width, m_RenderCheck.height, m_RenderCheck.frame);
+}
+
+void EditorLayer::CompleteRenderCheckReadback() {
+    m_RenderCheckDone = true;
+    m_RenderCheckPending = false;
+    std::vector<gs::u8> pixels;
+    if (!m_SceneViewPanel.ReadbackFrame(pixels)) {
+        GS_LOG_ERROR("rendercheck: 帧回读失败（FBO 无效或后端不支持）");
+    } else {
+        const gs::u64 hash = HashPixels(pixels);
+        const std::string hex = FormatHash(hash);
+        const std::string& source =
+            m_WorldMode ? m_RenderCheck.worldPath : m_RenderCheck.scenePath;
+        GS_LOG_INFO(
+            "RENDERCHECK scene={} api={} view={} frame={} size={}x{} pixels={} hash={}", source,
+            ToString(m_Ctx->api), m_SceneViewPanel.Is3DView() ? "3d" : "2d", m_RenderCheck.frame,
+            m_RenderCheck.width, m_RenderCheck.height, pixels.size(), hex);
+        if (!m_RenderCheck.outputPath.empty()) {
+            if (WriteBmp(m_RenderCheck.outputPath, m_RenderCheck.width, m_RenderCheck.height,
+                         pixels)) {
+                GS_LOG_INFO("rendercheck: 已写出 {}", m_RenderCheck.outputPath);
+            } else {
+                GS_LOG_WARN("rendercheck: BMP 写出失败 {}", m_RenderCheck.outputPath);
+            }
+        }
+    }
+    if (m_Ctx != nullptr) {
+        m_Ctx->window.RequestClose();
+    }
+}
+
+void EditorLayer::UpdateWorldHash() {
+    if (m_WorldHost == nullptr || m_Editor == nullptr || m_Editor->scene == nullptr) {
+        return;
+    }
+    if (m_WorldSettled) {
+        return; // 收敛后冻结调度器：画面只取决于已挂载场景，保证逐帧一致
+    }
+    ++m_WorldWarmFrames;
+    const glm::vec3 anchor = ActiveCameraAnchor(*m_Editor->scene);
+    m_WorldHost->Update(anchor, 1.0f / 60.0f);
+    const gs::StreamStats& stats = m_WorldHost->Stats();
+    if (StreamSettled(stats)) {
+        ++m_WorldStableFrames;
+    } else {
+        m_WorldStableFrames = 0;
+    }
+    if (m_WorldStableFrames >= 3) {
+        m_WorldSettled = true;
+        GS_LOG_INFO(
+            "rendercheck: 世界流送收敛（预热 {} 帧，已挂载 {} cell / {} 实体，IO 失败 {}，挂载失败 {}）",
+            m_WorldWarmFrames, stats.stateCounts[static_cast<int>(gs::CellState::Mounted)],
+            m_WorldHost->MountedEntityCount(), stats.totalIoFailed, stats.totalMountFailed);
+        return;
+    }
+    if (stats.totalIoFailed > 0 || stats.totalMountFailed > 0 || m_WorldWarmFrames >= 900) {
+        GS_LOG_ERROR(
+            "rendercheck: 世界流送未收敛（预热 {} 帧，IO 失败 {}，挂载失败 {}）", m_WorldWarmFrames,
+            stats.totalIoFailed, stats.totalMountFailed);
+        m_RenderCheckDone = true;
+        if (m_Ctx != nullptr) {
+            m_Ctx->window.RequestClose();
+        }
+    }
+}
+
+void EditorLayer::UpdateWorldWalk(float dt) {
+    if (m_WorldHost == nullptr || m_Editor == nullptr || m_Editor->scene == nullptr ||
+        !m_WalkPathReady) {
+        return;
+    }
+    // 上一帧渲染后的截图请求：在下一帧开头回读（与 rendercheck 回读同口径：上一帧已 EndFrame）。
+    if (m_WalkShotPending) {
+        m_WalkShotPending = false;
+        std::vector<gs::u8> pixels;
+        if (!m_SceneViewPanel.ReadbackFrame(pixels)) {
+            GS_LOG_ERROR("worldwalk: 截图回读失败（t={:.1f}s）", m_WalkPendingShotTime);
+        } else {
+            const gs::u64 hash = HashPixels(pixels);
+            if (!m_RenderCheck.walkOutDir.empty()) {
+                const std::string path =
+                    m_RenderCheck.walkOutDir +
+                    std::format("/walk_{:03d}.bmp", m_WalkShots + 1);
+                if (WriteBmp(path, m_RenderCheck.width, m_RenderCheck.height, pixels)) {
+                    GS_LOG_INFO("WORLDWALK 截图 #{} t={:.1f}s -> {} hash={}", m_WalkShots + 1,
+                                m_WalkPendingShotTime, path, FormatHash(hash));
+                } else {
+                    GS_LOG_WARN("worldwalk: BMP 写出失败 {}", path);
+                }
+            } else {
+                GS_LOG_INFO("WORLDWALK 截图 #{} t={:.1f}s hash={}", m_WalkShots + 1,
+                            m_WalkPendingShotTime, FormatHash(hash));
+            }
+            ++m_WalkShots;
+        }
+    }
+
+    const auto walkPoseAt = [this](float t, glm::vec3& outPos, glm::vec3& outTarget) {
+        const glm::vec3 delta = m_WalkEndPos - m_WalkStartPos;
+        const float lenXZ = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+        const glm::vec3 dir = lenXZ > 1.0e-5f
+                                  ? glm::vec3{delta.x / lenXZ, 0.0f, delta.z / lenXZ}
+                                  : glm::vec3{1.0f, 0.0f, 0.0f};
+        const glm::vec3 p = m_WalkStartPos + delta * t;
+        outPos = glm::vec3{p.x, gs::TerrainHeight(p.x, p.z) + 10.0f, p.z};
+        const glm::vec3 ahead = p + dir * 10.0f;
+        outTarget = glm::vec3{ahead.x, gs::TerrainHeight(ahead.x, ahead.z) + 0.5f, ahead.z};
+    };
+
+    if (m_WalkPhase == 0) {
+        // 预热：锚点固定在起点，等流送收敛 + 稳定若干帧（管线/贴图/阴影首帧开销不计入走查）。
+        glm::vec3 pos{0.0f, 0.0f, 0.0f};
+        glm::vec3 target{0.0f, 0.0f, 1.0f};
+        walkPoseAt(0.0f, pos, target);
+        m_SceneViewPanel.SetFreeCamera(pos, target);
+        m_WorldHost->Update(pos, 1.0f / 60.0f);
+        const gs::StreamStats& stats = m_WorldHost->Stats();
+        if (StreamSettled(stats)) {
+            ++m_WalkStableFrames;
+        } else {
+            m_WalkStableFrames = 0;
+        }
+        ++m_WalkWarmFrames;
+        if (m_WalkStableFrames >= 30) {
+            m_WalkPhase = 1;
+            m_WalkElapsed = 0.0;
+            m_WalkMaxMs = 0.0;
+            m_WalkSumMs = 0.0;
+            m_WalkFrames = 0;
+            m_WalkOver50 = 0;
+            m_WalkNextShot = m_RenderCheck.walkInterval;
+            m_WalkHasLast = false;
+            m_WalkLastUpdate = std::chrono::steady_clock::now();
+            GS_LOG_INFO(
+                "WORLDWALK 预热完成（{} 帧，已挂载 {} cell / {} 实体），开始 {:.1f}s 匀速穿越: "
+                "({:.1f}, {:.1f}) -> ({:.1f}, {:.1f})",
+                m_WalkWarmFrames, stats.stateCounts[static_cast<int>(gs::CellState::Mounted)],
+                m_WorldHost->MountedEntityCount(), m_RenderCheck.walkSeconds, m_WalkStartPos.x,
+                m_WalkStartPos.z, m_WalkEndPos.x, m_WalkEndPos.z);
+        } else if (stats.totalIoFailed > 0 || stats.totalMountFailed > 0 ||
+                   m_WalkWarmFrames >= 900) {
+            GS_LOG_ERROR("worldwalk: 预热未收敛（{} 帧，IO 失败 {}，挂载失败 {}）", m_WalkWarmFrames,
+                         stats.totalIoFailed, stats.totalMountFailed);
+            m_WalkPhase = 2;
+            m_RenderCheckDone = true;
+            if (m_Ctx != nullptr) {
+                m_Ctx->window.RequestClose();
+            }
+        }
+        return;
+    }
+    if (m_WalkPhase != 1) {
+        return;
+    }
+
+    // 匀速穿越：以真实时钟推进相机路径，逐帧统计帧间隔（含上一帧 Update+Render+呈现）。
+    const auto now = std::chrono::steady_clock::now();
+    const double deltaMs = std::chrono::duration<double, std::milli>(now - m_WalkLastUpdate).count();
+    m_WalkLastUpdate = now;
+    if (m_WalkHasLast) {
+        m_WalkElapsed += deltaMs * 0.001;
+        m_WalkSumMs += deltaMs;
+        m_WalkMaxMs = std::max(m_WalkMaxMs, deltaMs);
+        ++m_WalkFrames;
+        if (deltaMs > 50.0) {
+            ++m_WalkOver50;
+            GS_LOG_WARN("WORLDWALK 慢帧: t={:.2f}s {:.1f}ms（>50ms）", m_WalkElapsed, deltaMs);
+        }
+    } else {
+        m_WalkHasLast = true;
+    }
+
+    const double duration = std::max(1.0e-3, static_cast<double>(m_RenderCheck.walkSeconds));
+    const float t = std::min(static_cast<float>(m_WalkElapsed / duration), 1.0f);
+    glm::vec3 pos{0.0f, 0.0f, 0.0f};
+    glm::vec3 target{0.0f, 0.0f, 1.0f};
+    walkPoseAt(t, pos, target);
+    m_SceneViewPanel.SetFreeCamera(pos, target);
+    const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
+    m_WorldHost->Update(pos, stepDt);
+
+    const gs::StreamStats& stats = m_WorldHost->Stats();
+    if (m_WalkElapsed >= duration) {
+        const double avg = m_WalkFrames > 0 ? m_WalkSumMs / static_cast<double>(m_WalkFrames) : 0.0;
+        GS_LOG_INFO(
+            "WORLDWALK 完成: 时长={:.2f}s 帧={} 平均={:.2f}ms 最大={:.2f}ms 超50ms={} 截图={} | "
+            "末态 cell mounted={} 卸载累计={} IO 失败={} 挂载失败={}",
+            m_WalkElapsed, m_WalkFrames, avg, m_WalkMaxMs, m_WalkOver50, m_WalkShots,
+            stats.stateCounts[static_cast<int>(gs::CellState::Mounted)], stats.totalUnmounted,
+            stats.totalIoFailed, stats.totalMountFailed);
+        m_WalkPhase = 2;
+        m_RenderCheckDone = true;
+        if (m_Ctx != nullptr) {
+            m_Ctx->window.RequestClose();
+        }
+        return;
+    }
+
+    // 按穿越时间等间隔排截图（最后一帧不排；请求在下一帧开头回读写出）。
+    while (static_cast<double>(m_WalkNextShot) <= m_WalkElapsed + 1.0e-6 &&
+           static_cast<double>(m_WalkNextShot) <= duration) {
+        m_WalkPendingShotTime = m_WalkNextShot;
+        m_WalkShotPending = true;
+        m_WalkNextShot += m_RenderCheck.walkInterval;
+    }
+}
+
 void EditorLayer::OnDetach() {
+    // M16.0：帧哈希模式不写设置、不碰 imgui，只按逆序释放渲染资源。
+    if (m_RenderCheck.Active()) {
+        if (m_Editor != nullptr) {
+            TeardownPlayPhysics(*m_Editor);
+        }
+        ConsolePanel::ShutdownLogCapture();
+        m_SceneViewPanel.Shutdown();
+        // 世界宿主先于场景/图元缓存释放（卸载已挂载 cell 的实体与自建地形网格）。
+        if (m_WorldHost != nullptr) {
+            m_WorldHost->Close();
+            m_WorldHost.reset();
+        }
+        m_Editor.reset();
+        ModelCache::Clear();
+        PrimitiveMeshCache::Clear();
+        m_Ready = false;
+        Layer::OnDetach();
+        return;
+    }
     // 逆序清理（方案书 §2.3）：
     //   存设置 → 摘事件钩子 + 恢复输入 → 注销日志接收器 → 释放 FBO/渲染器 → 关 ImGui（GL 上下文仍活）
     //   → 释放服务集合。
     SaveSettings();
     if (m_Editor != nullptr) {
         TeardownPlayPhysics(*m_Editor);
+        if (m_Editor->worldHost != nullptr) {
+            CloseWorldEditor(*m_Editor);
+        }
     }
     if (m_Ctx != nullptr) {
         m_Ctx->window.SetRawEventListener(nullptr, nullptr);
@@ -378,6 +912,12 @@ void EditorLayer::SaveSettings() {
     settings.showProject = m_Editor->showProject;
     settings.showConsole = m_Editor->showConsole;
     settings.showRenderSettings = m_Editor->showRenderSettings;
+    settings.showWorld = m_Editor->showWorld;
+    // M16.5：世界流送参数（世界打开时以 WorldHost 当前生效值为准，双保险同步）。
+    if (m_Editor->worldHost != nullptr) {
+        m_Editor->worldStreamConfig = m_Editor->worldHost->Config();
+    }
+    settings.SetStreamConfig(m_Editor->worldStreamConfig);
     const gs::ShadowSettings& shadow = m_SceneViewPanel.GetShadowSettings();
     settings.shadowMaxDistance = shadow.maxDistance;
     settings.shadowSplitLambda = shadow.splitLambda;
@@ -428,6 +968,27 @@ void EditorLayer::OnUpdate(float dt) {
     if (m_Editor == nullptr || m_Editor->scene == nullptr) {
         return;
     }
+    // M16.0 帧哈希模式：编辑态静态（不驱动组件），第 N 帧渲染完成后的下一帧开头回读。
+    // 此时上一帧已经提交（GL 立即可读；VK 的一次性回读命令排在上一帧之后），随后请求关窗。
+    if (m_RenderCheck.Active()) {
+        if (m_RenderCheckDone) {
+            return;
+        }
+        if (m_WorldMode) {
+            if (m_RenderCheck.Walk()) {
+                UpdateWorldWalk(dt);
+            } else {
+                UpdateWorldHash();
+            }
+            if (m_RenderCheckDone || !m_RenderCheckPending) {
+                return;
+            }
+        } else if (!m_RenderCheckPending) {
+            return;
+        }
+        CompleteRenderCheckReadback();
+        return;
+    }
     EditorContext& ctx = *m_Editor;
 
     // 播放中：这是编辑态唯一会调 Scene::Update 的地方（Animator 等组件按 dt 推进）。
@@ -444,10 +1005,78 @@ void EditorLayer::OnUpdate(float dt) {
 
     // 选中校验：实体被销毁 / 场景结构命令重载 / 停止播放后，世代句柄自然失配 → 剔除。
     ctx.selection.Prune(*ctx.scene);
+
+    // M16.4 世界编辑模式：视角切换（进入 3D + 轨道相机并一次性对齐场景相机位姿，不锁场景相机
+    // 以便可拖拽视角；离开恢复普通状态）+ 流送更新 + 自动脏追踪 + 选中 cell 常驻；播放期
+    // 冻结流送（不提交/不卸载/不标脏）。
+    const bool editorWorld = ctx.worldHost != nullptr;
+    if (editorWorld != m_EditorWorldActive) {
+        if (editorWorld) {
+            m_SceneViewPanel.SetViewMode(SceneViewPanel::ViewMode::ThreeD);
+            m_SceneViewPanel.SetForceSceneCamera(false);
+            m_WorldCameraSyncPending = true;
+            m_WorldCameraSyncElapsed = 0.0f;
+        } else {
+            m_SceneViewPanel.SetForceSceneCamera(false);
+            m_WorldCameraSyncPending = false;
+        }
+        m_EditorWorldActive = editorWorld;
+    }
+    if (ctx.worldHost != nullptr) {
+        if (!ctx.play.IsRunning()) {
+            // 首次进入世界：相机实体通常随首个 cell 挂载，挂上后把轨道相机对齐到场景相机位姿，
+            // 使打开世界的初始画面与原场景一致；之后用户可自由环绕/飞行（仅同步一次，超时放弃）。
+            if (m_WorldCameraSyncPending) {
+                m_WorldCameraSyncElapsed += std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
+                if (gs::Entity* cameraEntity = gs::Camera::FindActive(*ctx.scene)) {
+                    const glm::mat4 world = cameraEntity->transform.WorldMatrix();
+                    glm::vec3 forward{-world[2]};
+                    if (glm::length(forward) > 1.0e-5f) {
+                        m_SceneViewPanel.SetOrbitPoseFromDirection(
+                            cameraEntity->transform.WorldPosition3D(), glm::normalize(forward), 6.5f);
+                        m_WorldCameraSyncPending = false;
+                        GS_LOG_INFO("世界编辑: 视角已对齐场景相机 '{}'（之后用 Alt+左键 / 右键 / 中键 / 滚轮调整视角）",
+                                    cameraEntity->name);
+                    }
+                } else if (m_WorldCameraSyncElapsed > 3.0f) {
+                    m_WorldCameraSyncPending = false; // 世界内没有相机实体或加载过慢：保持默认轨道视角
+                }
+            }
+            // 流送锚点 = 视图实际相机位置（轨道/飞行后的位置），不能再用场景相机实体：
+            // 实体所在 cell 可能被卸载，锚点会掉回原点导致流送打转。
+            const glm::vec3 anchor = m_SceneViewPanel.ViewCameraPosition3D();
+            const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
+            ctx.worldHost->Update(anchor, stepDt);
+            (void)ctx.worldHost->SyncAfterEdit();
+            ctx.worldHost->SyncSelectionPins(ctx.selection.All());
+        } else {
+            ctx.worldHost->SetFrozen(true);
+        }
+    }
 }
 
 void EditorLayer::OnRender() {
     if (!m_Ready || m_Editor == nullptr) {
+        return;
+    }
+    // M16.0 帧哈希模式：只渲染场景离屏目标（不画编辑器底色与 ImGui）。
+    if (m_RenderCheck.Active()) {
+        if (m_RenderCheckDone) {
+            return;
+        }
+        m_SceneViewPanel.RenderScene(*m_Editor);
+        // 与正常路径一样给窗口默认帧缓冲开一个清底色的默认 pass（不画 ImGui）：
+        // VK 侧交换链图像必须经默认 pass 转到 PRESENT 布局才能合法呈现。
+        m_Ctx->device.SetViewport(m_Ctx->windowSize);
+        m_Ctx->device.SetClearColor(kEditorClearColor);
+        m_Ctx->device.Clear();
+        // 世界哈希模式：流送收敛后才开始计帧（预热期照常渲染，但帧号不前进）。
+        if (!m_WorldMode || (!m_RenderCheck.Walk() && m_WorldSettled)) {
+            ++m_RenderCheckFrame;
+            if (m_RenderCheckFrame >= m_RenderCheck.frame) {
+                m_RenderCheckPending = true;
+            }
+        }
         return;
     }
 
@@ -480,6 +1109,7 @@ void EditorLayer::OnRender() {
     m_ProjectPanel.Draw(*m_Editor);
     m_ConsolePanel.Draw(*m_Editor);
     m_RenderSettingsPanel.Draw(*m_Editor, m_SceneViewPanel);
+    m_WorldPanel.Draw(*m_Editor);
 
     // 模态框放在所有面板之后：根 ID 栈打开/渲染同一个弹出层（未保存新建确认、另存为、打开场景）。
     EditorModals::Draw(*m_Editor);
@@ -498,6 +1128,9 @@ void EditorLayer::OnRender() {
 bool EditorLayer::OnEvent(Event& event) {
     if (!m_Ready || m_Editor == nullptr) {
         return false;
+    }
+    if (m_RenderCheck.Active()) {
+        return false; // 帧哈希模式不接编辑器输入
     }
     const EventType type = event.GetType();
 

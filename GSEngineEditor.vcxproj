@@ -112,6 +112,7 @@
     <ClCompile Include="editor\ui\PhysicsDrawers.cpp" />
     <ClCompile Include="editor\ui\ConsolePanel.cpp" />
     <ClCompile Include="editor\ui\RenderSettingsPanel.cpp" />
+    <ClCompile Include="editor\ui\WorldPanel.cpp" />
     <ClCompile Include="editor\ui\HierarchyPanel.cpp" />
     <ClCompile Include="editor\ui\InspectorPanel.cpp" />
     <ClCompile Include="editor\ui\SceneViewPanel.cpp" />
@@ -122,6 +123,14 @@
     <ClCompile Include="editor\ui\Toolbar.cpp" />
     <ClCompile Include="editor\core\EditorSettings.cpp" />
     <ClCompile Include="editor\core\ProjectMode.cpp" />
+    <ClCompile Include="editor\core\RenderCheck.cpp" />
+    <ClCompile Include="editor\core\WorldSelfTest.cpp" />
+    <ClCompile Include="editor\core\StreamSelfTest.cpp" />
+    <ClCompile Include="editor\core\TerrainSelfTest.cpp" />
+    <ClCompile Include="editor\core\WorldGen.cpp" />
+    <ClCompile Include="editor\core\WorldFileService.cpp" />
+    <ClCompile Include="editor\core\WorldEditSelfTest.cpp" />
+    <ClCompile Include="editor\core\WorldReport.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="editor\EditorLayer.h" />
@@ -145,6 +154,7 @@
     <ClInclude Include="editor\ui\PhysicsDrawers.h" />
     <ClInclude Include="editor\ui\ConsolePanel.h" />
     <ClInclude Include="editor\ui\RenderSettingsPanel.h" />
+    <ClInclude Include="editor\ui\WorldPanel.h" />
     <ClInclude Include="editor\ui\HierarchyPanel.h" />
     <ClInclude Include="editor\ui\InspectorPanel.h" />
     <ClInclude Include="editor\ui\SceneViewPanel.h" />
@@ -154,6 +164,14 @@
     <ClInclude Include="editor\ui\Toolbar.h" />
     <ClInclude Include="editor\core\EditorSettings.h" />
     <ClInclude Include="editor\core\ProjectMode.h" />
+    <ClInclude Include="editor\core\RenderCheck.h" />
+    <ClInclude Include="editor\core\WorldSelfTest.h" />
+    <ClInclude Include="editor\core\StreamSelfTest.h" />
+    <ClInclude Include="editor\core\TerrainSelfTest.h" />
+    <ClInclude Include="editor\core\WorldGen.h" />
+    <ClInclude Include="editor\core\WorldFileService.h" />
+    <ClInclude Include="editor\core\WorldEditSelfTest.h" />
+    <ClInclude Include="editor\core\WorldReport.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="assets\fonts\NotoSansSC-Regular.otf" />

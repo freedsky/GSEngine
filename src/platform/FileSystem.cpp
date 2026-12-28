@@ -146,6 +146,28 @@ bool FileSystem::RemoveFile(std::string_view path) {
     return removed && !error;
 }
 
+bool FileSystem::CreateDirectories(std::string_view path) {
+    if (path.empty()) {
+        return false;
+    }
+    std::error_code error;
+    const bool created = fs::create_directories(ToPath(path), error);
+    if (error) {
+        GS_LOG_ERROR("创建目录失败: {} ({})", path, error.message());
+        return false;
+    }
+    return created || fs::is_directory(ToPath(path));
+}
+
+bool FileSystem::RemoveEmptyDirectory(std::string_view path) {
+    if (path.empty()) {
+        return false;
+    }
+    std::error_code error;
+    const bool removed = fs::remove(ToPath(path), error);
+    return removed && !error;
+}
+
 std::optional<i64> FileSystem::LastWriteTime(std::string_view path) {
     std::error_code error;
     const fs::file_time_type fileTime = fs::last_write_time(ToPath(path), error);

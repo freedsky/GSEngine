@@ -507,7 +507,16 @@ glm::vec3 SceneViewPanel::ComputeOrbitPosition() const {
 void SceneViewPanel::UpdateCamera3D(EditorContext& ctx) {
     m_UsingSceneCamera = false;
     m_ActiveCameraName.clear();
-    if (m_ViewMode == ViewMode::ThreeD && ctx.play.IsRunning() && ctx.scene != nullptr) {
+    if (m_ViewMode == ViewMode::ThreeD && m_FreeCameraActive) {
+        m_Camera3D.SetPosition(m_FreeCameraPos);
+        m_Camera3D.SetTarget(m_FreeCameraTarget);
+        m_Camera3D.SetUp({0.0f, 1.0f, 0.0f});
+        m_Camera3D.SetPerspective(55.0f, 0.1f, 220.0f);
+        m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
+        return;
+    }
+    if (m_ViewMode == ViewMode::ThreeD && (ctx.play.IsRunning() || m_ForceSceneCamera) &&
+        ctx.scene != nullptr) {
         if (gs::Entity* cameraEntity = gs::Camera::FindActive(*ctx.scene)) {
             if (const auto* camera = cameraEntity->Get<gs::Camera>(); camera != nullptr) {
                 camera->ApplyTo(m_Camera3D, cameraEntity->transform.WorldMatrix());
@@ -619,6 +628,47 @@ void SceneViewPanel::DrawGrid() {
     }
 }
 
+void SceneViewPanel::SetForcedViewport(int width, int height) noexcept {
+    m_ForcedWidth = width > 0 ? width : 0;
+    m_ForcedHeight = height > 0 ? height : 0;
+}
+
+void SceneViewPanel::SetFreeCamera(const glm::vec3& position, const glm::vec3& target) noexcept {
+    m_FreeCameraActive = true;
+    m_FreeCameraPos = position;
+    m_FreeCameraTarget = target;
+}
+
+void SceneViewPanel::ClearFreeCamera() noexcept { m_FreeCameraActive = false; }
+
+void SceneViewPanel::SetOrbitPoseFromDirection(const glm::vec3& cameraPosition,
+                                               const glm::vec3& forward,
+                                               float distance) noexcept {
+    const float forwardLen = glm::length(forward);
+    if (forwardLen < 1.0e-6f) {
+        return;
+    }
+    const glm::vec3 f = forward / forwardLen;
+    const float dist = distance > 0.05f ? distance : m_OrbitDistance;
+    // 轨道相机：position = target + dir·distance，dir 指向相机（即 -forward）。
+    m_OrbitTarget = cameraPosition + f * dist;
+    m_OrbitDistance = dist;
+    const glm::vec3 dir = -f;
+    m_OrbitPitch = std::clamp(std::asin(std::clamp(dir.y, -1.0f, 1.0f)), -1.45f, 1.45f);
+    m_OrbitYaw = std::atan2(dir.x, dir.z);
+    m_OrbitDragging = false;
+    m_LookDragging = false;
+    m_ThreeDPanning = false;
+    m_FollowOrigin = false;
+}
+
+bool SceneViewPanel::ReadbackFrame(std::vector<gs::u8>& outRGBA) const {
+    if (m_Framebuffer == nullptr || !m_Framebuffer->IsValid()) {
+        return false;
+    }
+    return m_Framebuffer->ReadPixels(outRGBA);
+}
+
 bool SceneViewPanel::EnsureFramebuffer(EditorContext& ctx, int width, int height) {
     (void)ctx;
     if (m_Framebuffer == nullptr) {
@@ -658,6 +708,11 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     // 重新显示时 Draw 会把最新可用区写进 m_PendingWidth/Height，尺寸/场景代次照常对齐。
     if (!ctx.showSceneView) {
         return;
+    }
+    // M16.0：帧哈希模式由外部固定离屏尺寸（没有 ImGui 帧来记录面板可用区）。
+    if (m_ForcedWidth > 0 && m_ForcedHeight > 0) {
+        m_PendingWidth = m_ForcedWidth;
+        m_PendingHeight = m_ForcedHeight;
     }
     // 面板折叠/最小化：可用区 ≤0，不渲染（也不把 0 传给 FBO::Resize）。
     if (m_PendingWidth <= 0 || m_PendingHeight <= 0) {
@@ -739,6 +794,9 @@ void SceneViewPanel::RenderScene(EditorContext& ctx) {
     if (view3D && m_UsingSceneCamera) {
         clearColor = gs::Color{m_SceneCameraClearColor.r, m_SceneCameraClearColor.g,
                                m_SceneCameraClearColor.b, m_SceneCameraClearColor.a};
+    } else if (view3D && m_FreeCameraActive) {
+        // M16.3 走查：天空底色取 demo_lighting 场景相机清屏色（便于目测地形轮廓）。
+        clearColor = gs::Color{0.2f, 0.27f, 0.4f, 1.0f};
     }
 
     gs::IDevice& device = ctx.engine.device;

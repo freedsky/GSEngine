@@ -12,6 +12,8 @@ inline constexpr const char* kProjectWindow = "项目";
 inline constexpr const char* kConsoleWindow = "控制台";
 // 渲染设置浮窗（原「渲染调试」面板 + 场景视图渲染设置行整合）：不参与默认停靠。
 inline constexpr const char* kRenderSettingsWindow = "渲染设置";
+// 世界面板（M16.5）：不参与默认停靠；默认隐藏，进入世界模式自动打开。
+inline constexpr const char* kWorldWindow = "世界";
 
 // 编辑器默认停靠布局：
 //   左：层级   |   右：检视   |   中：场景视图   |   下：项目 + 控制台（同一节点两个 Tab）
