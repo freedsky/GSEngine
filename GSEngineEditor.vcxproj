@@ -106,6 +106,8 @@
     <ClCompile Include="editor\core\SceneCommands.cpp" />
     <ClCompile Include="editor\core\PlayModeController.cpp" />
     <ClCompile Include="editor\core\EditorActions.cpp" />
+    <ClCompile Include="editor\core\HeightmapImport.cpp" />
+    <ClCompile Include="editor\core\TerrainEdit.cpp" />
     <ClCompile Include="editor\ui\Widgets.cpp" />
     <ClCompile Include="editor\ui\PropertyRegistry.cpp" />
     <ClCompile Include="editor\ui\GuiDrawers.cpp" />
@@ -113,6 +115,7 @@
     <ClCompile Include="editor\ui\ConsolePanel.cpp" />
     <ClCompile Include="editor\ui\RenderSettingsPanel.cpp" />
     <ClCompile Include="editor\ui\WorldPanel.cpp" />
+    <ClCompile Include="editor\ui\TerrainPanel.cpp" />
     <ClCompile Include="editor\ui\HierarchyPanel.cpp" />
     <ClCompile Include="editor\ui\InspectorPanel.cpp" />
     <ClCompile Include="editor\ui\SceneViewPanel.cpp" />
@@ -148,6 +151,8 @@
     <ClInclude Include="editor\core\SceneCommands.h" />
     <ClInclude Include="editor\core\PlayModeController.h" />
     <ClInclude Include="editor\core\EditorActions.h" />
+    <ClInclude Include="editor\core\HeightmapImport.h" />
+    <ClInclude Include="editor\core\TerrainEdit.h" />
     <ClInclude Include="editor\ui\Widgets.h" />
     <ClInclude Include="editor\ui\PropertyRegistry.h" />
     <ClInclude Include="editor\ui\GuiDrawers.h" />
@@ -155,6 +160,7 @@
     <ClInclude Include="editor\ui\ConsolePanel.h" />
     <ClInclude Include="editor\ui\RenderSettingsPanel.h" />
     <ClInclude Include="editor\ui\WorldPanel.h" />
+    <ClInclude Include="editor\ui\TerrainPanel.h" />
     <ClInclude Include="editor\ui\HierarchyPanel.h" />
     <ClInclude Include="editor\ui\InspectorPanel.h" />
     <ClInclude Include="editor\ui\SceneViewPanel.h" />

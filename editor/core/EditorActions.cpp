@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -59,6 +60,7 @@ void PushStructureCommand(EditorContext& ctx, const char* displayName, std::stri
 void ResetEditingState(EditorContext& ctx) {
     // 场景结构整体更换：UI 运行时状态（M2 起含 hover/press/focus）不能沿用旧实体。
     gs::gui::UISystem::Reset();
+    ctx.terrainEdit.ResetRuntime();
     ctx.selection.Clear();
     ctx.undo.Clear();
     ctx.undo.MarkSaved();
@@ -268,9 +270,14 @@ bool OpenWorldEditor(EditorContext& ctx, const std::string& worldPath) {
         return false;
     }
     ctx.worldHost = std::move(host);
+    ctx.terrainSystem = std::make_unique<gs::TerrainSystem>();
+    ctx.terrainSystem->Bind(*ctx.worldHost, *ctx.scene, &ctx.engine.resources);
+    ctx.terrainEdit.ResetRuntime();
+    ctx.terrainEdit.SetEnabled(false);
     ctx.worldPath = resolved;
     ctx.worldStreamConfig = ctx.worldHost->Config(); // 记录钳制后的实际配置
     ctx.showWorld = true;                            // M16.5：进入世界模式自动打开世界面板
+    ctx.showTerrain = true;                          // M17.3：进入世界模式自动打开地形面板
     ctx.statusError.clear();
     GS_LOG_INFO("编辑器: 已打开世界 {}（{} cell）", resolved, ctx.worldHost->Index().CellCount());
     return true;
@@ -280,15 +287,30 @@ void CloseWorldEditor(EditorContext& ctx) {
     if (ctx.worldHost == nullptr) {
         return;
     }
+    if (ctx.terrainEdit.IsStroking()) {
+        ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+    }
+    ctx.terrainEdit.ResetRuntime();
+    ctx.terrainEdit.SetEnabled(false);
+    if (ctx.terrainSystem != nullptr) {
+        ctx.terrainSystem->Unbind();
+        ctx.terrainSystem.reset();
+    }
     ctx.worldHost->Close();
     ctx.worldHost.reset();
     ctx.worldPath.clear();
+    // 撤销栈里可能有地形笔刷命令（持有宿主/地形指针）：关闭世界时一并清空。
+    ctx.undo.Clear();
+    ctx.undo.MarkSaved();
     GS_LOG_INFO("编辑器: 已关闭世界编辑模式");
 }
 
 bool SaveWorld(EditorContext& ctx, std::string* error) {
     if (ctx.worldHost == nullptr) {
         return false;
+    }
+    if (ctx.terrainEdit.IsStroking()) {
+        (void)ctx.terrainEdit.EndStroke(*ctx.worldHost, ctx.terrainSystem.get(), &ctx.undo);
     }
     std::string err;
     if (!ctx.worldHost->Save(&err)) {
@@ -312,6 +334,9 @@ bool UndoAction(EditorContext& ctx) {
     if (!ctx.IsEditable() || !ctx.undo.CanUndo()) {
         return false;
     }
+    if (ctx.terrainEdit.IsStroking()) {
+        ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+    }
     const std::string name = ctx.undo.UndoName();
     if (!ctx.undo.Undo()) {
         return false;
@@ -334,6 +359,9 @@ bool UndoAction(EditorContext& ctx) {
 bool RedoAction(EditorContext& ctx) {
     if (!ctx.IsEditable() || !ctx.undo.CanRedo()) {
         return false;
+    }
+    if (ctx.terrainEdit.IsStroking()) {
+        ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
     }
     const std::string name = ctx.undo.RedoName();
     if (!ctx.undo.Redo()) {
@@ -482,8 +510,29 @@ EntityId CreatePhysics3DEntity(EditorContext& ctx, Physics3DEntityKind kind) {
     }
     const std::string before = TakeStructureSnapshot(*ctx.scene);
     gs::Entity& entity = ctx.scene->CreateEntity("DropCube");
-    // 兜底 3D 相机看向原点：悬在原点上方，播放后下落。
-    entity.transform.SetLocalPosition(glm::vec3{0.0f, 3.0f, 0.0f});
+    // 兜底 3D 相机看向原点：悬在原点上方，播放后下落；M17.5 若原点下有驻留地形，
+    // 则悬在地形表面 +5 m，便于直接验证地形凹网格碰撞。
+    glm::vec3 spawnPosition{0.0f, 3.0f, 0.0f};
+    if (ctx.terrainSystem != nullptr) {
+        float groundY = 0.0f;
+        bool hasGround = ctx.terrainSystem->SampleHeight(0.0f, 0.0f, groundY);
+        if (!hasGround && ctx.worldHost != nullptr) {
+            const std::vector<gs::CellCoord>& cells = ctx.worldHost->TerrainCells();
+            if (!cells.empty()) {
+                const float centerX = (static_cast<float>(cells.front().x) + 0.5f) * 16.0f;
+                const float centerZ = (static_cast<float>(cells.front().y) + 0.5f) * 16.0f;
+                hasGround = ctx.terrainSystem->SampleHeight(centerX, centerZ, groundY);
+                if (hasGround) {
+                    spawnPosition.x = centerX;
+                    spawnPosition.z = centerZ;
+                }
+            }
+        }
+        if (hasGround) {
+            spawnPosition.y = groundY + 5.0f;
+        }
+    }
+    entity.transform.SetLocalPosition(spawnPosition);
     auto& renderer = entity.Add<gs::MeshRenderer>();
     renderer.primitive = gs::MeshRenderer::Primitive::Box;
     renderer.size = glm::vec3{0.8f, 0.8f, 0.8f};
@@ -868,6 +917,9 @@ bool PlayStart(EditorContext& ctx) {
     if (ctx.play.IsRunning()) {
         return false;
     }
+    if (ctx.terrainEdit.IsStroking()) {
+        ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+    }
     if (!ctx.play.Play(*ctx.scene, ctx.selection, ctx.undo)) {
         return false;
     }
@@ -878,6 +930,14 @@ bool PlayStart(EditorContext& ctx) {
         ctx.worldHost->SyncSelectionPins(ctx.selection.All());
     }
     StartPlayPhysics(ctx);
+    // M17.5：播放快照之后挂接地形静态凹网格碰撞，避免大网格进入快照/场景存档；
+    // PlayStop 整场还原快照时随之清除。
+    const int terrainColliders =
+        ctx.terrainSystem != nullptr ? ctx.terrainSystem->SyncTerrainColliders() : 0;
+    if (terrainColliders > 0) {
+        GS_LOG_INFO("编辑器物理: 已为 {} 个驻留地形实体挂接静态凹三角网格碰撞（concave_mesh）",
+                    terrainColliders);
+    }
     return true;
 }
 

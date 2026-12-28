@@ -1,6 +1,7 @@
 #include "editor/core/EditorSettings.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -79,6 +80,29 @@ EditorSettings EditorSettings::Load(const std::string& path) {
         settings.showConsole = ReadBool(panels, "console", true);
         settings.showRenderSettings = ReadBool(panels, "renderSettings", false);
         settings.showWorld = ReadBool(panels, "world", false);
+        settings.showTerrain = ReadBool(panels, "terrain", false);
+    }
+
+    if (const auto it = root.find("terrain"); it != root.end() && it->is_object()) {
+        const nlohmann::json& terrain = *it;
+        const float brush = ReadFloat(terrain, "brush", 0.0f);
+        settings.terrainBrush =
+            (std::isfinite(brush) && brush >= 0.0f && brush <= 4.0f)
+                ? static_cast<int>(brush)
+                : 0;
+        float radius = ReadFloat(terrain, "radius", 4.0f);
+        settings.terrainRadius =
+            std::isfinite(radius) ? std::clamp(radius, 0.25f, 32.0f) : 4.0f;
+        float strength = ReadFloat(terrain, "strength", 4.0f);
+        settings.terrainStrength =
+            std::isfinite(strength) ? std::clamp(strength, 0.05f, 100.0f) : 4.0f;
+        float flattenHeight = ReadFloat(terrain, "flattenHeight", 0.0f);
+        settings.terrainFlattenHeight = std::isfinite(flattenHeight) ? flattenHeight : 0.0f;
+        settings.terrainFlattenUseSampledHeight =
+            ReadBool(terrain, "flattenUseSampledHeight", true);
+        const float layer = ReadFloat(terrain, "layerIndex", 0.0f);
+        settings.terrainLayerIndex =
+            std::isfinite(layer) ? std::clamp(static_cast<int>(std::clamp(layer, 0.0f, 3.0f)), 0, 3) : 0;
     }
 
     if (const auto it = root.find("world"); it != root.end() && it->is_object()) {
@@ -210,11 +234,21 @@ bool EditorSettings::Save(const std::string& path) const {
     panels["console"] = showConsole;
     panels["renderSettings"] = showRenderSettings;
     panels["world"] = showWorld;
+    panels["terrain"] = showTerrain;
     root["openPanels"] = std::move(panels);
 
     nlohmann::json render = nlohmann::json::object();
     render["debugView"] = renderDebugView;
     root["render"] = std::move(render);
+
+    nlohmann::json terrain = nlohmann::json::object();
+    terrain["brush"] = terrainBrush;
+    terrain["radius"] = terrainRadius;
+    terrain["strength"] = terrainStrength;
+    terrain["flattenHeight"] = terrainFlattenHeight;
+    terrain["flattenUseSampledHeight"] = terrainFlattenUseSampledHeight;
+    terrain["layerIndex"] = terrainLayerIndex;
+    root["terrain"] = std::move(terrain);
 
     nlohmann::json world = nlohmann::json::object();
     world["loadRadius"] = worldLoadRadius;

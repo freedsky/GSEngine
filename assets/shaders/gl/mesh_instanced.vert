@@ -3,18 +3,18 @@
 // 3D 实例化网格顶点着色器（OpenGL 版，M11 / M15.1）。
 // 与 assets/shaders/vk/mesh_instanced.vert 逐行对应：
 //   - 顶点属性 0/1/2 来自 Mesh（position/normal/uv），与 mesh.vert 一致；
-//   - 实例属性 3..6 = model 矩阵的 4 列（GLM 列主序），7 = tint；由实例缓冲每实例步进一次
+//   - 实例属性 4..7 = model 矩阵的 4 列（GLM 列主序），8 = tint；由实例缓冲每实例步进一次
 //     （glVertexAttribDivisor=1）；
 //   - u_ViewProjection 仍是每帧常量（按批设置一次，而不是每物体设置）。
 
 layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec3 a_Normal;
 layout(location = 2) in vec2 a_UV;
-layout(location = 3) in vec4 a_Model0;
-layout(location = 4) in vec4 a_Model1;
-layout(location = 5) in vec4 a_Model2;
-layout(location = 6) in vec4 a_Model3;
-layout(location = 7) in vec4 a_Tint;
+layout(location = 4) in vec4 a_Model0;
+layout(location = 5) in vec4 a_Model1;
+layout(location = 6) in vec4 a_Model2;
+layout(location = 7) in vec4 a_Model3;
+layout(location = 8) in vec4 a_Tint;
 
 uniform mat4 u_ViewProjection;
 

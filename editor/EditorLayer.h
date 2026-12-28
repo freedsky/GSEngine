@@ -18,9 +18,11 @@
 #include "editor/ui/ProjectPanel.h"
 #include "editor/ui/RenderSettingsPanel.h"
 #include "editor/ui/SceneViewPanel.h"
+#include "editor/ui/TerrainPanel.h"
 #include "editor/ui/WorldPanel.h"
 
 namespace gs {
+class TerrainSystem;
 class WorldHost;
 }
 
@@ -80,6 +82,12 @@ private:
 
     // ---- M16.3 世界模式（--rendercheck-world / --worldwalk）----
     std::unique_ptr<gs::WorldHost> m_WorldHost;
+    // M17.2：声明在 m_WorldHost 之后 → 析构先于宿主（与 EditorContext 口径一致）。
+    std::unique_ptr<gs::TerrainSystem> m_TerrainSystem;
+    // M17.2 --lod-scene=corner：渲染/流送锚点使用覆盖相机（自由相机），而非场景 Camera 实体。
+    bool m_RenderCameraOverride = false;
+    glm::vec3 m_RenderCameraPos{26.0f, 16.0f, 26.0f};
+    glm::vec3 m_RenderCameraTarget{0.0f, 0.0f, 0.0f};
     bool m_WorldMode = false;
     // M16.4 编辑器世界编辑模式（world.open）：视角/重挂状态跟踪
     bool m_EditorWorldActive = false;
@@ -133,6 +141,7 @@ private:
     ConsolePanel m_ConsolePanel;
     RenderSettingsPanel m_RenderSettingsPanel; // M15.6 修订：渲染设置浮窗（设置 → 渲染设置）
     WorldPanel m_WorldPanel;                   // M16.5：世界面板（视图 → 世界）
+    TerrainPanel m_TerrainPanel;               // M17.3：地形面板（视图 → 地形）
 };
 
 } // namespace gs::editor

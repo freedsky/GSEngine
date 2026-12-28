@@ -12,6 +12,23 @@ namespace gs {
 //
 // 内存布局：行优先（row-major），原点在左上角，y 轴向下。
 // 这与 CONVENTIONS 的"屏幕坐标 y 向下"一致，采样时不需要在脑中翻转。
+// M17.4：16bit 灰度高度图（单通道 u16，行优先、左上原点，与 Image 同约定）。
+struct Image16Gray {
+    int width = 0;
+    int height = 0;
+    std::vector<u16> pixels; // 长度 = width * height
+
+    [[nodiscard]] bool Empty() const noexcept {
+        return width <= 0 || height <= 0 || pixels.size() <
+               static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    }
+
+    [[nodiscard]] u16 PixelAt(int x, int y) const noexcept {
+        return pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+                      static_cast<std::size_t>(x)];
+    }
+};
+
 struct Image {
     int width = 0;
     int height = 0;

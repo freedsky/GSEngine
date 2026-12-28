@@ -61,6 +61,14 @@ void MeshRenderer::ToJson(nlohmann::json& out) const {
     if (translucent) {
         out["translucent"] = true;
     }
+    if (layered) {
+        out["layered"] = true;
+        out["layer_textures"] = nlohmann::json::array(
+            {layerTexturePaths[0], layerTexturePaths[1], layerTexturePaths[2]});
+        const float layerScales[4] = {layerUvScale.x, layerUvScale.y, layerUvScale.z,
+                                      layerUvScale.w};
+        component_detail::WriteFloats(out, "layer_uv_scale", layerScales, 4);
+    }
 }
 
 bool MeshRenderer::FromJson(const nlohmann::json& in) {
@@ -122,6 +130,30 @@ bool MeshRenderer::FromJson(const nlohmann::json& in) {
     }
     translucent = false;
     component_detail::ReadBool(in, "translucent", translucent);
+    layered = false;
+    component_detail::ReadBool(in, "layered", layered);
+    for (int i = 0; i < 3; ++i) {
+        layerTexturePaths[static_cast<std::size_t>(i)].clear();
+    }
+    layerUvScale = glm::vec4{1.0f, 1.0f, 1.0f, 1.0f};
+    if (layered) {
+        if (const auto it = in.find("layer_textures");
+            it != in.end() && it->is_array()) {
+            for (int i = 0; i < 3 && i < static_cast<int>(it->size()); ++i) {
+                const auto& value = (*it)[static_cast<std::size_t>(i)];
+                if (value.is_string()) {
+                    layerTexturePaths[static_cast<std::size_t>(i)] = value.get<std::string>();
+                }
+            }
+        }
+        float layerScales[4] = {layerUvScale.x, layerUvScale.y, layerUvScale.z, layerUvScale.w};
+        if (component_detail::ReadFloats(in, "layer_uv_scale", layerScales, 4)) {
+            layerUvScale = glm::vec4{layerScales[0], layerScales[1], layerScales[2], layerScales[3]};
+        }
+    }
+    // 运行时指针不随 JSON 往返：清空后由 ResourceBinder/SceneTextureBinder/WorldHost 重填。
+    texture = nullptr;
+    layerTextures = {nullptr, nullptr, nullptr};
     return true;
 }
 

@@ -23,6 +23,16 @@ namespace gs {
 // cell 边长（米）。M16 验收口径；放大尺度只改这里（格式以整数格坐标表达，不受影响）。
 inline constexpr float kWorldCellSize = 16.0f;
 
+// ---- 地形 tile 口径（M17.0 冻结，与 cell 同一网格）---------------------------
+// 1 terrain tile = 1 cell = 16 m；顶点间距 1 m ⇒ 每 tile 17×17 顶点（16×16 quad）。
+// 17 为奇数，保证 tile 正中心存在顶点（压平/复制笔刷对齐基准）。仅地形使用，不改 M16 的
+// cell/chunk 划分；注意与 TerrainFixture 的整幅夹具网格（kTerrainGridSize=512）区分。
+inline constexpr float kTerrainVertexPitch = 1.0f;
+inline constexpr int kTerrainGrid = 17;
+inline constexpr int kTerrainCellQuads = kTerrainGrid - 1;
+inline constexpr std::size_t kTerrainTileVertices =
+    static_cast<std::size_t>(kTerrainGrid) * static_cast<std::size_t>(kTerrainGrid);
+
 // cell 坐标可表示范围（±2^20 格 ≈ ±16,777 km）：换算时做防溢出钳制，远超验收世界尺度。
 inline constexpr int kWorldCellCoordLimit = 1 << 20;
 
@@ -126,5 +136,14 @@ static_assert(CellOrigin(CellCoord{-1, 2}).z == 32.0f);
 static_assert(CellMinXZ(CellCoord{1, 2}).x == 16.0f);
 static_assert(CellMaxXZ(CellCoord{1, 2}).y == 48.0f);
 static_assert(CellRingDistance(CellCoord{0, 0}, CellCoord{3, -4}) == 4);
+
+// ---- 编译期断言：M17.0 地形 tile 口径冻结 ----
+static_assert(kTerrainVertexPitch == 1.0f, "M17 冻结口径：地形顶点间距 1 m");
+static_assert(kTerrainGrid == 17, "M17 冻结口径：每 tile 17×17 顶点");
+static_assert(kTerrainGrid % 2 == 1, "17 为奇数：tile 正中心 (8,8) 必须有顶点");
+static_assert(kTerrainCellQuads == 16 && kTerrainTileVertices == 289u,
+              "M17 冻结口径：每 tile 16×16 quad / 289 顶点");
+static_assert(static_cast<float>(kTerrainCellQuads) * kTerrainVertexPitch == kWorldCellSize,
+              "M17 冻结口径：1 tile = 1 cell（顶点间距 × quad 数 = cell 边长 16 m）");
 
 } // namespace gs

@@ -21,8 +21,10 @@
 #include "render/backend/vk/VKTexture.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -234,6 +236,8 @@ private:
                  const glm::vec4& tint, const Rect& uv, bool receiveLight,
                  const MaterialDesc& material);
     void ComputeSelections(std::vector<PendingMeshDraw>& draws) const;
+    [[nodiscard]] VkDescriptorSet GetOrCreateLayerDescriptorSet(const VKTexture& baseTexture,
+                                                                const MaterialDesc& material);
     void DrawSingle(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
                     const glm::vec4& tint, const Rect& uv, bool receiveLight,
                     const LightSelection& selection, const MaterialDesc& material,
@@ -313,6 +317,14 @@ private:
 
     // key = Mesh 自带 VAO（每个 Mesh 唯一）；value = 带实例属性/实例缓冲引用的变体 VAO。
     std::unordered_map<const IVertexArray*, std::shared_ptr<VKVertexArray>> m_InstancedArrays;
+
+    // M17.4：4 层组合描述符集缓存（key = layer0..3 的 VKTexture*；视图/布局变化时原地重写）。
+    struct LayerDescriptorEntry {
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        std::array<VkImageView, 4> views{};
+        std::array<VkImageLayout, 4> layouts{};
+    };
+    std::map<std::array<const VKTexture*, 4>, LayerDescriptorEntry> m_LayerDescriptorSets;
 
     std::vector<PendingMeshDraw> m_Pending;
     u64 m_NextSequence = 0;
@@ -761,6 +773,67 @@ void VKRenderer3D::ComputeSelections(std::vector<PendingMeshDraw>& draws) const 
     }
 }
 
+VkDescriptorSet VKRenderer3D::GetOrCreateLayerDescriptorSet(const VKTexture& baseTexture,
+                                                            const MaterialDesc& material) {
+    if (m_Context == nullptr || !baseTexture.IsValid()) {
+        return VK_NULL_HANDLE;
+    }
+    std::array<const VKTexture*, 4> textures{};
+    textures[0] = &baseTexture;
+    for (u32 i = 1; i < 4; ++i) {
+        const VKTexture* layer = nullptr;
+        if (material.layerTextures[i - 1] != nullptr) {
+            layer = dynamic_cast<const VKTexture*>(material.layerTextures[i - 1]);
+        }
+        if (layer == nullptr || !layer->IsValid()) {
+            layer = m_WhiteTexture.get();
+        }
+        if (layer == nullptr) {
+            return VK_NULL_HANDLE;
+        }
+        textures[i] = layer;
+    }
+
+    const auto key = textures;
+    auto it = m_LayerDescriptorSets.find(key);
+    if (it == m_LayerDescriptorSets.end()) {
+        VkDescriptorSet allocated = m_Context->AllocateTextureDescriptorSet();
+        if (allocated == VK_NULL_HANDLE) {
+            return VK_NULL_HANDLE;
+        }
+        LayerDescriptorEntry entry;
+        entry.set = allocated;
+        it = m_LayerDescriptorSets.emplace(key, entry).first;
+    }
+    LayerDescriptorEntry& entry = it->second;
+    VkDescriptorImageInfo infos[4]{};
+    VkWriteDescriptorSet writes[4]{};
+    bool needsWrite = false;
+    for (u32 i = 0; i < 4; ++i) {
+        const VkImageView view = textures[i]->ImageView();
+        const VkImageLayout layout = textures[i]->SampleLayout();
+        if (entry.views[i] != view || entry.layouts[i] != layout) {
+            entry.views[i] = view;
+            entry.layouts[i] = layout;
+            needsWrite = true;
+        }
+        infos[i].sampler = textures[i]->Sampler();
+        infos[i].imageView = view;
+        infos[i].imageLayout = layout;
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = entry.set;
+        writes[i].dstBinding = i;
+        writes[i].dstArrayElement = 0;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].pImageInfo = &infos[i];
+    }
+    if (needsWrite) {
+        vkUpdateDescriptorSets(m_Context->Device(), 4, writes, 0, nullptr);
+    }
+    return entry.set;
+}
+
 void VKRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const glm::mat4& model,
                               const glm::vec4& tint, const Rect& uv, bool receiveLight,
                               const LightSelection& selection, const MaterialDesc& material,
@@ -792,8 +865,12 @@ void VKRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const g
     m_Shader->SetVec4("u_Tint", tint);
     if (!m_IsUiShader) {
         m_Shader->SetFloat("u_ReceiveLight", receiveLight ? 1.0f : 0.0f);
-        // M15.4.2：alpha test 阈值（< 0 关闭），占 push constant 原 padding 槽。
+        // M15.4.2：alpha test 阈值（< 0 关闭）。
         m_Shader->SetFloat("u_AlphaCutoff", ShaderAlphaCutoff(material));
+        m_Shader->SetFloat("u_Layered", material.layered ? 1.0f : 0.0f);
+        if (material.layered) {
+            m_Shader->SetVec4("u_LayerUvScale", material.layerUvScale);
+        }
         ApplyLightSelectionUniforms(*m_Shader, selection);
     }
     if (m_IsUiShader) {
@@ -805,8 +882,14 @@ void VKRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const g
     vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer, &vertexOffset);
     vkCmdBindIndexBuffer(cmd, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
 
-    // 每物体绑定一次纹理描述符集（set 0 / binding 0）。
-    const VkDescriptorSet descriptorSet = vkTexture->DescriptorSet();
+    // 每物体绑定一次纹理描述符集（set 0：binding 0 基础贴图；M17.4 分层时 1..3 层权重贴图）。
+    VkDescriptorSet descriptorSet = vkTexture->DescriptorSet();
+    if (material.layered && !m_IsUiShader) {
+        if (const VkDescriptorSet layerSet = GetOrCreateLayerDescriptorSet(*vkTexture, material);
+            layerSet != VK_NULL_HANDLE) {
+            descriptorSet = layerSet;
+        }
+    }
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Shader->PipelineLayout(), 0, 1,
                             &descriptorSet, 0, nullptr);
     // 光照 UBO：set 1 / binding 0，整帧一份（非 UI 着色器）。
@@ -1217,16 +1300,20 @@ void VKRenderer3D::CreateShadowResources() {
                     "vkCreateSampler(阴影调试)")) {
         m_DebugShadowSet = m_Context->AllocateTextureDescriptorSet();
         if (m_DebugShadowSet != VK_NULL_HANDLE) {
-            VkDescriptorImageInfo info{m_DebugSampler, m_CascadeShadowTex->ImageView(),
-                                       m_CascadeShadowTex->SampleLayout()};
-            VkWriteDescriptorSet write{};
-            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            write.dstSet = m_DebugShadowSet;
-            write.dstBinding = 0;
-            write.descriptorCount = 1;
-            write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            write.pImageInfo = &info;
-            vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+            // 纹理集布局有 4 个绑定（M17.4）：调试视图只用 binding 0，其余写同一视图保持完整。
+            VkDescriptorImageInfo infos[4]{};
+            VkWriteDescriptorSet writes[4]{};
+            for (u32 i = 0; i < 4; ++i) {
+                infos[i] = VkDescriptorImageInfo{m_DebugSampler, m_CascadeShadowTex->ImageView(),
+                                                 m_CascadeShadowTex->SampleLayout()};
+                writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                writes[i].dstSet = m_DebugShadowSet;
+                writes[i].dstBinding = i;
+                writes[i].descriptorCount = 1;
+                writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                writes[i].pImageInfo = &infos[i];
+            }
+            vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
         }
     }
 
@@ -1761,7 +1848,8 @@ void VKRenderer3D::FlushPending() {
         std::vector<PendingMeshDraw> litDraws;
         litDraws.reserve(opaqueDraws.size());
         for (const PendingMeshDraw& draw : opaqueDraws) {
-            if (draw.receiveLight && ClassifyQueue(draw.material) == RenderQueue::Opaque) {
+            if (draw.receiveLight && !draw.material.layered &&
+                ClassifyQueue(draw.material) == RenderQueue::Opaque) {
                 litDraws.push_back(draw);
                 continue;
             }
@@ -1999,8 +2087,8 @@ VkPipeline VKRenderer3D::CreatePipeline(VkRenderPass pass, VkFormat format,
     stages[1].pName = "main";
 
     // 顶点输入：
-    //   binding 0 = Mesh 顶点属性（VK_VERTEX_INPUT_RATE_VERTEX）；
-    //   binding 1 = 实例属性（VK_VERTEX_INPUT_RATE_INSTANCE，location 3..7，仅实例化管线）。
+    //   binding 0 = Mesh 顶点属性（VK_VERTEX_INPUT_RATE_VERTEX，location 0..3）；
+    //   binding 1 = 实例属性（VK_VERTEX_INPUT_RATE_INSTANCE，location 4..8，仅实例化管线）。
     std::vector<VkVertexInputBindingDescription> bindings;
     std::vector<VkVertexInputAttributeDescription> attributes;
     const std::vector<VertexAttribute>& vertexAttributes = vertexArray.Attributes();
@@ -2013,10 +2101,11 @@ VkPipeline VKRenderer3D::CreatePipeline(VkRenderPass pass, VkFormat format,
 
         attributes.reserve(vertexAttributes.size());
         for (const VertexAttribute& attribute : vertexAttributes) {
-            // UI 着色器只用位置(0) + UV(2)，不消费法线(1)；Vulkan 校验层会告警
-            // "Vertex attribute at location 1 not consumed by vertex shader"，这里不为 UI
-            // 管线声明该属性（共享的 UI 单位四边形网格仍带法线数据，只是不绑定进管线）。
-            if (m_IsUiShader && attribute.location == 1) {
+            // UI 着色器只用位置(0) + UV(2)，不消费法线(1)/权重(3)；
+            // 实例化着色器不消费权重(3)。不声明这些属性可避免校验层
+            // "Vertex attribute at location N not consumed by vertex shader" 告警。
+            if ((m_IsUiShader && (attribute.location == 1 || attribute.location == 3)) ||
+                (instanced && attribute.location == 3)) {
                 continue;
             }
             VkVertexInputAttributeDescription description{};

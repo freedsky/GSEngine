@@ -16,6 +16,9 @@
 //   --out=<bmp>    --rendercheck 可选：把第 n 帧写成 BMP 供目测
 //   --rendercheck-world=<world>  M16.3 世界模式帧哈希：空场景 + WorldHost 流送挂载世界后
 //                  离屏渲染取第 n 帧（且流送收敛后）回读哈希并关窗；--view 固定 3D 场景相机
+//   --lod0         M17.2：世界模式由 TerrainSystem 强制全部驻留地形 tile 使用 LOD0（含 skirt）
+//   --lod-scene=corner|  M17.2：LOD 验收场景，自由相机置于 terrain 东北角 cell(1,1) 上空看原点
+//     lod2                corner=默认阈值（4 LOD0+12 LOD1）；lod2=阈值收紧（4 LOD0+12 LOD2）
 //   --worldwalk[=<秒>]  M16.3 世界走查（默认 60 s）：相机匀速穿越地形，逐帧统计耗时；
 //                  世界缺省 worlds/world_demo/world_demo.world（或与 --rendercheck-world 同用）；
 //                  --walk-out=<dir> 每 --walk-interval 秒（默认 5）写 BMP 采样供目测
@@ -23,6 +26,9 @@
 //                  --gen-source=<scene> 源场景，默认 scenes/demo_lighting.scene）后退出
 //   --pack-world=<scene>  M16.4 把场景打包为世界（默认输出 assets/worlds/<name>，
 //                  --pack-out=<dir> 指定目录、--pack-name=<name> 指定世界名）后退出
+//   --import-heightmap=<png>  M17.4 16bit 灰度高度图导入为世界（默认输出
+//                  assets/worlds/<name>；--import-name / --import-out / --import-layer0 /
+//                  --import-layer1 / --import-height-scale 可选）后退出
 //   --selftest[=world]  M16.1 世界数据地基无头自测（WorldLayout / WorldIndex / CellPackage /
 //                  ENTITIES 片段往返）
 //   --selftest=terrain  M16.3 地形 patch 切分/TERRAIN 段编解码/世界生成无头自测
@@ -64,6 +70,7 @@
 #include "assets/AssetPaths.h"
 #include "core/Log.h"
 #include "editor/EditorLayer.h"
+#include "editor/core/HeightmapImport.h"
 #include "editor/core/ProjectMode.h"
 #include "editor/core/RenderCheck.h"
 #include "editor/core/StreamSelfTest.h"
@@ -153,6 +160,13 @@ int main(int argc, char** argv) {
     std::string packWorldScene;
     std::string packWorldOut;
     std::string packWorldName;
+    // M17.4 高度图导入为世界（--import-heightmap）
+    std::string importHeightmap;
+    std::string importWorldName;
+    std::string importOut;
+    std::string importLayer0;
+    std::string importLayer1;
+    float importHeightScale = 16.0f;
     gs::GraphicsApi requestedApi = gs::GraphicsApi::OpenGL; // 默认 GL（不传 --api 行为不变）
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string_view arg = args[i];
@@ -177,6 +191,13 @@ int main(int argc, char** argv) {
         constexpr std::string_view kPackWorldPrefix = "--pack-world=";
         constexpr std::string_view kPackOutPrefix = "--pack-out=";
         constexpr std::string_view kPackNamePrefix = "--pack-name=";
+        constexpr std::string_view kImportHeightmapPrefix = "--import-heightmap=";
+        constexpr std::string_view kImportNamePrefix = "--import-name=";
+        constexpr std::string_view kImportOutPrefix = "--import-out=";
+        constexpr std::string_view kImportLayer0Prefix = "--import-layer0=";
+        constexpr std::string_view kImportLayer1Prefix = "--import-layer1=";
+        constexpr std::string_view kImportHeightScalePrefix = "--import-height-scale=";
+        constexpr std::string_view kLodScenePrefix = "--lod-scene=";
 
         if (arg.starts_with(kApiPrefix)) {
             const std::string_view value = arg.substr(kApiPrefix.size());
@@ -264,6 +285,10 @@ int main(int argc, char** argv) {
             selfTestGroup = std::string{arg.substr(kSelfTestPrefix.size())};
         } else if (arg.starts_with(kRenderCheckWorldPrefix)) {
             renderCheck.worldPath = std::string{arg.substr(kRenderCheckWorldPrefix.size())};
+        } else if (arg == "--lod0") {
+            renderCheck.forceTerrainLod0 = true;
+        } else if (arg.starts_with(kLodScenePrefix)) {
+            renderCheck.lodScene = std::string{arg.substr(kLodScenePrefix.size())};
         } else if (arg == "--worldwalk") {
             renderCheck.walkSeconds = 60.0f;
         } else if (arg.starts_with(kWorldWalkPrefix)) {
@@ -305,6 +330,26 @@ int main(int argc, char** argv) {
             packWorldOut = std::string{arg.substr(kPackOutPrefix.size())};
         } else if (arg.starts_with(kPackNamePrefix)) {
             packWorldName = std::string{arg.substr(kPackNamePrefix.size())};
+        } else if (arg.starts_with(kImportHeightmapPrefix)) {
+            importHeightmap = std::string{arg.substr(kImportHeightmapPrefix.size())};
+        } else if (arg.starts_with(kImportNamePrefix)) {
+            importWorldName = std::string{arg.substr(kImportNamePrefix.size())};
+        } else if (arg.starts_with(kImportOutPrefix)) {
+            importOut = std::string{arg.substr(kImportOutPrefix.size())};
+        } else if (arg.starts_with(kImportLayer0Prefix)) {
+            importLayer0 = std::string{arg.substr(kImportLayer0Prefix.size())};
+        } else if (arg.starts_with(kImportLayer1Prefix)) {
+            importLayer1 = std::string{arg.substr(kImportLayer1Prefix.size())};
+        } else if (arg.starts_with(kImportHeightScalePrefix)) {
+            const std::string_view value = arg.substr(kImportHeightScalePrefix.size());
+            float parsed = 0.0f;
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
+                parsed > 0.0f && parsed <= 1024.0f) {
+                importHeightScale = parsed;
+            } else {
+                GS_LOG_WARN("无法解析 --import-height-scale={}，保持默认 16", std::string{value});
+            }
         }
     }
 
@@ -326,6 +371,36 @@ int main(int argc, char** argv) {
         std::string error;
         const bool ok = gs::editor::PackSceneFileToWorld(packWorldScene, worldName, outDir, &stats,
                                                          &error, /*requireTerrain=*/false);
+        gs::Log::Shutdown();
+        return ok ? 0 : 1;
+    }
+
+    // M17.4 高度图导入：无头写盘后退出（不建窗、不初始化图形后端）。
+    if (!importHeightmap.empty()) {
+        const std::string worldName =
+            importWorldName.empty() ? std::string{"heightmap_world"} : importWorldName;
+        std::string outDir = importOut;
+        if (outDir.empty()) {
+            outDir = gs::AssetPaths::PathOf("worlds/" + worldName);
+        }
+        if (outDir.empty()) {
+            GS_LOG_ERROR("高度图导入失败: 无法解析默认输出目录（assets 根不可用，可用 --import-out=<dir>）");
+            gs::Log::Shutdown();
+            return 1;
+        }
+        gs::editor::HeightmapImportOptions options;
+        options.heightScale = importHeightScale;
+        options.baseHeight = -importHeightScale * 0.5f;
+        options.layerTexturePaths[0] = importLayer0;
+        options.layerTexturePaths[1] = importLayer1;
+        options.centerOrigin = true;
+        gs::editor::HeightmapImportStats stats;
+        std::string error;
+        const bool ok = gs::editor::GenerateWorldFromHeightmap(importHeightmap, worldName, outDir,
+                                                               options, &stats, &error);
+        if (!ok) {
+            GS_LOG_ERROR("高度图导入失败: {}", error.empty() ? std::string{"未知错误"} : error);
+        }
         gs::Log::Shutdown();
         return ok ? 0 : 1;
     }

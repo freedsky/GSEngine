@@ -41,6 +41,13 @@ struct RenderCheckOptions {
     float walkSeconds = 0.0f;   // 0 = 不走走查
     std::string walkOutDir;     // --walk-out=<dir>：按 --walk-interval 写 BMP 采样（可为空）
     float walkInterval = 5.0f;  // --walk-interval=<秒>：走查采样间隔（默认 5 s）
+    // --lod0：M17.2 TerrainSystem 强制世界模式全部驻留地形 tile 使用 LOD0（无级差边 → 无裙边）。
+    bool forceTerrainLod0 = false;
+    // --lod-scene=corner|lod2：M17.2 LOD 验收场景——相机置于东北角 cell(1,1) 看原点，
+    // 流送/选级锚点随之为 cell(1,1)；corner=默认阈值（4 LOD0 + 12 LOD1），
+    // lod2=阈值收紧为 lod0MaxRing=1/lod1MaxRing=1（4 LOD0 + 12 LOD2）。
+    // 需与 --rendercheck-world 同用（仅世界哈希模式）。
+    std::string lodScene;
 
     [[nodiscard]] bool WorldMode() const noexcept {
         return !worldPath.empty() || walkSeconds > 0.0f;

@@ -6,9 +6,15 @@
 //   - alphaTest + alphaCutoff：片段 discard 阈值（着色器 uniform，<0 表示关闭）；
 //   - 队列归属由 ClassifyQueue 统一判定（不透明 / 遮罩 / 半透明三队列）。
 
+#include <array>
+
+#include <glm/glm.hpp>
+
 #include "core/Types.h"
 
 namespace gs {
+
+class ITexture;
 
 // 混合模式。
 //   Opaque     ：关闭混合（不透明队列）；
@@ -58,13 +64,23 @@ struct MaterialDesc {
     PipelineState state{};
     bool alphaTest = false;     // true = fragment 中按 alphaCutoff 做 discard
     float alphaCutoff = 0.5f;   // 阈值 [0,1]；未开启 alphaTest 时着色器收到 -1（关闭）
-    // 预留（M16）：lightmap 贴图槽 / uv1 / 探针索引等字段位。
+    // M17.4：4 层单 pass 权重混合材质。layer0 贴图走 DrawMesh 的 texture 参数，
+    // layerTextures 只存 1..3 层（空槽由渲染器回退 1x1 白纹理）；uvScale 对应 4 层平铺倍率。
+    // 非层材质保持 layered=false，着色器走原单纹理公式逐位不变。
+    bool layered = false;
+    std::array<const ITexture*, 3> layerTextures{nullptr, nullptr, nullptr};
+    glm::vec4 layerUvScale{1.0f, 1.0f, 1.0f, 1.0f};
 
-    [[nodiscard]] constexpr bool operator==(const MaterialDesc& other) const noexcept {
+    [[nodiscard]] bool operator==(const MaterialDesc& other) const noexcept {
         return state == other.state && alphaTest == other.alphaTest &&
-               alphaCutoff == other.alphaCutoff;
+               alphaCutoff == other.alphaCutoff && layered == other.layered &&
+               layerTextures == other.layerTextures &&
+               layerUvScale.x == other.layerUvScale.x &&
+               layerUvScale.y == other.layerUvScale.y &&
+               layerUvScale.z == other.layerUvScale.z &&
+               layerUvScale.w == other.layerUvScale.w;
     }
-    [[nodiscard]] constexpr bool operator!=(const MaterialDesc& other) const noexcept {
+    [[nodiscard]] bool operator!=(const MaterialDesc& other) const noexcept {
         return !(*this == other);
     }
 };

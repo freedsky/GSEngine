@@ -16,18 +16,23 @@ namespace {
 //   offset 64:  mat4 u_Model
 //   offset 128: vec4 u_Tint
 //   offset 144: float u_ReceiveLight
-//   offset 148..159: 对齐填充（vec4 需要 16 字节对齐）
+//   offset 148: float u_AlphaCutoff
+//   offset 152: float u_Layered
+//   offset 156: float padding
 //   offset 160: vec4 u_LightSel0（选光下标 0..3）
 //   offset 176: vec4 u_LightSel1（选光下标 4..6 + .w 数量）
+//   offset 192: vec4 u_LayerUvScale（M17.4 4 层 uvScale）
 struct MeshPushConstants {
     glm::mat4 viewProjection;
     glm::mat4 model;
     glm::vec4 tint;
     float receiveLight;
-    float alphaCutoff;   // M15.4.2：原 padding 槽，push constant 总大小仍为 192 字节
-    float padding[2];
+    float alphaCutoff;
+    float layered;
+    float padding;
     glm::vec4 lightSel0;
     glm::vec4 lightSel1;
+    glm::vec4 layerUvScale;
 };
 
 static_assert(sizeof(MeshPushConstants) == kMeshPushConstantBytes, "Mesh push constant 大小不符");
@@ -36,8 +41,10 @@ static_assert(offsetof(MeshPushConstants, model) == 64, "model 偏移应为 64")
 static_assert(offsetof(MeshPushConstants, tint) == 128, "tint 偏移应为 128");
 static_assert(offsetof(MeshPushConstants, receiveLight) == 144, "receiveLight 偏移应为 144");
 static_assert(offsetof(MeshPushConstants, alphaCutoff) == 148, "alphaCutoff 偏移应为 148");
+static_assert(offsetof(MeshPushConstants, layered) == 152, "layered 偏移应为 152");
 static_assert(offsetof(MeshPushConstants, lightSel0) == 160, "lightSel0 偏移应为 160");
 static_assert(offsetof(MeshPushConstants, lightSel1) == 176, "lightSel1 偏移应为 176");
+static_assert(offsetof(MeshPushConstants, layerUvScale) == 192, "layerUvScale 偏移应为 192");
 
 // 与 assets/shaders/vk/mesh_instanced.{vert,frag} 的 push_constant 块逐项对应：
 //   offset 0:   mat4 u_ViewProjection
@@ -291,7 +298,8 @@ void VKShader::SetInt(std::string_view name, int value) {
     GS_UNUSED(value);
     // 纹理单元固定为 set 0/2 的对应 binding：GL 里 SetInt("u_Texture"/"u_ShadowCascade"/...) 在
     // 这里是合法的空操作。
-    if (name == "u_Texture" || name == "u_ShadowCascade" || name == "u_ShadowSpot" ||
+    if (name == "u_Texture" || name == "u_Layer1" || name == "u_Layer2" ||
+        name == "u_Layer3" || name == "u_ShadowCascade" || name == "u_ShadowSpot" ||
         name == "u_TexA" || name == "u_TexB") {
         return;
     }
@@ -305,6 +313,10 @@ void VKShader::SetFloat(std::string_view name, float value) {
     }
     if (m_Kind == VKShaderKind::Mesh && name == "u_AlphaCutoff") {
         m_AlphaCutoff = value;
+        return;
+    }
+    if (m_Kind == VKShaderKind::Mesh && name == "u_Layered") {
+        m_Layered = value;
         return;
     }
     if (m_Kind == VKShaderKind::ShadowDebug && name == "u_Layer") {
@@ -363,6 +375,10 @@ void VKShader::SetVec4(std::string_view name, const glm::vec4& value) {
         m_LightSel1 = value;
         return;
     }
+    if (m_Kind == VKShaderKind::Mesh && name == "u_LayerUvScale") {
+        m_LayerUvScale = value;
+        return;
+    }
     if (m_Kind == VKShaderKind::ShadowDebug && name == "u_Quad") {
         m_Quad = value;
         return;
@@ -395,7 +411,8 @@ void VKShader::PushConstants(VkCommandBuffer cmd) const {
     }
     if (m_Kind == VKShaderKind::Mesh) {
         const MeshPushConstants data{m_ViewProjection, m_Model, m_Tint, m_ReceiveLight,
-                                     m_AlphaCutoff, {0.0f, 0.0f}, m_LightSel0, m_LightSel1};
+                                     m_AlphaCutoff, m_Layered, 0.0f, m_LightSel0, m_LightSel1,
+                                     m_LayerUvScale};
         vkCmdPushConstants(cmd, m_PipelineLayout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            kMeshPushConstantBytes, &data);
@@ -448,7 +465,8 @@ void VKShader::WarnUnsupported(std::string_view name) {
     if (m_Kind == VKShaderKind::Mesh) {
         GS_LOG_WARN(
             "Shader '{}' 的 uniform '{}' 在 Vulkan Mesh 布局暂不支持（支持 push constant "
-            "u_ViewProjection / u_Model / u_Tint 与固定纹理绑定 u_Texture）",
+            "u_ViewProjection / u_Model / u_Tint / u_Layered / u_LayerUvScale 与固定纹理绑定 "
+            "u_Texture / u_Layer1..3）",
             m_Name, key);
         return;
     }

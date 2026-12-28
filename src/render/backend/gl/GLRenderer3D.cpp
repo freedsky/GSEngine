@@ -625,9 +625,15 @@ GLRenderer3D::GLRenderer3D(const ShaderSource& meshShader, const ShaderSource* i
     m_IsUiShader = (meshShader.name == "ui");
     if (!m_IsUiShader) {
         // 阴影采样器纹理单元：级联 unit1 / 聚光 unit2（BeginScene 绑定 GL_TEXTURE_2D_ARRAY）。
+        // M17.4：权重层贴图 unit3..5（u_Layer1..3），默认关闭分层。
         m_Shader->Bind();
         m_Shader->SetInt("u_ShadowCascade", 1);
         m_Shader->SetInt("u_ShadowSpot", 2);
+        m_Shader->SetInt("u_Layer1", 3);
+        m_Shader->SetInt("u_Layer2", 4);
+        m_Shader->SetInt("u_Layer3", 5);
+        m_Shader->SetFloat("u_Layered", 0.0f);
+        m_Shader->SetVec4("u_LayerUvScale", glm::vec4{1.0f, 1.0f, 1.0f, 1.0f});
         m_Shader->Unbind();
     }
 
@@ -1264,6 +1270,24 @@ void GLRenderer3D::DrawSingle(const Mesh& mesh, const ITexture* texture, const g
     }
     m_Shader->SetInt("u_Texture", 0);
     texture->Bind(0);
+    if (!m_IsUiShader) {
+        m_Shader->SetFloat("u_Layered", material.layered ? 1.0f : 0.0f);
+        if (material.layered) {
+            m_Shader->SetVec4("u_LayerUvScale", material.layerUvScale);
+            const ITexture* layers[3] = {nullptr, nullptr, nullptr};
+            for (u32 i = 0; i < 3; ++i) {
+                const ITexture* layer = material.layerTextures[i];
+                if (layer == nullptr || !layer->IsValid()) {
+                    layer = m_WhiteTexture.get();
+                }
+                layers[i] = layer;
+                if (layers[i] != nullptr) {
+                    layers[i]->Bind(3 + i);
+                }
+            }
+            glActiveTexture(GL_TEXTURE0);
+        }
+    }
 
     // 属性布局由 Mesh::Create 的 VAO 记录；索引缓冲绑定也是 VAO 状态的一部分。
     mesh.VertexArray()->Bind();
@@ -1356,7 +1380,8 @@ void GLRenderer3D::FlushPending() {
         std::vector<PendingMeshDraw> litDraws;
         litDraws.reserve(opaqueDraws.size());
         for (const PendingMeshDraw& draw : opaqueDraws) {
-            if (draw.receiveLight && ClassifyQueue(draw.material) == RenderQueue::Opaque) {
+            if (draw.receiveLight && !draw.material.layered &&
+                ClassifyQueue(draw.material) == RenderQueue::Opaque) {
                 litDraws.push_back(draw);
                 continue;
             }

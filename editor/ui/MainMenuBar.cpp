@@ -89,6 +89,7 @@ void MainMenuBar::Draw(EditorContext& ctx) {
         ImGui::MenuItem(kProjectWindow, nullptr, &ctx.showProject);
         ImGui::MenuItem(kConsoleWindow, nullptr, &ctx.showConsole);
         ImGui::MenuItem(kWorldWindow, nullptr, &ctx.showWorld); // M16.5：世界面板
+        ImGui::MenuItem(kTerrainWindow, nullptr, &ctx.showTerrain); // M17.3：地形面板
         ImGui::Separator();
         ActionMenuItem(ctx, EditorActionId::Focus);
         ImGui::EndMenu();

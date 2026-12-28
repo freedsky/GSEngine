@@ -14,6 +14,7 @@ namespace {
 constexpr u32 kPositionLocation = 0;
 constexpr u32 kNormalLocation = 1;
 constexpr u32 kUvLocation = 2;
+constexpr u32 kWeightsLocation = 3;
 
 } // namespace
 
@@ -71,6 +72,8 @@ std::shared_ptr<Mesh> Mesh::Create(const MeshData& data) {
                               offsetof(MeshVertex, normal));
     vertexArray->AddAttribute(kUvLocation, ShaderDataType::Float2, false, stride,
                               offsetof(MeshVertex, uv));
+    vertexArray->AddAttribute(kWeightsLocation, ShaderDataType::UByte4, true, stride,
+                              offsetof(MeshVertex, weights));
 
     const std::size_t vertexBytes = data.vertices.size() * sizeof(MeshVertex);
     vertexBuffer->SetData(data.vertices.data(), vertexBytes);

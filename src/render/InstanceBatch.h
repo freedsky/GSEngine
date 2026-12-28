@@ -16,15 +16,16 @@ class ITexture;
 
 // ---- 3D 实例数据（M11）-------------------------------------------------------
 // 每个实例 80 字节：mat4 model（64）+ vec4 tint（16）。
-// 顶点着色器把它声明为实例化属性（location 3..6 = model 的 4 列，location 7 = tint），
+// 顶点着色器把它声明为实例化属性（location 4..7 = model 的 4 列，location 8 = tint；
+// location 0..3 留给 Mesh 顶点 position/normal/uv/weights），
 // 与 assets/shaders/{gl,vk}/mesh_instanced.vert 一一对应（GLM 列主序，按列上传）。
 struct MeshInstance {
     glm::mat4 model{1.0f};
     glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
-inline constexpr u32 kMeshInstanceModelLocation = 3;   // 3,4,5,6 = model 的四列
-inline constexpr u32 kMeshInstanceTintLocation = 7;
+inline constexpr u32 kMeshInstanceModelLocation = 4;   // 4,5,6,7 = model 的四列
+inline constexpr u32 kMeshInstanceTintLocation = 8;
 inline constexpr std::size_t kMeshInstanceBytes = sizeof(MeshInstance);
 
 static_assert(sizeof(MeshInstance) == 80, "MeshInstance 必须保持 80 字节（4 个 float4 模型列 + tint）");

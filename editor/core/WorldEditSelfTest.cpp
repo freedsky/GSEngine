@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <format>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -18,12 +20,20 @@
 #include "assets/AssetPaths.h"
 #include "core/Log.h"
 #include "editor/core/EditorSettings.h"
+#include "editor/core/HeightmapImport.h"
 #include "editor/core/PlayModeController.h"
 #include "editor/core/Selection.h"
+#include "editor/core/TerrainEdit.h"
 #include "editor/core/UndoStack.h"
 #include "editor/core/WorldFileService.h"
 #include "editor/core/WorldReport.h"
+#include "foundation/PhysicsFactory.h"
+#include "foundation/Terrain/TerrainCodec.h"
+#include "foundation/Terrain/TerrainLod.h"
+#include "foundation/Terrain/TerrainTile.h"
+#include "foundation/TerrainFixture.h"
 #include "foundation/World/CellPackage.h"
+#include "foundation/World/TerrainPatch.h"
 #include "foundation/World/StreamScheduler.h"
 #include "foundation/World/WorldIndex.h"
 #include "foundation/World/WorldLayout.h"
@@ -32,7 +42,13 @@
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/Terrain/TerrainSystem.h"
 #include "framework/World/WorldHost.h"
+#include "framework/physics/Collider3D.h"
+#include "framework/physics/PhysicsSystem3D.h"
+#include "framework/physics/Rigidbody3D.h"
+#include "physics/IPhysicsWorld3D.h"
+#include "physics/PhysicsSettings.h"
 #include "platform/FileSystem.h"
 
 namespace gs::editor {
@@ -115,6 +131,17 @@ bool StreamSettled(const StreamStats& stats) {
 
 // 帧循环按真实 1ms 节拍推进：CellIO 结果由后台 worker 线程回传，Release 下空转 600 帧
 // 不到 1ms，worker 来不及完成就被判定超时。不依赖被测代码，只放宽等待（上限约 0.9s 真实时间）。
+bool SettleTerrain(TerrainSystem& terrain, const glm::vec3& anchor, int maxFrames = 900) {
+    for (int i = 0; i < maxFrames; ++i) {
+        terrain.Update(1.0f / 60.0f, anchor);
+        if (terrain.IsSettled()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
 bool Settle(WorldHost& host, const glm::vec3& anchor, int maxFrames = 900) {
     for (int i = 0; i < maxFrames; ++i) {
         host.Update(anchor, 1.0f / 60.0f);
@@ -198,6 +225,50 @@ bool FindEntityCell(const std::string& dir, const WorldIndex& index, const std::
 bool NearVec3(const glm::vec3& a, const glm::vec3& b, float eps = 1.0e-4f) {
     return std::abs(a.x - b.x) <= eps && std::abs(a.y - b.y) <= eps &&
            std::abs(a.z - b.z) <= eps;
+}
+
+bool SameFloatBits(float a, float b) {
+    return std::memcmp(&a, &b, sizeof(float)) == 0;
+}
+
+bool RendererMatchesTile(Entity* entity, const TerrainTileData& tile) {
+    if (entity == nullptr) {
+        return false;
+    }
+    MeshRenderer* renderer = entity->Get<MeshRenderer>();
+    if (renderer == nullptr) {
+        return false;
+    }
+    const auto pathAt = [&tile](int index) -> std::string {
+        return index < static_cast<int>(tile.layerCount)
+                   ? tile.layers[static_cast<std::size_t>(index)].texturePath
+                   : std::string{};
+    };
+    const auto scaleAt = [&tile](int index) -> float {
+        return index < static_cast<int>(tile.layerCount)
+                   ? tile.layers[static_cast<std::size_t>(index)].uvScale
+                   : 1.0f;
+    };
+    if (renderer->color.r != tile.tint.r || renderer->color.g != tile.tint.g ||
+        renderer->color.b != tile.tint.b || renderer->color.a != tile.tint.a ||
+        renderer->receiveLight != tile.receiveLight || renderer->texturePath != pathAt(0) ||
+        renderer->layered != (tile.layerCount > 0)) {
+        return false;
+    }
+    const float scales[4] = {scaleAt(0), scaleAt(1), scaleAt(2), scaleAt(3)};
+    const float actual[4] = {renderer->layerUvScale.x, renderer->layerUvScale.y,
+                             renderer->layerUvScale.z, renderer->layerUvScale.w};
+    for (int i = 0; i < 4; ++i) {
+        if (!SameFloatBits(scales[i], actual[i])) {
+            return false;
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (renderer->layerTexturePaths[static_cast<std::size_t>(i)] != pathAt(i + 1)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // ---- 4.1 打包：demo_models → 世界 -------------------------------------------------
@@ -952,6 +1023,84 @@ void TestSettingsWorldRoundTrip(TestContext& t) {
     CleanTempDir();
 }
 
+// ---- M17.6 编辑器设置：terrain 段往返、越界钳制与 TerrainEdit 清洗一致 ----------------
+
+void TestSettingsTerrainRoundTrip(TestContext& t) {
+    CleanTempDir();
+    (void)FileSystem::CreateDirectories(kTempDir);
+
+    EditorSettings settings;
+    settings.showTerrain = true;
+    settings.terrainBrush = 4;
+    settings.terrainRadius = 12.5f;
+    settings.terrainStrength = 33.25f;
+    settings.terrainFlattenHeight = -7.75f;
+    settings.terrainFlattenUseSampledHeight = false;
+    settings.terrainLayerIndex = 3;
+    const std::string path = kTempDir + "/settings_terrain.json";
+    ET_CHECK(t, settings.Save(path));
+
+    const EditorSettings loaded = EditorSettings::Load(path);
+    ET_CHECK(t, loaded.showTerrain);
+    ET_CHECK(t, loaded.terrainBrush == 4);
+    ET_CHECK(t, loaded.terrainRadius == 12.5f);
+    ET_CHECK(t, loaded.terrainStrength == 33.25f);
+    ET_CHECK(t, loaded.terrainFlattenHeight == -7.75f);
+    ET_CHECK(t, loaded.terrainFlattenUseSampledHeight == false);
+    ET_CHECK(t, loaded.terrainLayerIndex == 3);
+
+    // 恢复链：加载结果写入 TerrainEditConfig 后经 SetConfig 清洗，与设置值一致。
+    TerrainEditConfig cfg;
+    cfg.brush = static_cast<BrushType>(loaded.terrainBrush);
+    cfg.radius = loaded.terrainRadius;
+    cfg.strength = loaded.terrainStrength;
+    cfg.flattenHeight = loaded.terrainFlattenHeight;
+    cfg.flattenUseSampledHeight = loaded.terrainFlattenUseSampledHeight;
+    cfg.layerIndex = loaded.terrainLayerIndex;
+    TerrainEdit edit;
+    edit.SetConfig(cfg);
+    const TerrainEditConfig& applied = edit.Config();
+    ET_CHECK(t, applied.brush == BrushType::PaintLayer);
+    ET_CHECK(t, applied.radius == 12.5f);
+    ET_CHECK(t, applied.strength == 33.25f);
+    ET_CHECK(t, applied.flattenHeight == -7.75f);
+    ET_CHECK(t, applied.flattenUseSampledHeight == false);
+    ET_CHECK(t, applied.layerIndex == 3);
+
+    // 越界钳制：brush 99→0、layer -5→0、radius 999→32、strength 0→0.05、flatten 保持有限值。
+    const std::string badPath = kTempDir + "/settings_terrain_bad.json";
+    ET_CHECK(t, FileSystem::WriteText(
+                    badPath,
+                    R"({"openPanels":{"terrain":true},"terrain":{"brush":99,"radius":999,"strength":0,"flattenHeight":123.5,"flattenUseSampledHeight":false,"layerIndex":-5}})"));
+    const EditorSettings bad = EditorSettings::Load(badPath);
+    ET_CHECK(t, bad.showTerrain);
+    ET_CHECK(t, bad.terrainBrush == 0);
+    ET_CHECK(t, bad.terrainLayerIndex == 0);
+    ET_CHECK(t, bad.terrainRadius == 32.0f);
+    ET_CHECK(t, bad.terrainStrength == 0.05f);
+    ET_CHECK(t, bad.terrainFlattenHeight == 123.5f);
+    ET_CHECK(t, bad.terrainFlattenUseSampledHeight == false);
+
+    // 再次越界方向：brush -1→0、layer 9→3、radius 0→0.25、strength 999→100。
+    const std::string clampPath = kTempDir + "/settings_terrain_clamp.json";
+    ET_CHECK(t, FileSystem::WriteText(
+                    clampPath,
+                    R"({"terrain":{"brush":-1,"radius":0,"strength":999,"flattenUseSampledHeight":true,"layerIndex":9}})"));
+    const EditorSettings clamp = EditorSettings::Load(clampPath);
+    ET_CHECK(t, clamp.terrainBrush == 0);
+    ET_CHECK(t, clamp.terrainLayerIndex == 3);
+    ET_CHECK(t, clamp.terrainRadius == 0.25f);
+    ET_CHECK(t, clamp.terrainStrength == 100.0f);
+    ET_CHECK(t, clamp.terrainFlattenUseSampledHeight == true);
+
+    // 默认值：缺 terrain 段时与 TerrainEditConfig 默认一致。
+    const EditorSettings defaults;
+    ET_CHECK(t, defaults.terrainBrush == 0 && defaults.terrainRadius == 4.0f &&
+                    defaults.terrainStrength == 4.0f && defaults.terrainFlattenHeight == 0.0f &&
+                    defaults.terrainFlattenUseSampledHeight && defaults.terrainLayerIndex == 0);
+    CleanTempDir();
+}
+
 // ---- M16.5 中文路径世界往返：打包 → 短名解析 → 打开 → 编辑保存 → 重开 --------------
 
 void RemoveWorldTree(const std::string& dir, const std::string& worldName) {
@@ -1153,6 +1302,1820 @@ void TestWorldReportConsistency(TestContext& t) {
     CleanTempDir();
 }
 
+
+// ---- M17.1 地形数据 v2：旧 v1 包只读兼容迁移 ----------------------------------------
+
+void TestTerrainV1PackageCompat(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats stats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_compat", kTempDir,
+                                     &stats, &error, true));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, stats.cells == 64);
+    ET_CHECK(t, stats.terrainCells == 16);
+    const std::string indexPath = kTempDir + "/terrain_compat.world";
+    WorldIndex index;
+    ET_CHECK(t, WorldIndex::Load(indexPath, index, &error));
+
+    const CellCoord v1Cell{0, 0};
+    const WorldCellEntry* entry = index.Find(v1Cell);
+    ET_CHECK(t, entry != nullptr);
+    const std::vector<TerrainPatchCell> patches = SplitTerrainFixtureIntoPatches();
+    const TerrainPatchCell* v1Patch = nullptr;
+    for (const TerrainPatchCell& candidate : patches) {
+        if (candidate.coord == v1Cell) {
+            v1Patch = &candidate;
+        }
+    }
+    ET_CHECK(t, v1Patch != nullptr);
+    if (entry == nullptr || v1Patch == nullptr) {
+        CleanTempDir();
+        return;
+    }
+    const std::vector<u8> v1Bytes = EncodeTerrainPatch(v1Patch->patch);
+    ET_CHECK(t, !v1Bytes.empty());
+    CellPackage pkg;
+    ET_CHECK(t, ReadPackageFor(kTempDir, index, v1Cell, pkg));
+    ET_CHECK(t, pkg.Find(CellSegmentType::Terrain) != nullptr);
+    pkg.SetSegment(CellSegmentType::Terrain, v1Bytes);
+    const std::vector<u8> encoded = pkg.Encode();
+    ET_CHECK(t, !encoded.empty());
+    ET_CHECK(t, FileSystem::WriteText(
+                     kTempDir + "/" + entry->package,
+                     std::string(encoded.begin(), encoded.end())));
+
+    Scene scene("terrain_compat");
+    WorldHost host;
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 3.0f, 0.0f}));
+
+    const TerrainTileData* migrated = host.TerrainOf(v1Cell);
+    ET_CHECK(t, migrated != nullptr);
+    if (migrated != nullptr) {
+        ET_CHECK(t, migrated->cell == v1Cell);
+        ET_CHECK(t, migrated->layerCount == 1);
+        ET_CHECK(t, migrated->layers[0].texturePath == v1Patch->patch.material.texturePath);
+        ET_CHECK(t, migrated->layers[0].uvScale == 8.0f);
+        ET_CHECK(t, migrated->receiveLight == v1Patch->patch.material.receiveLight);
+        bool weightsOk = true;
+        for (usize v = 0; v < kTerrainTileVertices; ++v) {
+            for (int layer = 0; layer < 4; ++layer) {
+                const u8 w = migrated->weights[v * 4u + static_cast<usize>(layer)];
+                if ((layer == 0 && w != 255) || (layer > 0 && w != 0)) {
+                    weightsOk = false;
+                }
+            }
+        }
+        ET_CHECK(t, weightsOk);
+        float h = 0.0f;
+        ET_CHECK(t, migrated->SampleHeight(8.0f, 8.0f, h));
+        ET_CHECK(t, std::abs(h - TerrainHeight(8.0f, 8.0f)) <= 0.2f);
+    }
+    ET_CHECK(t, FindByName(scene, "terrain_0_0") != nullptr);
+
+    const CellCoord v2Cell{1, 1};
+    const TerrainTileData* v2Tile = host.TerrainOf(v2Cell);
+    ET_CHECK(t, v2Tile != nullptr);
+    if (v2Tile != nullptr) {
+        ET_CHECK(t, v2Tile->cell == v2Cell);
+        ET_CHECK(t, v2Tile->layerCount == 1);
+        ET_CHECK(t, v2Tile->layers[0].uvScale == 8.0f);
+        ET_CHECK(t, SameFloatBits(v2Tile->heights[0], TerrainHeight(16.0f, 16.0f)));
+        float h = 0.0f;
+        ET_CHECK(t, v2Tile->SampleHeight(20.0f, 20.0f, h));
+        ET_CHECK(t, std::abs(h - TerrainHeight(20.0f, 20.0f)) <= 0.2f);
+    }
+    CleanTempDir();
+}
+
+// ---- M17.1 地形 tile 独立脏表 + Save 分段重写 + 整场重挂携带 ---------------------------
+
+void TestTerrainDirtySave(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats stats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_save", kTempDir,
+                                     &stats, &error, true));
+    ET_CHECK(t, error.empty());
+    const std::string indexPath = kTempDir + "/terrain_save.world";
+    WorldIndex index;
+    ET_CHECK(t, WorldIndex::Load(indexPath, index, &error));
+    const PackageMap baseline = ReadAllPackages(kTempDir, index);
+
+    Scene scene("terrain_save");
+    WorldHost host;
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 3.0f, 0.0f}));
+    const CellCoord cell{0, 0};
+    const TerrainTileData* origPtr = host.TerrainOf(cell);
+    ET_CHECK(t, origPtr != nullptr);
+    if (origPtr == nullptr) {
+        CleanTempDir();
+        return;
+    }
+    const TerrainTileData original = *origPtr;
+    ET_CHECK(t, !host.IsTerrainDirty(cell));
+    CellPackage beforePkg;
+    ET_CHECK(t, ReadPackageFor(kTempDir, index, cell, beforePkg));
+
+    // ---- 1. 仅地形脏：只重写 TERRAIN，ENTITIES 与其他包逐字节不变 ----
+    TerrainTileData modified = original;
+    modified.heights[8 * kTerrainTileGrid + 8] += 1.5f;
+    modified.tint = glm::vec4{0.1f, 0.2f, 0.3f, 1.0f};
+    modified.receiveLight = false;
+    modified.layers[0].texturePath = "textures/terrain/edited.png";
+    modified.layers[0].uvScale = 4.0f;
+    {
+        TerrainTileData wrongCell = modified;
+        wrongCell.cell = CellCoord{1, 1};
+        ET_CHECK(t, !host.SetTerrainTile(cell, wrongCell));
+        ET_CHECK(t, host.TerrainOf(cell) != nullptr && *host.TerrainOf(cell) == original);
+    }
+    ET_CHECK(t, host.SetTerrainTile(cell, modified));
+    ET_CHECK(t, host.IsTerrainDirty(cell));
+    ET_CHECK(t, host.IsCellPinned(cell));
+    ET_CHECK(t, host.DirtyCells().empty());
+    ET_CHECK(t, host.TerrainDirtyCells() == std::vector<CellCoord>({cell}));
+    const TerrainTileData* resident = host.TerrainOf(cell);
+    ET_CHECK(t, resident != nullptr && *resident == modified);
+    Entity* terrainEntity = FindByName(scene, "terrain_0_0");
+    ET_CHECK(t, terrainEntity != nullptr);
+    ET_CHECK(t, RendererMatchesTile(terrainEntity, modified));
+
+    ET_CHECK(t, host.Save(&error));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, host.TerrainDirtyCells().empty());
+    ET_CHECK(t, !host.IsCellPinned(cell));
+    {
+        const PackageMap after = ReadAllPackages(kTempDir, index);
+        int changed = 0;
+        for (const auto& [coord, bytes] : after) {
+            const auto it = baseline.find(coord);
+            if (it == baseline.end() || it->second != bytes) {
+                ++changed;
+                ET_CHECK(t, coord == cell);
+            }
+        }
+        ET_CHECK(t, changed == 1);
+        CellPackage afterPkg;
+        ET_CHECK(t, ReadPackageFor(kTempDir, index, cell, afterPkg));
+        const CellSegment* entBefore = beforePkg.Find(CellSegmentType::Entities);
+        const CellSegment* entAfter = afterPkg.Find(CellSegmentType::Entities);
+        ET_CHECK(t, (entBefore == nullptr) == (entAfter == nullptr));
+        if (entBefore != nullptr && entAfter != nullptr) {
+            ET_CHECK(t, entBefore->payload == entAfter->payload); // 实体段逐字节保留
+        }
+        const CellSegment* terrainSeg = afterPkg.Find(CellSegmentType::Terrain);
+        ET_CHECK(t, terrainSeg != nullptr);
+        if (terrainSeg != nullptr) {
+            TerrainTileData decoded;
+            std::string decErr;
+            ET_CHECK(t, DecodeTerrainTile(terrainSeg->payload, decoded, &decErr));
+            ET_CHECK(t, decErr.empty());
+            ET_CHECK(t, decoded == modified);
+        }
+    }
+
+    // 重开：修改后的 tile 与渲染器字段持久化。
+    Scene scene2("terrain_save2");
+    WorldHost host2;
+    ET_CHECK(t, host2.Open(indexPath, scene2, nullptr));
+    ET_CHECK(t, Settle(host2, glm::vec3{0.0f, 3.0f, 0.0f}));
+    const TerrainTileData* reloaded = host2.TerrainOf(cell);
+    ET_CHECK(t, reloaded != nullptr && *reloaded == modified);
+    ET_CHECK(t, RendererMatchesTile(FindByName(scene2, "terrain_0_0"), modified));
+
+    // ---- 2. 同 cell 仅实体脏：TERRAIN payload 逐字节保留，仅 ENTITIES 变化 ----
+    {
+        const PackageMap beforeEntity = ReadAllPackages(kTempDir, index);
+        CellPackage pkgBeforeEntity;
+        ET_CHECK(t, ReadPackageFor(kTempDir, index, cell, pkgBeforeEntity));
+        Entity& marker = scene2.CreateEntity("TerrainMarker");
+        marker.transform.SetLocalPosition(glm::vec3{4.0f, 0.0f, 4.0f});
+        ET_CHECK(t, host2.SyncAfterEdit());
+        ET_CHECK(t, host2.IsDirty(cell));
+        ET_CHECK(t, !host2.IsTerrainDirty(cell));
+        ET_CHECK(t, host2.Save(&error));
+        ET_CHECK(t, error.empty());
+        const PackageMap afterEntity = ReadAllPackages(kTempDir, index);
+        int changed = 0;
+        for (const auto& [coord, bytes] : afterEntity) {
+            const auto it = beforeEntity.find(coord);
+            if (it == beforeEntity.end() || it->second != bytes) {
+                ++changed;
+                ET_CHECK(t, coord == cell);
+            }
+        }
+        ET_CHECK(t, changed == 1);
+        CellPackage pkgAfterEntity;
+        ET_CHECK(t, ReadPackageFor(kTempDir, index, cell, pkgAfterEntity));
+        const CellSegment* beforeTerrain = pkgBeforeEntity.Find(CellSegmentType::Terrain);
+        const CellSegment* afterTerrain = pkgAfterEntity.Find(CellSegmentType::Terrain);
+        ET_CHECK(t, beforeTerrain != nullptr && afterTerrain != nullptr);
+        if (beforeTerrain != nullptr && afterTerrain != nullptr) {
+            ET_CHECK(t, beforeTerrain->payload == afterTerrain->payload);
+        }
+        ET_CHECK(t, EntityNamesInPackage(pkgAfterEntity).count("TerrainMarker") == 1);
+    }
+
+    // ---- 3. 同 cell 实体 + 地形都脏：两个段都重写 ----
+    {
+        const PackageMap beforeBoth = ReadAllPackages(kTempDir, index);
+        CellPackage pkgBeforeBoth;
+        ET_CHECK(t, ReadPackageFor(kTempDir, index, cell, pkgBeforeBoth));
+        TerrainTileData modified2 = modified;
+        modified2.heights[10 * kTerrainTileGrid + 10] -= 0.75f;
+        ET_CHECK(t, host2.SetTerrainTile(cell, modified2));
+        Entity& marker2 = scene2.CreateEntity("TerrainMarker2");
+        marker2.transform.SetLocalPosition(glm::vec3{5.0f, 0.0f, 5.0f});
+        ET_CHECK(t, host2.SyncAfterEdit());
+        ET_CHECK(t, host2.IsDirty(cell));
+        ET_CHECK(t, host2.IsTerrainDirty(cell));
+        ET_CHECK(t, host2.DirtyCells() == std::vector<CellCoord>({cell}));
+        ET_CHECK(t, host2.TerrainDirtyCells() == std::vector<CellCoord>({cell}));
+        ET_CHECK(t, host2.Save(&error));
+        ET_CHECK(t, error.empty());
+        ET_CHECK(t, host2.DirtyCells().empty());
+        ET_CHECK(t, host2.TerrainDirtyCells().empty());
+        const PackageMap afterBoth = ReadAllPackages(kTempDir, index);
+        int changed = 0;
+        for (const auto& [coord, bytes] : afterBoth) {
+            const auto it = beforeBoth.find(coord);
+            if (it == beforeBoth.end() || it->second != bytes) {
+                ++changed;
+                ET_CHECK(t, coord == cell);
+            }
+        }
+        ET_CHECK(t, changed == 1);
+        CellPackage pkgAfterBoth;
+        ET_CHECK(t, ReadPackageFor(kTempDir, index, cell, pkgAfterBoth));
+        const CellSegment* terrainSeg = pkgAfterBoth.Find(CellSegmentType::Terrain);
+        ET_CHECK(t, terrainSeg != nullptr);
+        if (terrainSeg != nullptr) {
+            TerrainTileData decoded;
+            std::string decErr;
+            ET_CHECK(t, DecodeTerrainTile(terrainSeg->payload, decoded, &decErr));
+            ET_CHECK(t, decErr.empty());
+            ET_CHECK(t, decoded == modified2);
+        }
+        const std::set<std::string> names = EntityNamesInPackage(pkgAfterBoth);
+        ET_CHECK(t, names.count("TerrainMarker") == 1);
+        ET_CHECK(t, names.count("TerrainMarker2") == 1);
+        ET_CHECK(t, pkgAfterBoth.Find(CellSegmentType::Entities) != nullptr);
+    }
+
+    // ---- 4. 整场重挂携带未保存地形 tile + 地形脏/pin 保留，随后 Save 持久化 ----
+    const CellCoord cell2 = cell;
+    const PackageMap beforeRebuild = ReadAllPackages(kTempDir, index);
+    const std::string snapshot = SceneSerializer::SaveToString(scene2, true);
+    ET_CHECK(t, !snapshot.empty());
+    TerrainTileData modified3 = modified;
+    modified3.heights[10 * kTerrainTileGrid + 10] -= 0.75f;
+    modified3.heights[4 * kTerrainTileGrid + 4] += 0.5f;
+    modified3.tint = glm::vec4{0.5f, 0.25f, 0.125f, 1.0f};
+    ET_CHECK(t, host2.SetTerrainTile(cell2, modified3));
+    ET_CHECK(t, host2.IsTerrainDirty(cell2));
+    ET_CHECK(t, host2.IsCellPinned(cell2));
+    ET_CHECK(t, SceneSerializer::LoadFromString(scene2, snapshot, &error));
+    ET_CHECK(t, error.empty());
+    scene2.RefreshTransforms();
+    host2.OnSceneRebuilt();
+    const TerrainTileData* carried = host2.TerrainOf(cell2);
+    ET_CHECK(t, carried != nullptr && *carried == modified3);
+    ET_CHECK(t, host2.IsTerrainDirty(cell2));
+    ET_CHECK(t, host2.IsCellPinned(cell2));
+    ET_CHECK(t, RendererMatchesTile(FindByName(scene2, "terrain_0_0"), modified3));
+    ET_CHECK(t, host2.Save(&error));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, host2.TerrainDirtyCells().empty());
+    {
+        const PackageMap afterRebuild = ReadAllPackages(kTempDir, index);
+        int changed = 0;
+        for (const auto& [coord, bytes] : afterRebuild) {
+            const auto it = beforeRebuild.find(coord);
+            if (it == beforeRebuild.end() || it->second != bytes) {
+                ++changed;
+                ET_CHECK(t, coord == cell2);
+            }
+        }
+        ET_CHECK(t, changed == 1);
+        CellPackage pkgAfterRebuild;
+        ET_CHECK(t, ReadPackageFor(kTempDir, index, cell2, pkgAfterRebuild));
+        const CellSegment* terrainSeg = pkgAfterRebuild.Find(CellSegmentType::Terrain);
+        ET_CHECK(t, terrainSeg != nullptr);
+        if (terrainSeg != nullptr) {
+            TerrainTileData decoded;
+            std::string decErr;
+            ET_CHECK(t, DecodeTerrainTile(terrainSeg->payload, decoded, &decErr));
+            ET_CHECK(t, decErr.empty());
+            ET_CHECK(t, decoded == modified3);
+        }
+        const std::set<std::string> names = EntityNamesInPackage(pkgAfterRebuild);
+        ET_CHECK(t, names.count("TerrainMarker") == 1);
+        ET_CHECK(t, names.count("TerrainMarker2") == 1);
+    }
+    CleanTempDir();
+}
+
+// ---- M17.2 地形 LOD 运行态：后台重建 → 预算内替换 / 强制 LOD0 / 统计 / 失效 ----
+
+void TestTerrainSystemLod(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats packStats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_lod", kTempDir,
+                                     &packStats, &error, true));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, packStats.cells == 64);
+    ET_CHECK(t, packStats.terrainCells == 16);
+    const std::string indexPath = kTempDir + "/terrain_lod.world";
+    WorldIndex index;
+    ET_CHECK(t, WorldIndex::Load(indexPath, index, &error));
+
+    Scene scene("terrain_lod");
+    WorldHost host;
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, host.TerrainCells().size() == 16u);
+
+    TerrainSystem terrain;
+    ET_CHECK(t, !terrain.IsBound());
+    terrain.Bind(host, scene, nullptr);
+    ET_CHECK(t, terrain.IsBound());
+
+    // 基础查询：TerrainEntityOf / SampleHeight。
+    const CellCoord centerCell{0, 0};
+    const EntityId terrainEntity = terrain.TerrainEntityOf(centerCell);
+    ET_CHECK(t, !terrainEntity.IsNull());
+    ET_CHECK(t, terrainEntity == host.TerrainEntityOf(centerCell));
+    ET_CHECK(t, scene.Find(terrainEntity) != nullptr);
+    const TerrainTileData* centerTile = host.TerrainOf(centerCell);
+    ET_CHECK(t, centerTile != nullptr);
+    if (centerTile != nullptr) {
+        float expectedHeight = 0.0f;
+        float sampled = 0.0f;
+        const float sampleX = CellOrigin(centerCell).x + 8.0f;
+        const float sampleZ = CellOrigin(centerCell).z + 8.0f;
+        ET_CHECK(t, centerTile->SampleHeight(sampleX, sampleZ, expectedHeight));
+        ET_CHECK(t, terrain.SampleHeight(sampleX, sampleZ, sampled));
+        ET_CHECK(t, SameFloatBits(sampled, expectedHeight));
+    }
+    float outsideSentinel = 123.0f;
+    ET_CHECK(t, !terrain.SampleHeight(1000.0f, 1000.0f, outsideSentinel));
+    ET_CHECK(t, outsideSentinel == 123.0f);
+
+    // 1) 初始更新：16 tile 全部提交后台重建（宿主初始网格为无 skirt LOD0）。
+    const glm::vec3 cornerPos{26.0f, 16.0f, 26.0f}; // cell (1,1)
+    TerrainLodConfig cfg; // 默认 lod0MaxRing=1 lod1MaxRing=3 maxUploadsPerFrame=2
+    terrain.SetConfig(cfg);
+    terrain.Update(1.0f / 60.0f, cornerPos);
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.residentTiles == 16);
+        ET_CHECK(t, s.pendingRebuilds == 16);
+        ET_CHECK(t, s.inFlightRebuilds == 16);
+        ET_CHECK(t, s.submittedRebuilds == 16u);
+        ET_CHECK(t, s.completedRebuilds == 0u);
+        ET_CHECK(t, s.staleDrops == 0u);
+        ET_CHECK(t, !terrain.IsSettled());
+    }
+
+    // 2) 预算内替换：worker 全部完成后，每帧最多替换 maxUploadsPerFrame=2 个。
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    terrain.Update(1.0f / 60.0f, cornerPos);
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.completedRebuilds == 2u);
+        ET_CHECK(t, s.pendingRebuilds == 14);
+        ET_CHECK(t, s.inFlightRebuilds == 14);
+        const std::size_t restVertices = s.totalVertices - 14u * 289u;
+        // 已替换的两块可能为 LOD1(81/90) 或 LOD0(289/306，含级差边 skirt)，取决于后台完成顺序。
+        const std::size_t appliedSets[] = {81u, 90u, 289u, 306u};
+        bool restOk = false;
+        for (const std::size_t a : appliedSets) {
+            for (const std::size_t b : appliedSets) {
+                restOk = restOk || restVertices == a + b;
+            }
+        }
+        ET_CHECK(t, restOk);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    terrain.Update(1.0f / 60.0f, cornerPos);
+    ET_CHECK(t, terrain.Stats().completedRebuilds == 4u); // 下一帧再替换 2 个
+    ET_CHECK(t, SettleTerrain(terrain, cornerPos));
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.residentTiles == 16);
+        ET_CHECK(t, s.lodCounts[0] == 4 && s.lodCounts[1] == 12 && s.lodCounts[2] == 0);
+        ET_CHECK(t, s.ringTileCounts.size() == 4 && s.ringTileCounts.at(0) == 1 &&
+                       s.ringTileCounts.at(1) == 3 && s.ringTileCounts.at(2) == 5 &&
+                       s.ringTileCounts.at(3) == 7);
+        // 仅级差边带 skirt：LOD0 4 条级差边(×17)、LOD1 4 条级差边(×9)。
+        ET_CHECK(t, s.totalVertices == 4u * 289u + 4u * 17u + 12u * 81u + 4u * 9u);
+        ET_CHECK(t, s.totalIndices == 4u * 1536u + 4u * 96u + 12u * 384u + 4u * 48u);
+        ET_CHECK(t, s.totalVertices == 2232u && s.totalIndices == 11328u);
+        ET_CHECK(t, s.completedRebuilds == 16u && s.submittedRebuilds == 16u);
+        ET_CHECK(t, s.pendingRebuilds == 0 && s.inFlightRebuilds == 0 && s.staleDrops == 0u);
+        ET_CHECK(t, s.anchorCell == CellCoord{1, 1});
+        const std::size_t allLod0Vertices = 16u * 289u; // 全 LOD0 无级差 → 无 skirt，与 M17.1 一致
+        ET_CHECK(t, s.totalVertices * 2u <= allLod0Vertices);
+        ET_CHECK(t, allLod0Vertices == 4624u);
+        ET_CHECK(t, host.TerrainDirtyCells().empty()); // 网格替换不标地形脏
+        std::printf(
+            "[WorldEditSelfTest] TerrainSystem LOD corner(1,1): tiles=%d lod=%d/%d/%d "
+            "ring 0:%d 1:%d 2:%d 3:%d verts=%zu→%zu (-%.1f%%)\n",
+            s.residentTiles, s.lodCounts[0], s.lodCounts[1], s.lodCounts[2],
+            s.ringTileCounts.at(0), s.ringTileCounts.at(1), s.ringTileCounts.at(2),
+            s.ringTileCounts.at(3), allLod0Vertices, s.totalVertices,
+            100.0 * static_cast<double>(allLod0Vertices - s.totalVertices) /
+                static_cast<double>(allLod0Vertices));
+    }
+    // prof world 报告追加地形 LOD 行（单参数调用仍保持 4 行兼容）。
+    {
+        ET_CHECK(t, FormatWorldStreamReport(host).size() == 4u);
+        const std::vector<std::string> report = FormatWorldStreamReport(host, &terrain);
+        ET_CHECK(t, report.size() == 5u);
+        ET_CHECK(t, ContainsText(report,
+                                 "地形LOD: 网格 16 | LOD 4|12|0 | 顶点 2232 索引 11328 | "
+                                 "在途重建 0 待重建 0 | 累计替换 16 丢弃 0 | 锚点 (1,1)"));
+    }
+
+    // 3) 运行时强制 LOD0（--lod0）：全 tile 同级无级差边 → 15 块重建回无 skirt LOD0。
+    terrain.SetForceLod0(true);
+    ET_CHECK(t, terrain.Config().forceLod0);
+    terrain.Update(1.0f / 60.0f, cornerPos);
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == 31u); // (1,1) 已是 LOD0 无 skirt 不重建
+    ET_CHECK(t, terrain.Stats().completedRebuilds == 16u && !terrain.IsSettled());
+    ET_CHECK(t, SettleTerrain(terrain, cornerPos));
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.lodCounts[0] == 16 && s.lodCounts[1] == 0 && s.lodCounts[2] == 0);
+        ET_CHECK(t, s.totalVertices == 4624u && s.totalIndices == 16u * 1536u);
+        ET_CHECK(t, s.completedRebuilds == 31u);
+    }
+
+    // 4) 关闭强制 + 切回默认阈值：锚点 corner → 4 LOD0 + 12 LOD1；锚点原点 → 全 LOD0。
+    terrain.SetForceLod0(false);
+    terrain.Update(1.0f / 60.0f, cornerPos);
+    ET_CHECK(t, SettleTerrain(terrain, cornerPos));
+    ET_CHECK(t, terrain.Stats().lodCounts[0] == 4 && terrain.Stats().lodCounts[1] == 12);
+    ET_CHECK(t, terrain.Stats().completedRebuilds == 46u);
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, terrain.Stats().lodCounts[0] == 16 && terrain.Stats().lodCounts[1] == 0 &&
+                   terrain.Stats().lodCounts[2] == 0);
+    ET_CHECK(t, terrain.Stats().totalVertices == 4624u);
+    ET_CHECK(t, terrain.Stats().anchorCell == CellCoord{0, 0});
+    ET_CHECK(t, terrain.Stats().completedRebuilds == 61u);
+
+    // 5) 运行时阈值调整：lod0MaxRing=0 lod1MaxRing=0 → 仅锚点所在 chunk(0,0) LOD0，
+    //    其余 3 chunk 共 12 tile 落 LOD2（覆盖 LOD2 等级与更大幅度顶点下降）。
+    TerrainLodConfig narrow;
+    narrow.lod0MaxRing = 0;
+    narrow.lod1MaxRing = 0;
+    narrow.maxUploadsPerFrame = 2;
+    terrain.SetConfig(narrow);
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == 76u);
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.lodCounts[0] == 4 && s.lodCounts[1] == 0 && s.lodCounts[2] == 12);
+        ET_CHECK(t, s.totalVertices == 4u * 289u + 4u * 17u + 12u * 25u + 4u * 5u);
+        ET_CHECK(t, s.totalIndices == 4u * 1536u + 4u * 96u + 12u * 96u + 4u * 24u);
+        ET_CHECK(t, s.totalVertices == 1544u && s.totalIndices == 7776u);
+        ET_CHECK(t, s.completedRebuilds == 76u);
+        ET_CHECK(t, s.totalVertices * 2u <= 4624u);
+    }
+
+    // 6) Invalidate(cell + 4 邻接)：5 个驻留 tile 失效重建；在途结果过期被丢弃。
+    const std::size_t baseStale = terrain.Stats().staleDrops;
+    const std::size_t baseCompleted = terrain.Stats().completedRebuilds;
+    const std::size_t baseSubmitted = terrain.Stats().submittedRebuilds;
+    terrain.Invalidate(CellCoord{0, 0});
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == baseSubmitted + 5u);
+    ET_CHECK(t, terrain.Stats().pendingRebuilds == 5);
+    ET_CHECK(t, terrain.Stats().inFlightRebuilds == 5);
+    // 结果尚未收割时再次失效：旧代次结果全部丢弃，再提交新代次 5 个。
+    terrain.Invalidate(CellCoord{0, 0});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.staleDrops == baseStale + 5u);
+        ET_CHECK(t, s.completedRebuilds == baseCompleted + 5u);
+        ET_CHECK(t, s.submittedRebuilds == baseSubmitted + 10u);
+        ET_CHECK(t, s.pendingRebuilds == 0 && s.totalVertices == 1544u);
+    }
+
+    // 7) 目标级在途变化：LOD2 结果尚未收割时切回（desired 变更）→ 结果按过期丢弃，不替换。
+    const std::size_t staleBeforeLevel = terrain.Stats().staleDrops;
+    const std::size_t completedBeforeLevel = terrain.Stats().completedRebuilds;
+    const std::size_t submittedBeforeLevel = terrain.Stats().submittedRebuilds;
+    terrain.SetConfig(cfg); // 锚点原点：全部 desired LOD0（15 块需重建：12 LOD2 + 3 带边 LOD0）
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == submittedBeforeLevel + 15u);
+    terrain.SetConfig(narrow); // 立刻切回 desired LOD2（applied 已是 LOD2）
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    {
+        const TerrainSystem::TerrainStats& s = terrain.Stats();
+        ET_CHECK(t, s.staleDrops == staleBeforeLevel + 15u);
+        ET_CHECK(t, s.completedRebuilds == completedBeforeLevel);
+        ET_CHECK(t, s.submittedRebuilds == submittedBeforeLevel + 15u);
+        ET_CHECK(t, s.lodCounts[2] == 12 && s.totalVertices == 1544u);
+    }
+    // 预算钳制：maxUploadsPerFrame=0 → 1。
+    {
+        TerrainLodConfig zeroBudget = narrow;
+        zeroBudget.maxUploadsPerFrame = 0;
+        terrain.SetConfig(zeroBudget);
+        ET_CHECK(t, terrain.Config().maxUploadsPerFrame == 1);
+    }
+
+    // 8) OnSceneRebuilt（整场重载）：未保存脏 tile 与已建 LOD 网格保留，运行态不重建。
+    terrain.SetConfig(cfg);
+    terrain.SetForceLod0(true);
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    {
+        const TerrainSystem::TerrainStats before = terrain.Stats();
+        ET_CHECK(t, before.lodCounts[0] == 16 && before.totalVertices == 4624u);
+        host.OnSceneRebuilt();
+        ET_CHECK(t, host.TerrainCells().size() == 16u);
+        ET_CHECK(t, !terrain.TerrainEntityOf(centerCell).IsNull());
+        ET_CHECK(t, terrain.SampleHeight(CellOrigin(centerCell).x + 8.0f,
+                                         CellOrigin(centerCell).z + 8.0f, outsideSentinel));
+        terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+        const TerrainSystem::TerrainStats& after = terrain.Stats();
+        ET_CHECK(t, terrain.IsSettled());
+        ET_CHECK(t, after.lodCounts[0] == 16 && after.totalVertices == 4624u);
+        ET_CHECK(t, after.submittedRebuilds == before.submittedRebuilds);
+        ET_CHECK(t, after.completedRebuilds == before.completedRebuilds);
+        ET_CHECK(t, after.pendingRebuilds == 0);
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+    }
+
+    terrain.Unbind();
+    ET_CHECK(t, !terrain.IsBound());
+    ET_CHECK(t, terrain.TerrainEntityOf(centerCell).IsNull());
+    ET_CHECK(t, terrain.IsSettled());
+    host.Close();
+
+    // 9) 卸载/重挂：loadRadius=0 单 cell，锚点移出后驻留列表清空、状态清理；移回重建。
+    {
+        StreamConfig streamCfg;
+        streamCfg.loadRadius = 0;
+        streamCfg.unloadRadius = 0;
+        streamCfg.unloadDelaySec = 0.0f;
+        Scene scene2("terrain_lod_stream");
+        WorldHost host2(streamCfg);
+        ET_CHECK(t, host2.Open(indexPath, scene2, nullptr));
+        ET_CHECK(t, Settle(host2, glm::vec3{0.0f, 0.0f, 0.0f}));
+        ET_CHECK(t, host2.TerrainCells().size() == 1u);
+        TerrainSystem terrain2;
+        terrain2.Bind(host2, scene2, nullptr);
+        terrain2.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+        ET_CHECK(t, SettleTerrain(terrain2, glm::vec3{0.0f, 0.0f, 0.0f}));
+        ET_CHECK(t, terrain2.Stats().residentTiles == 1);
+        ET_CHECK(t, terrain2.Stats().totalVertices == 289u);
+        const std::size_t completed2 = terrain2.Stats().completedRebuilds;
+        ET_CHECK(t, completed2 == 1u);
+
+        const glm::vec3 nonTerrainPos{40.0f, 0.0f, 0.0f}; // cell(2,0)：无 TERRAIN 段
+        ET_CHECK(t, Settle(host2, nonTerrainPos));
+        ET_CHECK(t, host2.TerrainCells().empty());
+        terrain2.Update(1.0f / 60.0f, nonTerrainPos);
+        ET_CHECK(t, terrain2.Stats().residentTiles == 0);
+        ET_CHECK(t, terrain2.Stats().totalVertices == 0u);
+        ET_CHECK(t, terrain2.Stats().lodCounts[0] == 0);
+        ET_CHECK(t, terrain2.IsSettled());
+        terrain2.Invalidate(CellCoord{0, 0}); // 非驻留失效为空操作
+        ET_CHECK(t, terrain2.IsSettled());
+
+        ET_CHECK(t, Settle(host2, glm::vec3{0.0f, 0.0f, 0.0f}));
+        ET_CHECK(t, host2.TerrainCells().size() == 1u);
+        terrain2.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+        ET_CHECK(t, SettleTerrain(terrain2, glm::vec3{0.0f, 0.0f, 0.0f}));
+        ET_CHECK(t, terrain2.Stats().residentTiles == 1);
+        ET_CHECK(t, terrain2.Stats().totalVertices == 289u);
+        ET_CHECK(t, terrain2.Stats().completedRebuilds == 2u);
+        terrain2.Unbind();
+        host2.Close();
+    }
+
+    CleanTempDir();
+}
+
+// ---- M17.3 地形编辑：射线落点 / 跨 tile 边界 / 撤销重做 / 结构重建 / 往返一致 ----
+
+void TestTerrainEditBrushUndo(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats packStats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_edit", kTempDir,
+                                     &packStats, &error, true));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, packStats.cells == 64);
+    ET_CHECK(t, packStats.terrainCells == 16);
+    const std::string indexPath = kTempDir + "/terrain_edit.world";
+
+    Scene scene("terrain_edit");
+    WorldHost host;
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, host.TerrainCells().size() == 16u);
+
+    TerrainSystem terrain;
+    terrain.Bind(host, scene, nullptr);
+    terrain.SetForceLod0(true);
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+
+    const CellCoord cell00{0, 0};
+    const CellCoord cell10{1, 0};
+    const TerrainTileData* initial00 = host.TerrainOf(cell00);
+    const TerrainTileData* initial10 = host.TerrainOf(cell10);
+    ET_CHECK(t, initial00 != nullptr && initial10 != nullptr);
+    if (initial00 == nullptr || initial10 == nullptr) {
+        terrain.Unbind();
+        host.Close();
+        CleanTempDir();
+        return;
+    }
+    std::map<CellCoord, TerrainTileData> originals;
+    for (const CellCoord& coord : host.TerrainCells()) {
+        originals.emplace(coord, *host.TerrainOf(coord));
+    }
+    ET_CHECK(t, originals.size() == 16u);
+
+    // 1) 指针射线落点：中心点命中 cell(0,0)，远处未命中，无效方向未命中。
+    {
+        TerrainRayHit hit;
+        ET_CHECK(t, TerrainEdit::RaycastTerrain(host, glm::vec3{8.0f, 50.0f, 8.0f},
+                                                glm::vec3{0.0f, -1.0f, 0.0f}, hit));
+        ET_CHECK(t, hit.hit);
+        ET_CHECK(t, hit.cell == cell00);
+        float expectedH = 0.0f;
+        ET_CHECK(t, initial00->SampleHeight(8.0f, 8.0f, expectedH));
+        ET_CHECK(t, std::abs(hit.point.x - 8.0f) < 1.0e-4f);
+        ET_CHECK(t, std::abs(hit.point.z - 8.0f) < 1.0e-4f);
+        ET_CHECK(t, std::abs(hit.point.y - expectedH) < 1.0e-4f);
+        ET_CHECK(t, SameFloatBits(hit.height, hit.point.y));
+
+        TerrainRayHit miss;
+        ET_CHECK(t, !TerrainEdit::RaycastTerrain(host, glm::vec3{1000.0f, 50.0f, 1000.0f},
+                                                 glm::vec3{0.0f, -1.0f, 0.0f}, miss));
+        ET_CHECK(t, !miss.hit);
+        ET_CHECK(t, !TerrainEdit::RaycastTerrain(host, glm::vec3{8.0f, 50.0f, 8.0f},
+                                                 glm::vec3{0.0f, 0.0f, 0.0f}, miss));
+        ET_CHECK(t, !miss.hit);
+    }
+
+    // 2) 覆盖集合：跨边界/角落包含全部邻 tile；半径外只含单 tile；无效参数为空。
+    {
+        std::vector<CellCoord> cells;
+        std::vector<CellCoord> missing;
+        TerrainEdit::GatherBrushCells(host, 16.0f, 8.0f, 3.0f, cells, missing);
+        ET_CHECK(t, missing.empty());
+        ET_CHECK(t, cells == std::vector<CellCoord>({cell00, cell10}));
+        TerrainEdit::GatherBrushCells(host, 16.0f, 16.0f, 0.5f, cells, missing);
+        ET_CHECK(t, missing.empty());
+        ET_CHECK(t, cells == std::vector<CellCoord>(
+                                {CellCoord{0, 0}, CellCoord{1, 0}, CellCoord{0, 1}, CellCoord{1, 1}}));
+        TerrainEdit::GatherBrushCells(host, 8.0f, 8.0f, 3.0f, cells, missing);
+        ET_CHECK(t, missing.empty());
+        ET_CHECK(t, cells == std::vector<CellCoord>({cell00}));
+        TerrainEdit::GatherBrushCells(host, 8.0f, 8.0f, 0.0f, cells, missing);
+        ET_CHECK(t, cells.empty() && missing.empty());
+        TerrainEdit::GatherBrushCells(host, std::numeric_limits<float>::quiet_NaN(), 8.0f, 3.0f,
+                                      cells, missing);
+        ET_CHECK(t, cells.empty() && missing.empty());
+    }
+
+    // 2b) 角落四 cell 交界雕刻（环边缘）：四块全 pin，横纵边界副本逐位一致，取消全还原。
+    {
+        TerrainEditConfig cornerCfg;
+        cornerCfg.brush = BrushType::Raise;
+        cornerCfg.radius = 3.0f;
+        cornerCfg.strength = 2.0f;
+        TerrainEdit cornerEdit;
+        cornerEdit.SetConfig(cornerCfg);
+        const CellCoord cell01{0, 1};
+        const CellCoord cell11{1, 1};
+        TerrainRayHit cornerHit;
+        cornerHit.hit = true;
+        cornerHit.point = glm::vec3{16.0f, 0.0f, 16.0f};
+        cornerHit.cell = cell00;
+        cornerHit.height = 0.0f;
+        ET_CHECK(t, cornerEdit.BeginStroke(host, &terrain, cornerHit));
+        const std::vector<CellCoord> cornerCells{cell00, cell10, cell01, cell11};
+        ET_CHECK(t, cornerEdit.StrokePins() == cornerCells);
+        ET_CHECK(t, cornerEdit.CoverageCells() == cornerCells);
+        for (const CellCoord& coord : cornerCells) {
+            ET_CHECK(t, host.IsCellPinned(coord));
+        }
+        ET_CHECK(t, cornerEdit.ApplyStroke(host, &terrain, cornerHit, 0.5f));
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        bool seamMatch = true;
+        for (int row = 0; row < kTerrainTileGrid; ++row) {
+            const std::size_t rIdx =
+                static_cast<std::size_t>(row) * kTerrainTileGrid;
+            const float r00 = host.TerrainOf(cell00)->heights[rIdx + 16u];
+            const float l10 = host.TerrainOf(cell10)->heights[rIdx];
+            const float r01 = host.TerrainOf(cell01)->heights[rIdx + 16u];
+            const float l11 = host.TerrainOf(cell11)->heights[rIdx];
+            if (!SameFloatBits(r00, l10) || !SameFloatBits(r01, l11)) {
+                seamMatch = false;
+            }
+        }
+        for (int col = 0; col < kTerrainTileGrid; ++col) {
+            const float t00 = host.TerrainOf(cell00)->heights[16u * kTerrainTileGrid +
+                                                                 static_cast<std::size_t>(col)];
+            const float b01 = host.TerrainOf(cell01)->heights[static_cast<std::size_t>(col)];
+            const float t10 = host.TerrainOf(cell10)->heights[16u * kTerrainTileGrid +
+                                                                 static_cast<std::size_t>(col)];
+            const float b11 = host.TerrainOf(cell11)->heights[static_cast<std::size_t>(col)];
+            if (!SameFloatBits(t00, b01) || !SameFloatBits(t10, b11)) {
+                seamMatch = false;
+            }
+        }
+        ET_CHECK(t, seamMatch);
+        const float c00 = host.TerrainOf(cell00)->heights[16u * kTerrainTileGrid + 16u];
+        const float c10 = host.TerrainOf(cell10)->heights[16u * kTerrainTileGrid];
+        const float c01 = host.TerrainOf(cell01)->heights[16u];
+        const float c11 = host.TerrainOf(cell11)->heights[0u];
+        ET_CHECK(t, SameFloatBits(c00, c10) && SameFloatBits(c00, c01) &&
+                       SameFloatBits(c00, c11));
+        const float beforeCorner = originals[cell00].heights[16u * kTerrainTileGrid + 16u];
+        ET_CHECK(t, std::abs((c00 - beforeCorner) - 1.0f) < 1.0e-4f);
+        cornerEdit.CancelStroke(&host, &terrain);
+        ET_CHECK(t, !cornerEdit.IsStroking());
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        ET_CHECK(t, !host.IsCellPinned(cell00) && !host.IsCellPinned(cell10) &&
+                       !host.IsCellPinned(cell01) && !host.IsCellPinned(cell11));
+        bool cornerRestored = true;
+        for (const CellCoord& coord : cornerCells) {
+            if (!(*host.TerrainOf(coord) == originals[coord])) {
+                cornerRestored = false;
+            }
+        }
+        ET_CHECK(t, cornerRestored);
+    }
+
+    // 3) 取消 stroke：逐位还原、清 pin、不标脏、不入撤销栈。
+    TerrainEditConfig cfg;
+    cfg.brush = BrushType::Raise;
+    cfg.radius = 3.0f;
+    cfg.strength = 2.0f;
+    {
+        TerrainEdit edit;
+        edit.SetConfig(cfg);
+        TerrainRayHit hit;
+        hit.hit = true;
+        hit.point = glm::vec3{8.0f, 0.0f, 8.0f};
+        hit.cell = cell00;
+        hit.height = 0.0f;
+        ET_CHECK(t, edit.BeginStroke(host, &terrain, hit));
+        ET_CHECK(t, edit.IsStroking());
+        ET_CHECK(t, edit.StrokePins() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, edit.CoverageCells() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, edit.IsAvailable());
+        ET_CHECK(t, host.IsCellPinned(cell00));
+        ET_CHECK(t, edit.ApplyStroke(host, &terrain, hit, 0.1f));
+        ET_CHECK(t, !(*host.TerrainOf(cell00) == originals[cell00]));
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        edit.CancelStroke(&host, &terrain);
+        ET_CHECK(t, !edit.IsStroking());
+        ET_CHECK(t, edit.StrokePins().empty());
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        ET_CHECK(t, !host.IsCellPinned(cell00));
+        bool restored = true;
+        for (const CellCoord& coord : host.TerrainCells()) {
+            if (!(*host.TerrainOf(coord) == originals[coord])) {
+                restored = false;
+            }
+        }
+        ET_CHECK(t, restored);
+        terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+        ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    }
+
+    // 4) 跨边界抬升：覆盖 {(0,0),(1,0)}、写前不脏、边界副本逐位一致、半径外逐位不变。
+    const TerrainTileData before00 = originals[cell00];
+    const TerrainTileData before10 = originals[cell10];
+    bool originalBoundaryEqual = true;
+    for (int row = 0; row < kTerrainTileGrid; ++row) {
+        const std::size_t idx00 =
+            static_cast<std::size_t>(row) * kTerrainTileGrid + static_cast<std::size_t>(16);
+        const std::size_t idx10 = static_cast<std::size_t>(row) * kTerrainTileGrid;
+        if (!SameFloatBits(before00.heights[idx00], before10.heights[idx10])) {
+            originalBoundaryEqual = false;
+        }
+    }
+    ET_CHECK(t, originalBoundaryEqual);
+
+    TerrainEdit edit;
+    edit.SetConfig(cfg);
+    UndoStack undo;
+    TerrainRayHit boundaryHit;
+    boundaryHit.hit = true;
+    boundaryHit.point = glm::vec3{16.0f, 0.0f, 8.0f};
+    boundaryHit.cell = cell00;
+    boundaryHit.height = 0.0f;
+    ET_CHECK(t, edit.BeginStroke(host, &terrain, boundaryHit));
+    ET_CHECK(t, edit.StrokePins() == std::vector<CellCoord>({cell00, cell10}));
+    ET_CHECK(t, edit.CoverageCells() == std::vector<CellCoord>({cell00, cell10}));
+    ET_CHECK(t, host.IsCellPinned(cell00) && host.IsCellPinned(cell10));
+    ET_CHECK(t, edit.MissingCells().empty());
+    ET_CHECK(t, edit.ApplyStroke(host, &terrain, boundaryHit, 0.5f));
+    ET_CHECK(t, host.TerrainDirtyCells().empty());
+    {
+        const TerrainTileData& cur00 = *host.TerrainOf(cell00);
+        const TerrainTileData& cur10 = *host.TerrainOf(cell10);
+        bool allMatch = true;
+        bool outsideUnchanged = true;
+        for (const CellCoord& coord : {cell00, cell10}) {
+            const TerrainTileData& src = originals[coord];
+            const TerrainTileData& cur = *host.TerrainOf(coord);
+            for (int row = 0; row < kTerrainTileGrid; ++row) {
+                for (int col = 0; col < kTerrainTileGrid; ++col) {
+                    const int gx = coord.x * kTerrainCellQuads + col;
+                    const int gy = coord.y * kTerrainCellQuads + row;
+                    const float dx = static_cast<float>(gx) - 16.0f;
+                    const float dz = static_cast<float>(gy) - 8.0f;
+                    const float distSq = dx * dx + dz * dz;
+                    const std::size_t idx =
+                        static_cast<std::size_t>(row) * kTerrainTileGrid +
+                        static_cast<std::size_t>(col);
+                    float expected = src.heights[idx];
+                    if (distSq <= 3.0f * 3.0f) {
+                        const float falloff =
+                            TerrainBrushFalloff(std::sqrt(distSq), 3.0f);
+                        expected = ApplyTerrainBrushToHeight(
+                            BrushType::Raise, expected, 0.0f, falloff, 2.0f, 0.5f, 0.0f);
+                    } else if (!SameFloatBits(cur.heights[idx], src.heights[idx])) {
+                        outsideUnchanged = false;
+                    }
+                    if (!SameFloatBits(cur.heights[idx], expected)) {
+                        allMatch = false;
+                    }
+                }
+            }
+            ET_CHECK(t, cur.weights == src.weights && cur.layers == src.layers &&
+                           cur.layerCount == src.layerCount && cur.tint == src.tint &&
+                           cur.receiveLight == src.receiveLight);
+        }
+        ET_CHECK(t, allMatch);
+        ET_CHECK(t, outsideUnchanged);
+        // 半径边界（距离恰为 radius，falloff=0）逐位不变。
+        ET_CHECK(t, SameFloatBits(cur00.heights[8u * kTerrainTileGrid + 13u],
+                                  before00.heights[8u * kTerrainTileGrid + 13u]));
+        // 边界重复顶点每行逐位相等，中心顶点 +1。
+        for (int row = 0; row < kTerrainTileGrid; ++row) {
+            const std::size_t idx00 =
+                static_cast<std::size_t>(row) * kTerrainTileGrid + 16u;
+            const std::size_t idx10 = static_cast<std::size_t>(row) * kTerrainTileGrid;
+            ET_CHECK(t, SameFloatBits(cur00.heights[idx00], cur10.heights[idx10]));
+        }
+        const float h0 = before00.heights[8u * kTerrainTileGrid + 16u];
+        const float h1 = cur00.heights[8u * kTerrainTileGrid + 16u];
+        ET_CHECK(t, std::abs((h1 - h0) - 1.0f) < 1.0e-4f);
+        ET_CHECK(t, SameFloatBits(h1, cur10.heights[8u * kTerrainTileGrid]));
+        bool othersUnchanged = true;
+        for (const CellCoord& coord : host.TerrainCells()) {
+            if (coord == cell00 || coord == cell10) {
+                continue;
+            }
+            if (!(*host.TerrainOf(coord) == originals[coord])) {
+                othersUnchanged = false;
+            }
+        }
+        ET_CHECK(t, othersUnchanged);
+    }
+
+    // 5) 提交：自定义命令入栈 + 标记地形脏 + pin 保留，其余 cell 不脏。
+    ET_CHECK(t, edit.EndStroke(host, &terrain, &undo));
+    ET_CHECK(t, !edit.IsStroking());
+    ET_CHECK(t, edit.StrokePins().empty());
+    ET_CHECK(t, undo.UndoDepth() == 1u);
+    ET_CHECK(t, undo.IsDirty());
+    ET_CHECK(t, undo.UndoName() != nullptr && std::string(undo.UndoName()) == "地形抬升");
+    ET_CHECK(t, host.TerrainDirtyCells() ==
+                   std::vector<CellCoord>({cell00, cell10}));
+    ET_CHECK(t, host.DirtyCells().empty());
+    ET_CHECK(t, host.IsCellPinned(cell00) && host.IsCellPinned(cell10));
+    ET_CHECK(t, !host.IsCellPinned(CellCoord{0, 1}));
+    const TerrainTileData after00 = *host.TerrainOf(cell00);
+    const TerrainTileData after10 = *host.TerrainOf(cell10);
+    ET_CHECK(t, !(after00 == before00));
+    ET_CHECK(t, !(after10 == before10));
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+
+    // 6) 撤销/重做：逐 tile 全量还原一致（含边界副本）。
+    ET_CHECK(t, undo.Undo());
+    ET_CHECK(t, undo.RedoDepth() == 1u);
+    ET_CHECK(t, undo.RedoName() != nullptr && std::string(undo.RedoName()) == "地形抬升");
+    ET_CHECK(t, *host.TerrainOf(cell00) == before00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == before10);
+    for (int row = 0; row < kTerrainTileGrid; ++row) {
+        const std::size_t idx00 = static_cast<std::size_t>(row) * kTerrainTileGrid + 16u;
+        const std::size_t idx10 = static_cast<std::size_t>(row) * kTerrainTileGrid;
+        ET_CHECK(t, SameFloatBits(host.TerrainOf(cell00)->heights[idx00],
+                                  host.TerrainOf(cell10)->heights[idx10]));
+    }
+    ET_CHECK(t, host.TerrainDirtyCells() ==
+                   std::vector<CellCoord>({cell00, cell10}));
+    ET_CHECK(t, undo.Redo());
+    ET_CHECK(t, *host.TerrainOf(cell00) == after00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == after10);
+    for (int row = 0; row < kTerrainTileGrid; ++row) {
+        const std::size_t idx00 = static_cast<std::size_t>(row) * kTerrainTileGrid + 16u;
+        const std::size_t idx10 = static_cast<std::size_t>(row) * kTerrainTileGrid;
+        ET_CHECK(t, SameFloatBits(host.TerrainOf(cell00)->heights[idx00],
+                                  host.TerrainOf(cell10)->heights[idx10]));
+    }
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+
+    // 7) 结构重建（整场快照重载 → OnSceneRebuilt 钩子）：未保存脏 tile/脏 pin 与
+    //    TerrainSystem 运行态保留；结构撤销后地形撤销/重做仍逐位正确。
+    {
+        const TerrainSystem::TerrainStats beforeStats = terrain.Stats();
+        ET_CHECK(t, beforeStats.residentTiles == 16);
+        const std::string snapshot = SceneSerializer::SaveToString(scene, true);
+        ET_CHECK(t, !snapshot.empty());
+        ET_CHECK(t, SceneSerializer::LoadFromString(scene, snapshot, &error));
+        ET_CHECK(t, error.empty());
+        scene.RefreshTransforms();
+        host.OnSceneRebuilt();
+        ET_CHECK(t, host.TerrainCells().size() == 16u);
+        ET_CHECK(t, *host.TerrainOf(cell00) == after00);
+        ET_CHECK(t, *host.TerrainOf(cell10) == after10);
+        ET_CHECK(t, host.IsTerrainDirty(cell00) && host.IsTerrainDirty(cell10));
+        ET_CHECK(t, host.IsCellPinned(cell00) && host.IsCellPinned(cell10));
+        ET_CHECK(t, !terrain.TerrainEntityOf(cell00).IsNull());
+        float sampled = 0.0f;
+        float expected = 0.0f;
+        ET_CHECK(t, host.TerrainOf(cell00)->SampleHeight(15.5f, 8.0f, expected));
+        ET_CHECK(t, terrain.SampleHeight(15.5f, 8.0f, sampled));
+        ET_CHECK(t, SameFloatBits(sampled, expected));
+        const TerrainSystem::TerrainStats afterReload = terrain.Stats();
+        ET_CHECK(t, afterReload.residentTiles == 16);
+        terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+        ET_CHECK(t, terrain.IsSettled());
+        ET_CHECK(t, terrain.Stats().submittedRebuilds == beforeStats.submittedRebuilds);
+        ET_CHECK(t, terrain.Stats().residentTiles == 16);
+    }
+    ET_CHECK(t, undo.Undo());
+    ET_CHECK(t, *host.TerrainOf(cell00) == before00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == before10);
+    ET_CHECK(t, host.IsTerrainDirty(cell00) && host.IsTerrainDirty(cell10));
+    {
+        float sampled = 0.0f;
+        float expected = 0.0f;
+        ET_CHECK(t, host.TerrainOf(cell10)->SampleHeight(16.5f, 8.0f, expected));
+        ET_CHECK(t, terrain.SampleHeight(16.5f, 8.0f, sampled));
+        ET_CHECK(t, SameFloatBits(sampled, expected));
+    }
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, undo.Redo());
+    ET_CHECK(t, *host.TerrainOf(cell00) == after00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == after10);
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+
+    // 8) 保存后清脏/解 pin，重开逐位一致且 tile mesh 数据一致（rendercheck 往返基础）。
+    ET_CHECK(t, host.Save(&error));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, host.TerrainDirtyCells().empty());
+    ET_CHECK(t, host.DirtyCells().empty());
+    ET_CHECK(t, !host.IsCellPinned(cell00) && !host.IsCellPinned(cell10));
+    ET_CHECK(t, *host.TerrainOf(cell00) == after00);
+    {
+        Scene scene2("terrain_edit_reopen");
+        WorldHost host2;
+        ET_CHECK(t, host2.Open(indexPath, scene2, nullptr));
+        ET_CHECK(t, Settle(host2, glm::vec3{0.0f, 0.0f, 0.0f}));
+        ET_CHECK(t, host2.TerrainCells().size() == 16u);
+        ET_CHECK(t, host2.TerrainDirtyCells().empty());
+        const TerrainTileData* r00 = host2.TerrainOf(cell00);
+        const TerrainTileData* r10 = host2.TerrainOf(cell10);
+        ET_CHECK(t, r00 != nullptr && *r00 == after00);
+        ET_CHECK(t, r10 != nullptr && *r10 == after10);
+        if (r00 != nullptr && r10 != nullptr) {
+            for (int row = 0; row < kTerrainTileGrid; ++row) {
+                const std::size_t idx00 =
+                    static_cast<std::size_t>(row) * kTerrainTileGrid + 16u;
+                const std::size_t idx10 = static_cast<std::size_t>(row) * kTerrainTileGrid;
+                ET_CHECK(t, SameFloatBits(r00->heights[idx00], r10->heights[idx10]));
+            }
+            bool allReloadMatch = true;
+            for (const CellCoord& coord : host2.TerrainCells()) {
+                if (coord == cell00 || coord == cell10) {
+                    continue;
+                }
+                if (!(*host2.TerrainOf(coord) == originals[coord])) {
+                    allReloadMatch = false;
+                }
+            }
+            ET_CHECK(t, allReloadMatch);
+            for (const CellCoord& coord : {cell00, cell10}) {
+                const MeshData meshA = MakeTerrainTileMeshData(*host.TerrainOf(coord));
+                const MeshData meshB = MakeTerrainTileMeshData(*host2.TerrainOf(coord));
+                ET_CHECK(t, meshA.vertices.size() == meshB.vertices.size());
+                ET_CHECK(t, meshA.indices.size() == meshB.indices.size());
+                ET_CHECK(t, meshA.vertices.size() == kTerrainTileVertices);
+                ET_CHECK(t, std::memcmp(meshA.vertices.data(), meshB.vertices.data(),
+                                        meshA.vertices.size() * sizeof(MeshVertex)) == 0);
+                ET_CHECK(t, std::memcmp(meshA.indices.data(), meshB.indices.data(),
+                                        meshA.indices.size() * sizeof(u32)) == 0);
+            }
+        }
+        ET_CHECK(t, RendererMatchesTile(FindByName(scene2, "terrain_0_0"), after00));
+        ET_CHECK(t, RendererMatchesTile(FindByName(scene2, "terrain_1_0"), after10));
+        host2.Close();
+    }
+    undo.Clear();
+    terrain.Unbind();
+    host.Close();
+    CleanTempDir();
+}
+
+// ---- M17.3 未驻留覆盖不足（浅驻留）：笔刷变灰/原因/拒绝起始 + Update 状态机 ----
+
+void TestTerrainEditStreamingCoverage(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats packStats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_edit_stream", kTempDir,
+                                     &packStats, &error, true));
+    ET_CHECK(t, error.empty());
+    const std::string indexPath = kTempDir + "/terrain_edit_stream.world";
+
+    StreamConfig streamCfg;
+    streamCfg.loadRadius = 0;
+    streamCfg.unloadRadius = 0;
+    streamCfg.unloadDelaySec = 0.0f;
+    Scene scene("terrain_edit_stream");
+    WorldHost host(streamCfg);
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, host.TerrainCells().size() == 1u);
+    const CellCoord cell00{0, 0};
+    const CellCoord cell10{1, 0};
+    const TerrainTileData* initialTile = host.TerrainOf(cell00);
+    ET_CHECK(t, initialTile != nullptr);
+    if (initialTile == nullptr) {
+        host.Close();
+        CleanTempDir();
+        return;
+    }
+    const TerrainTileData original = *initialTile;
+
+    TerrainSystem terrain;
+    terrain.Bind(host, scene, nullptr);
+    terrain.SetForceLod0(true);
+    terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
+    ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
+
+    TerrainEdit edit;
+    TerrainEditConfig cfg;
+    cfg.brush = BrushType::Raise;
+    cfg.radius = 3.0f;
+    cfg.strength = 2.0f;
+    edit.SetConfig(cfg);
+    edit.SetEnabled(true);
+    UndoStack undo;
+
+    auto makeDownRay = [](float x, float z) {
+        TerrainEditInput in;
+        in.dt = 1.0f / 60.0f;
+        in.worldMode = true;
+        in.editable = true;
+        in.view3D = true;
+        in.pointerInView = true;
+        in.hasRay = true;
+        in.rayOrigin = glm::vec3{x, 50.0f, z};
+        in.rayDir = glm::vec3{0.0f, -1.0f, 0.0f};
+        return in;
+    };
+
+    // 1) 半径覆盖到未驻留邻 cell(1,0)：悬停可用=false，原因含缺失 cell；按下不启动。
+    {
+        TerrainEditInput in = makeDownRay(15.5f, 8.0f);
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, edit.HoverHit().hit);
+        ET_CHECK(t, edit.HoverHit().cell == cell00);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason().find("(1, 0)") != std::string::npos);
+        ET_CHECK(t, edit.UnavailableReason().find("未驻留") != std::string::npos);
+        ET_CHECK(t, edit.CoverageCells() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, edit.MissingCells() == std::vector<CellCoord>({cell10}));
+        in.primaryPressed = true;
+        in.primaryDown = true;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsStroking());
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, *host.TerrainOf(cell00) == original);
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        ET_CHECK(t, undo.UndoDepth() == 0u);
+        TerrainRayHit direct;
+        direct.hit = true;
+        direct.point = glm::vec3{15.5f, 0.0f, 8.0f};
+        direct.cell = cell00;
+        direct.height = 0.0f;
+        ET_CHECK(t, !edit.BeginStroke(host, &terrain, direct));
+        ET_CHECK(t, !edit.IsStroking());
+    }
+
+    // 2) 中心可用：按下开始 → Alt 取消逐位还原/清 pin；按下松开立即提交入撤销栈。
+    {
+        TerrainEditInput in = makeDownRay(8.0f, 8.0f);
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason().empty());
+        ET_CHECK(t, edit.HoverHit().cell == cell00);
+        ET_CHECK(t, edit.CoverageCells() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, edit.MissingCells().empty());
+
+        const TerrainTileData beforeCenter = *host.TerrainOf(cell00);
+        in.primaryPressed = true;
+        in.primaryDown = true;
+        in.dt = 0.016f;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, edit.IsStroking());
+        ET_CHECK(t, edit.StrokePins() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, host.IsCellPinned(cell00));
+        ET_CHECK(t, !(*host.TerrainOf(cell00) == beforeCenter));
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        ET_CHECK(t, undo.UndoDepth() == 0u);
+
+        in.primaryPressed = false;
+        in.altHeld = true;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsStroking());
+        ET_CHECK(t, edit.StrokePins().empty());
+        ET_CHECK(t, *host.TerrainOf(cell00) == beforeCenter);
+        ET_CHECK(t, host.TerrainDirtyCells().empty());
+        ET_CHECK(t, !host.IsCellPinned(cell00));
+        ET_CHECK(t, undo.UndoDepth() == 0u);
+
+        in.altHeld = false;
+        in.primaryPressed = true;
+        in.primaryDown = false;
+        in.dt = 1.0f / 60.0f;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsStroking());
+        ET_CHECK(t, host.TerrainDirtyCells() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, host.IsCellPinned(cell00));
+        ET_CHECK(t, undo.UndoDepth() == 1u);
+        ET_CHECK(t, undo.UndoName() != nullptr && std::string(undo.UndoName()) == "地形抬升");
+        const TerrainTileData committed = *host.TerrainOf(cell00);
+        ET_CHECK(t, !(committed == beforeCenter));
+        ET_CHECK(t, undo.Undo());
+        ET_CHECK(t, *host.TerrainOf(cell00) == beforeCenter);
+        ET_CHECK(t, host.TerrainDirtyCells() == std::vector<CellCoord>({cell00}));
+        ET_CHECK(t, undo.Redo());
+        ET_CHECK(t, *host.TerrainOf(cell00) == committed);
+    }
+
+    // 3) Update 状态机原因：未启用/非世界/播放/2D/不在视图/无射线/未命中。
+    {
+        TerrainEditInput base = makeDownRay(8.0f, 8.0f);
+        edit.SetEnabled(false);
+        edit.Update(&host, &terrain, &undo, base);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason().empty());
+        edit.SetEnabled(true);
+
+        TerrainEditInput in = base;
+        in.worldMode = false;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason() == "未进入世界模式");
+        in = base;
+        in.editable = false;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason() == "播放中不可雕刻");
+        in = base;
+        in.view3D = false;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason() == "地形雕刻需切换到 3D 视图");
+        in = base;
+        in.pointerInView = false;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason() == "指针不在场景视图内");
+        in = base;
+        in.hasRay = false;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason() == "无法生成相机射线");
+        in = base;
+        in.rayOrigin = glm::vec3{1000.0f, 50.0f, 1000.0f};
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, !edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason() == "指针未命中已驻留地形");
+        in = base;
+        edit.Update(&host, &terrain, &undo, in);
+        ET_CHECK(t, edit.IsAvailable());
+        ET_CHECK(t, edit.UnavailableReason().empty());
+    }
+
+    edit.ResetRuntime();
+    edit.SetEnabled(false);
+    undo.Clear();
+    terrain.Unbind();
+    host.Close();
+    CleanTempDir();
+}
+
+
+// ---- M17.4 绘制层笔刷：权重软边归一化 / 跨 tile 一致 / 撤销重做取消 / 4 层上限 ----
+
+void TestTerrainPaintLayerWeights(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats packStats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_paint", kTempDir,
+                                     &packStats, &error, true));
+    ET_CHECK(t, error.empty());
+    const std::string indexPath = kTempDir + "/terrain_paint.world";
+
+    Scene scene("terrain_paint");
+    WorldHost host;
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, host.TerrainCells().size() == 16u);
+    const CellCoord cell00{0, 0};
+    const CellCoord cell10{1, 0};
+    const TerrainTileData* initial00 = host.TerrainOf(cell00);
+    const TerrainTileData* initial10 = host.TerrainOf(cell10);
+    ET_CHECK(t, initial00 != nullptr && initial10 != nullptr);
+    if (initial00 == nullptr || initial10 == nullptr) {
+        host.Close();
+        CleanTempDir();
+        return;
+    }
+    const TerrainTileData before00 = *initial00;
+    const TerrainTileData before10 = *initial10;
+    std::map<CellCoord, TerrainTileData> originals;
+    for (const CellCoord& coord : host.TerrainCells()) {
+        originals.emplace(coord, *host.TerrainOf(coord));
+    }
+    ET_CHECK(t, before00.layerCount == 1u && before10.layerCount == 1u);
+    ET_CHECK(t, std::string(TerrainBrushTypeName(BrushType::PaintLayer)) == "绘制层");
+
+    TerrainEdit edit;
+    TerrainEditConfig cfg;
+    cfg.brush = BrushType::PaintLayer;
+    cfg.radius = 3.0f;
+    cfg.strength = 2.0f;
+    cfg.layerIndex = 1;
+    edit.SetConfig(cfg);
+    ET_CHECK(t, edit.Config().brush == BrushType::PaintLayer);
+    ET_CHECK(t, edit.Config().layerIndex == 1);
+    cfg.layerIndex = 99;
+    edit.SetConfig(cfg);
+    ET_CHECK(t, edit.Config().layerIndex == 3);
+    cfg.layerIndex = -4;
+    edit.SetConfig(cfg);
+    ET_CHECK(t, edit.Config().layerIndex == 0);
+    edit.SetConfig(cfg = [] {
+        TerrainEditConfig c;
+        c.brush = BrushType::PaintLayer;
+        c.radius = 3.0f;
+        c.strength = 2.0f;
+        c.layerIndex = 1;
+        return c;
+    }());
+
+    TerrainRayHit hit;
+    hit.hit = true;
+    hit.point = glm::vec3{16.0f, 0.0f, 8.0f};
+    hit.cell = cell00;
+    hit.height = 0.0f;
+    UndoStack undo;
+
+    // 1) 跨边界绘制第 2 层（预览态）：软边权重、和恒 255、未用层 0、边界副本逐字节一致；取消还原。
+    ET_CHECK(t, edit.BeginStroke(host, nullptr, hit));
+    ET_CHECK(t, edit.StrokePins() == std::vector<CellCoord>({cell00, cell10}));
+    ET_CHECK(t, edit.ApplyStroke(host, nullptr, hit, 0.5f));
+    ET_CHECK(t, host.TerrainDirtyCells().empty());
+    {
+        const TerrainTileData& cur00 = *host.TerrainOf(cell00);
+        const TerrainTileData& cur10 = *host.TerrainOf(cell10);
+        ET_CHECK(t, cur00.layerCount == 2u && cur10.layerCount == 2u);
+        ET_CHECK(t, cur00.layers[1].uvScale > 0.0f && cur10.layers[1].uvScale > 0.0f);
+        ET_CHECK(t, std::memcmp(cur00.heights.data(), before00.heights.data(),
+                                sizeof(before00.heights)) == 0);
+        ET_CHECK(t, std::memcmp(cur10.heights.data(), before10.heights.data(),
+                                sizeof(before10.heights)) == 0);
+        bool sumsOk = true;
+        bool unusedOk = true;
+        bool outsideOk = true;
+        bool hasSoft = false;
+        for (const CellCoord& coord : {cell00, cell10}) {
+            const TerrainTileData& cur = *host.TerrainOf(coord);
+            const TerrainTileData& old = coord == cell00 ? before00 : before10;
+            for (int row = 0; row < kTerrainTileGrid; ++row) {
+                for (int col = 0; col < kTerrainTileGrid; ++col) {
+                    const int gx = coord.x * kTerrainCellQuads + col;
+                    const int gy = coord.y * kTerrainCellQuads + row;
+                    const float dx = static_cast<float>(gx) - 16.0f;
+                    const float dz = static_cast<float>(gy) - 8.0f;
+                    const std::size_t index =
+                        static_cast<std::size_t>(row) * kTerrainTileGrid +
+                        static_cast<std::size_t>(col);
+                    const u8 w0 = cur.weights[index * 4u + 0u];
+                    const u8 w1 = cur.weights[index * 4u + 1u];
+                    const u8 w2 = cur.weights[index * 4u + 2u];
+                    const u8 w3 = cur.weights[index * 4u + 3u];
+                    if (static_cast<int>(w0) + static_cast<int>(w1) + static_cast<int>(w2) +
+                            static_cast<int>(w3) != 255) {
+                        sumsOk = false;
+                    }
+                    if (w2 != 0u || w3 != 0u) {
+                        unusedOk = false;
+                    }
+                    if (dx * dx + dz * dz > 3.0f * 3.0f &&
+                        std::memcmp(&cur.weights[index * 4u], &old.weights[index * 4u], 4u) != 0) {
+                        outsideOk = false;
+                    }
+                    if (w1 > 0u && w1 < 255u) {
+                        hasSoft = true;
+                    }
+                }
+            }
+        }
+        ET_CHECK(t, sumsOk);
+        ET_CHECK(t, unusedOk);
+        ET_CHECK(t, outsideOk);
+        ET_CHECK(t, hasSoft);
+        // 边界 (16,8) 中心：alpha = 2*0.5 = 1 → 第 2 层满权重。
+        const std::size_t r00 = 8u * kTerrainTileGrid + 16u;
+        const std::size_t r10 = 8u * kTerrainTileGrid;
+        ET_CHECK(t, cur00.weights[r00 * 4u + 1u] == 255u && cur00.weights[r00 * 4u + 0u] == 0u);
+        ET_CHECK(t, cur10.weights[r10 * 4u + 1u] == 255u && cur10.weights[r10 * 4u + 0u] == 0u);
+        bool boundaryWeightsEqual = true;
+        for (int row = 0; row < kTerrainTileGrid; ++row) {
+            const std::size_t idx00 = static_cast<std::size_t>(row) * kTerrainTileGrid + 16u;
+            const std::size_t idx10 = static_cast<std::size_t>(row) * kTerrainTileGrid;
+            if (std::memcmp(&cur00.weights[idx00 * 4u], &cur10.weights[idx10 * 4u], 4u) != 0) {
+                boundaryWeightsEqual = false;
+            }
+        }
+        ET_CHECK(t, boundaryWeightsEqual);
+        bool othersUnchanged = true;
+        for (const auto& [coord, tile] : originals) {
+            if (coord == cell00 || coord == cell10) {
+                continue;
+            }
+            if (!(*host.TerrainOf(coord) == tile)) {
+                othersUnchanged = false;
+            }
+        }
+        ET_CHECK(t, othersUnchanged);
+        ET_CHECK(t, RendererMatchesTile(FindByName(scene, "terrain_0_0"), cur00));
+        ET_CHECK(t, RendererMatchesTile(FindByName(scene, "terrain_1_0"), cur10));
+    }
+    edit.CancelStroke(&host, nullptr);
+    ET_CHECK(t, !edit.IsStroking());
+    ET_CHECK(t, edit.StrokePins().empty());
+    ET_CHECK(t, *host.TerrainOf(cell00) == before00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == before10);
+    ET_CHECK(t, host.TerrainOf(cell00)->layerCount == 1u);
+    ET_CHECK(t, host.TerrainDirtyCells().empty());
+    ET_CHECK(t, undo.UndoDepth() == 0u);
+
+    // 2) 正式提交 + 撤销/重做：TileChange 同时携带 heights/weights/layerCount。
+    ET_CHECK(t, edit.BeginStroke(host, nullptr, hit));
+    ET_CHECK(t, edit.ApplyStroke(host, nullptr, hit, 0.5f));
+    const TerrainTileData painted00 = *host.TerrainOf(cell00);
+    const TerrainTileData painted10 = *host.TerrainOf(cell10);
+    ET_CHECK(t, edit.EndStroke(host, nullptr, &undo));
+    ET_CHECK(t, undo.UndoDepth() == 1u);
+    ET_CHECK(t, undo.UndoName() != nullptr && std::string(undo.UndoName()) == "地形绘制层");
+    ET_CHECK(t, host.TerrainDirtyCells() == std::vector<CellCoord>({cell00, cell10}));
+    ET_CHECK(t, *host.TerrainOf(cell00) == painted00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == painted10);
+
+    ET_CHECK(t, undo.Undo());
+    ET_CHECK(t, *host.TerrainOf(cell00) == before00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == before10);
+    ET_CHECK(t, host.TerrainOf(cell00)->layerCount == 1u);
+    ET_CHECK(t, host.TerrainOf(cell00)->weights == before00.weights);
+    ET_CHECK(t, undo.Redo());
+    ET_CHECK(t, *host.TerrainOf(cell00) == painted00);
+    ET_CHECK(t, *host.TerrainOf(cell10) == painted10);
+    ET_CHECK(t, std::memcmp(host.TerrainOf(cell00)->weights.data(), painted00.weights.data(),
+                            kTerrainTileWeightBytes) == 0);
+
+    // 3) 4 层上限：绘制第 4 层自动扩到 layerCount=4，新层 uvScale 合法，权重和仍 255。
+    {
+        TerrainEdit layer4;
+        TerrainEditConfig cfg4 = cfg;
+        cfg4.layerIndex = 3;
+        cfg4.radius = 2.0f;
+        cfg4.strength = 4.0f;
+        layer4.SetConfig(cfg4);
+        TerrainRayHit hitCenter;
+        hitCenter.hit = true;
+        hitCenter.point = glm::vec3{8.0f, 0.0f, 8.0f};
+        hitCenter.cell = cell00;
+        hitCenter.height = 0.0f;
+        UndoStack undo4;
+        ET_CHECK(t, layer4.BeginStroke(host, nullptr, hitCenter));
+        ET_CHECK(t, layer4.ApplyStroke(host, nullptr, hitCenter, 0.5f));
+        ET_CHECK(t, layer4.EndStroke(host, nullptr, &undo4));
+        ET_CHECK(t, undo4.UndoDepth() == 1u);
+        const TerrainTileData tile4 = *host.TerrainOf(cell00);
+        ET_CHECK(t, tile4.layerCount == 4u);
+        bool layersValid = true;
+        for (int i = 0; i < 4; ++i) {
+            if (!(tile4.layers[static_cast<std::size_t>(i)].uvScale > 0.0f)) {
+                layersValid = false;
+            }
+        }
+        ET_CHECK(t, layersValid);
+        bool sumsOk = true;
+        bool fourthUsed = false;
+        for (std::size_t v = 0; v < kTerrainTileVertices; ++v) {
+            const int sum = static_cast<int>(tile4.weights[v * 4u + 0u]) +
+                            static_cast<int>(tile4.weights[v * 4u + 1u]) +
+                            static_cast<int>(tile4.weights[v * 4u + 2u]) +
+                            static_cast<int>(tile4.weights[v * 4u + 3u]);
+            if (sum != 255) {
+                sumsOk = false;
+            }
+            if (tile4.weights[v * 4u + 3u] > 0u) {
+                fourthUsed = true;
+            }
+        }
+        ET_CHECK(t, sumsOk);
+        ET_CHECK(t, fourthUsed);
+        ET_CHECK(t, undo4.Undo());
+        ET_CHECK(t, *host.TerrainOf(cell00) == painted00);
+        ET_CHECK(t, undo4.Redo());
+        ET_CHECK(t, *host.TerrainOf(cell00) == tile4);
+        ET_CHECK(t, undo4.Undo());
+    }
+
+    // 4) 保存后重开：权重逐字节往返 + tile mesh 顶点权重一致。
+    ET_CHECK(t, host.Save(&error));
+    ET_CHECK(t, error.empty());
+    {
+        Scene scene2("terrain_paint_reopen");
+        WorldHost host2;
+        ET_CHECK(t, host2.Open(indexPath, scene2, nullptr));
+        ET_CHECK(t, Settle(host2, glm::vec3{0.0f, 0.0f, 0.0f}));
+        ET_CHECK(t, host2.TerrainOf(cell00) != nullptr && *host2.TerrainOf(cell00) == painted00);
+        ET_CHECK(t, host2.TerrainOf(cell10) != nullptr && *host2.TerrainOf(cell10) == painted10);
+        if (host2.TerrainOf(cell00) != nullptr) {
+            ET_CHECK(t, std::memcmp(host2.TerrainOf(cell00)->weights.data(),
+                                    painted00.weights.data(), kTerrainTileWeightBytes) == 0);
+            const MeshData mesh = MakeTerrainTileMeshData(*host2.TerrainOf(cell00));
+            bool meshWeightsOk = mesh.vertices.size() == kTerrainTileVertices;
+            for (std::size_t v = 0; v < mesh.vertices.size() && meshWeightsOk; ++v) {
+                const glm::u8vec4 expected{painted00.weights[v * 4u + 0u],
+                                           painted00.weights[v * 4u + 1u],
+                                           painted00.weights[v * 4u + 2u],
+                                           painted00.weights[v * 4u + 3u]};
+                if (mesh.vertices[v].weights != expected) {
+                    meshWeightsOk = false;
+                }
+            }
+            ET_CHECK(t, meshWeightsOk);
+        }
+        host2.Close();
+    }
+
+    undo.Clear();
+    host.Close();
+    CleanTempDir();
+}
+
+void TestHeightmapImportWorld(TestContext& t) {
+    CleanTempDir();
+    HeightmapImportOptions options;
+    options.heightScale = 12.0f;
+    options.layerTexturePaths[0] = "textures/terrain/checker_a.png";
+    options.layerTexturePaths[1] = "textures/terrain/checker_b.png";
+    options.layerUvScales = {8.0f, 4.0f, 8.0f, 8.0f};
+    options.centerOrigin = true;
+
+    HeightmapImportStats stats;
+    std::string error;
+    ET_CHECK(t, GenerateWorldFromHeightmap("textures/terrain/heightmap_256.png", "heightmap_test",
+                                           kTempDir, options, &stats, &error));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, stats.sourceWidth == 256 && stats.sourceHeight == 256);
+    ET_CHECK(t, stats.sampleGridX == 257 && stats.sampleGridY == 257);
+    ET_CHECK(t, stats.tilesX == 16 && stats.tilesY == 16 && stats.cells == 256);
+    ET_CHECK(t, std::isfinite(stats.minHeight) && std::isfinite(stats.maxHeight) &&
+                   stats.maxHeight > stats.minHeight);
+    ET_CHECK(t, stats.packageBytes > 0u);
+
+    WorldIndex index;
+    ET_CHECK(t, WorldIndex::Load(kTempDir + "/heightmap_test.world", index, &error));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, index.cells.size() == 256u);
+    ET_CHECK(t, index.name == "heightmap_test");
+
+    std::map<CellCoord, TerrainTileData> decodedTiles;
+    bool decodeOk = true;
+    bool materialOk = true;
+    bool weightsOk = true;
+    for (const WorldCellEntry& entry : index.cells) {
+        const auto bytes = FileSystem::ReadBinary(kTempDir + "/" + entry.package);
+        if (!bytes) {
+            decodeOk = false;
+            continue;
+        }
+        CellPackage package;
+        if (!CellPackage::Decode(*bytes, package)) {
+            decodeOk = false;
+            continue;
+        }
+        const CellSegment* segment = package.Find(CellSegmentType::Terrain);
+        TerrainTileData tile;
+        if (segment == nullptr || !DecodeTerrainTile(segment->payload, tile) ||
+            tile.cell != entry.coord) {
+            decodeOk = false;
+            continue;
+        }
+        if (tile.layerCount != 2u ||
+            tile.layers[0].texturePath != "textures/terrain/checker_a.png" ||
+            !SameFloatBits(tile.layers[0].uvScale, 8.0f) ||
+            tile.layers[1].texturePath != "textures/terrain/checker_b.png" ||
+            !SameFloatBits(tile.layers[1].uvScale, 4.0f)) {
+            materialOk = false;
+        }
+        for (std::size_t v = 0; v < kTerrainTileVertices; ++v) {
+            if (tile.weights[v * 4u + 0u] != 255u || tile.weights[v * 4u + 1u] != 0u ||
+                tile.weights[v * 4u + 2u] != 0u || tile.weights[v * 4u + 3u] != 0u) {
+                weightsOk = false;
+            }
+        }
+        decodedTiles.emplace(entry.coord, tile);
+    }
+    ET_CHECK(t, decodeOk);
+    ET_CHECK(t, decodedTiles.size() == 256u);
+    ET_CHECK(t, materialOk);
+    ET_CHECK(t, weightsOk);
+    ET_CHECK(t, decodedTiles.contains(CellCoord{-8, -8}) &&
+                   decodedTiles.contains(CellCoord{7, 7}));
+
+    // 所有相邻 tile 边界高度逐位一致（横缝 + 纵缝 + 四角共享点）。
+    bool seamsOk = true;
+    for (int y = -8; y <= 7 && seamsOk; ++y) {
+        for (int x = -8; x <= 7 && seamsOk; ++x) {
+            const auto it = decodedTiles.find(CellCoord{x, y});
+            if (it == decodedTiles.end()) {
+                seamsOk = false;
+                break;
+            }
+            const TerrainTileData& tile = it->second;
+            if (x < 7) {
+                const TerrainTileData& right = decodedTiles.at(CellCoord{x + 1, y});
+                for (int row = 0; row < kTerrainTileGrid; ++row) {
+                    if (!SameFloatBits(
+                            tile.heights[static_cast<std::size_t>(row) * kTerrainTileGrid + 16u],
+                            right.heights[static_cast<std::size_t>(row) * kTerrainTileGrid])) {
+                        seamsOk = false;
+                        break;
+                    }
+                }
+            }
+            if (y < 7) {
+                const TerrainTileData& down = decodedTiles.at(CellCoord{x, y + 1});
+                for (int col = 0; col < kTerrainTileGrid; ++col) {
+                    if (!SameFloatBits(
+                            tile.heights[16u * kTerrainTileGrid + static_cast<std::size_t>(col)],
+                            down.heights[static_cast<std::size_t>(col)])) {
+                        seamsOk = false;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    ET_CHECK(t, seamsOk);
+
+    // 目标已存在时拒绝覆盖；缺失/非 16bit 图像失败且给出 error。
+    std::string guardError;
+    ET_CHECK(t, !GenerateWorldFromHeightmap("textures/terrain/heightmap_256.png", "heightmap_test",
+                                            kTempDir, options, nullptr, &guardError));
+    ET_CHECK(t, !guardError.empty());
+    std::string badError;
+    ET_CHECK(t, !GenerateWorldFromHeightmap("textures/terrain/__missing__.png", "bad_missing",
+                                            kTempDir, options, nullptr, &badError));
+    ET_CHECK(t, !badError.empty());
+    badError.clear();
+    ET_CHECK(t, !GenerateWorldFromHeightmap("textures/terrain/checker_a.png", "bad_8bit", kTempDir,
+                                            options, nullptr, &badError));
+    ET_CHECK(t, !badError.empty());
+
+    // 流送打开：居中锚点挂载 cell(0,0)，材质/权重/层信息同步到 MeshRenderer。
+    {
+        StreamConfig streamCfg;
+        streamCfg.loadRadius = 0;
+        streamCfg.unloadRadius = 0;
+        streamCfg.unloadDelaySec = 0.0f;
+        Scene scene("heightmap_stream");
+        WorldHost host(streamCfg);
+        ET_CHECK(t, host.Open(kTempDir + "/heightmap_test.world", scene, nullptr));
+        ET_CHECK(t, Settle(host, glm::vec3{0.0f, 0.0f, 0.0f}));
+        const CellCoord cell{0, 0};
+        const TerrainTileData* tile = host.TerrainOf(cell);
+        ET_CHECK(t, tile != nullptr);
+        if (tile != nullptr) {
+            ET_CHECK(t, *tile == decodedTiles.at(cell));
+            ET_CHECK(t, RendererMatchesTile(FindByName(scene, "terrain_0_0"), *tile));
+        }
+        host.Close();
+    }
+
+    CleanTempDir();
+}
+
+// ---- M17.5 世界地形碰撞接线与播放生命周期 --------------------------------------
+
+void TestTerrainPhysicsCollision(TestContext& t) {
+    CleanTempDir();
+    std::string error;
+    WorldPackStats packStats;
+    ET_CHECK(t, PackSceneFileToWorld("scenes/demo_lighting.scene", "terrain_phys", kTempDir,
+                                     &packStats, &error, true));
+    ET_CHECK(t, error.empty());
+    ET_CHECK(t, packStats.terrainCells == 16);
+    const std::string indexPath = kTempDir + "/terrain_phys.world";
+
+    Scene scene("terrain_phys");
+    WorldHost host;
+    ET_CHECK(t, host.Open(indexPath, scene, nullptr));
+    ET_CHECK(t, Settle(host, glm::vec3{0.0f, 0.0f, 0.0f}));
+    ET_CHECK(t, host.TerrainCells().size() == 16u);
+
+    TerrainSystem terrain;
+    terrain.Bind(host, scene, nullptr);
+
+    // 编辑态内部地形实体默认无碰撞体。
+    bool noPreColliders = true;
+    for (const CellCoord& coord : host.TerrainCells()) {
+        Entity* entity = scene.Find(terrain.TerrainEntityOf(coord));
+        if (entity != nullptr && entity->Get<Collider3D>() != nullptr) {
+            noPreColliders = false;
+        }
+    }
+    ET_CHECK(t, noPreColliders);
+
+    // SyncTerrainColliders：每个驻留 tile 挂接全分辨率 concave_mesh（世界坐标）。
+    ET_CHECK(t, terrain.SyncTerrainColliders() == 16);
+    bool colliderDataOk = true;
+    for (const CellCoord& coord : host.TerrainCells()) {
+        const TerrainTileData* tile = host.TerrainOf(coord);
+        Entity* entity = scene.Find(terrain.TerrainEntityOf(coord));
+        Collider3D* collider = entity != nullptr ? entity->Get<Collider3D>() : nullptr;
+        if (tile == nullptr || collider == nullptr) {
+            colliderDataOk = false;
+            continue;
+        }
+        const TerrainCollisionMesh expected = BuildTerrainCollisionMesh(*tile);
+        if (collider->shape != ShapeType3D::ConcaveMesh || collider->isTrigger ||
+            collider->offset != glm::vec3{0.0f, 0.0f, 0.0f} ||
+            collider->rotation != glm::quat{1.0f, 0.0f, 0.0f, 0.0f} ||
+            collider->meshVertices != expected.vertices ||
+            collider->meshIndices != expected.indices ||
+            collider->meshVertices.size() != kTerrainTileVertices ||
+            collider->meshIndices.size() != 512u * 3u) {
+            colliderDataOk = false;
+        }
+    }
+    ET_CHECK(t, colliderDataOk);
+
+    // 幂等：同数据不重写；被篡改后同步会修复。
+    Entity* centerEntity = scene.Find(terrain.TerrainEntityOf(CellCoord{0, 0}));
+    Collider3D* centerCollider =
+        centerEntity != nullptr ? centerEntity->Get<Collider3D>() : nullptr;
+    ET_CHECK(t, centerCollider != nullptr);
+    const glm::vec3* storedVertexData =
+        centerCollider != nullptr ? centerCollider->meshVertices.data() : nullptr;
+    ET_CHECK(t, terrain.SyncTerrainColliders() == 16);
+    if (centerCollider != nullptr) {
+        ET_CHECK(t, centerCollider->meshVertices.data() == storedVertexData);
+        centerCollider->shape = ShapeType3D::Box;
+        centerCollider->meshVertices.clear();
+        centerCollider->meshIndices.clear();
+    }
+    ET_CHECK(t, terrain.SyncTerrainColliders() == 16);
+    ET_CHECK(t, centerCollider != nullptr &&
+                   centerCollider->shape == ShapeType3D::ConcaveMesh &&
+                   centerCollider->meshVertices.size() == kTerrainTileVertices &&
+                   centerCollider->meshIndices.size() == 512u * 3u);
+
+    // 上面的编辑态挂接/修复仅用于验证同步语义；真实播放入口在快照之后才挂碰撞，
+    // 这里先清掉编辑态测试 collider，保证播放快照不含大网格。
+    for (const CellCoord& coord : host.TerrainCells()) {
+        Entity* entity = scene.Find(terrain.TerrainEntityOf(coord));
+        if (entity != nullptr) {
+            entity->Remove<Collider3D>();
+        }
+    }
+
+    // 播放入口：快照之后挂碰撞；播放中 Box 从地形 +5 m 落到地形上停住。
+    float groundY = 0.0f;
+    ET_CHECK(t, terrain.SampleHeight(2.0f, 2.0f, groundY));
+    Entity& cube = scene.CreateEntity("DropCube");
+    cube.transform.SetLocalPosition(glm::vec3{2.0f, groundY + 5.0f, 2.0f});
+    auto& cubeBody = cube.Add<Rigidbody3D>();
+    cubeBody.type = Rigidbody3D::Type::Dynamic;
+    cubeBody.gravityScale = 1.0f;
+    auto& cubeCollider = cube.Add<Collider3D>();
+    cubeCollider.shape = ShapeType3D::Box;
+    cubeCollider.size = glm::vec3{0.8f, 0.8f, 0.8f};
+    cubeCollider.friction = 0.5f;
+    cubeCollider.restitution = 0.05f;
+    cubeCollider.density = 1.0f;
+
+    Selection selection;
+    UndoStack undo;
+    PlayModeController play;
+    ET_CHECK(t, play.Play(scene, selection, undo));
+    host.SetFrozen(true);
+    host.SyncSelectionPins(selection.All());
+
+    PhysicsSettings3D settings{};
+    settings.fixedDt = 1.0f / 60.0f;
+    settings.maxSubSteps = 5;
+    auto physicsWorld = CreatePhysicsWorld3D(settings);
+    ET_CHECK(t, physicsWorld != nullptr);
+    auto characterBridge =
+        physicsWorld != nullptr ? CreatePhysicsCharacterBridge3D(physicsWorld.get()) : nullptr;
+    ET_CHECK(t, characterBridge != nullptr);
+    std::unique_ptr<PhysicsSystem3D> physicsSystem;
+    if (physicsWorld != nullptr) {
+        physicsSystem = std::make_unique<PhysicsSystem3D>(physicsWorld.get(), settings,
+                                                          characterBridge.get());
+        scene.AddPhysicsSystem(physicsSystem.get());
+    }
+    // 快照之后再挂地形碰撞（与 EditorActions::PlayStart 一致）。
+    ET_CHECK(t, terrain.SyncTerrainColliders() == 16);
+
+    float yAt240 = 0.0f;
+    for (int i = 0; i < 300; ++i) {
+        scene.Update(1.0f / 60.0f);
+        if (i == 239) {
+            Entity* cubePlaying = FindByName(scene, "DropCube");
+            if (cubePlaying != nullptr) {
+                yAt240 = cubePlaying->transform.WorldPosition3D().y;
+            }
+        }
+    }
+    ET_CHECK(t, physicsSystem != nullptr && physicsSystem->BindingCount() == 17u);
+    Entity* cubePlaying = FindByName(scene, "DropCube");
+    ET_CHECK(t, cubePlaying != nullptr);
+    if (cubePlaying != nullptr) {
+        const glm::vec3 pos = cubePlaying->transform.WorldPosition3D();
+        ET_CHECK(t, pos.y > groundY + 0.25f && pos.y < groundY + 0.60f);
+        ET_CHECK(t, std::abs(pos.x - 2.0f) < 0.5f && std::abs(pos.z - 2.0f) < 0.5f);
+        ET_CHECK(t, std::abs(pos.y - yAt240) < 0.05f);
+        std::printf("[WorldEditSelfTest] M17.5 terrain drop: groundY=%.3f finalCubeY=%.3f\n",
+                    groundY, pos.y);
+    }
+
+    // 停止：整场还原播放前快照 → 运行时地形碰撞自动清除。
+    ET_CHECK(t, play.Stop(scene, nullptr, selection, undo));
+    if (physicsSystem != nullptr) {
+        scene.RemovePhysicsSystem(physicsSystem.get());
+    }
+    physicsSystem.reset();
+    characterBridge.reset();
+    physicsWorld.reset();
+    host.SetFrozen(false);
+    host.OnSceneRebuilt();
+    host.SyncSelectionPins(selection.All());
+
+    ET_CHECK(t, host.TerrainCells().size() == 16u);
+    bool collidersCleared = true;
+    for (const CellCoord& coord : host.TerrainCells()) {
+        Entity* entity = scene.Find(terrain.TerrainEntityOf(coord));
+        if (entity != nullptr && entity->Get<Collider3D>() != nullptr) {
+            collidersCleared = false;
+        }
+    }
+    ET_CHECK(t, collidersCleared);
+    ET_CHECK(t, terrain.SyncTerrainColliders() == 16);
+
+    terrain.Unbind();
+    host.Close();
+    CleanTempDir();
+}
+
 int RunWorldEditSelfTest() {
     g_EditSinkErrors = 0;
     g_EditSinkWarns = 0;
@@ -1165,12 +3128,21 @@ int RunWorldEditSelfTest() {
     TestPlayRoundTrip(t);
     TestSelectionPinAndDirtyNoUnload(t);
     TestSettingsWorldRoundTrip(t);
+    TestSettingsTerrainRoundTrip(t);
     TestChinesePathWorldRoundTrip(t);
     TestWorldStreamConfigLive(t);
     TestWorldReportConsistency(t);
+    TestTerrainV1PackageCompat(t);
+    TestTerrainDirtySave(t);
+    TestTerrainSystemLod(t);
+    TestTerrainEditBrushUndo(t);
+    TestTerrainEditStreamingCoverage(t);
+    TestTerrainPaintLayerWeights(t);
+    TestHeightmapImportWorld(t);
+    TestTerrainPhysicsCollision(t);
     Log::RemoveSink(&EditSelfTestSink, nullptr);
-    std::printf("[WorldEditSelfTest] Pack/Save/Rebuild/Play/Pin checks=%d failures=%d\n", t.checks,
-                t.failures);
+    std::printf("[WorldEditSelfTest] Pack/Save/Rebuild/Play/Pin/Terrain checks=%d failures=%d\n",
+                t.checks, t.failures);
     std::printf("[WorldEditSelfTest] %s\n", t.failures == 0 ? "PASS" : "FAIL");
     return t.failures;
 }

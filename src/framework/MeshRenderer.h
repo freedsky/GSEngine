@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -72,6 +73,13 @@ public:
     bool alphaTest = false;
     float alphaCutoff = 0.5f;
     bool translucent = false;
+
+    // M17.4：4 层权重材质（layer0 复用 texturePath/texture；layerTexturePaths 对应 1..3 层）。
+    // 默认 layered=false，不进旧 JSON（旧场景存档逐字节不变）；地形渲染器由 WorldHost 同步。
+    bool layered = false;
+    std::array<std::string, 3> layerTexturePaths{};
+    std::array<const ITexture*, 3> layerTextures{nullptr, nullptr, nullptr}; // 非拥有：运行时回填
+    glm::vec4 layerUvScale{1.0f, 1.0f, 1.0f, 1.0f};
 
     // 图元名 ⇄ 序列化字符串（"box" / "plane" / "terrain"）。未识别值由 FromJson 回落 Box + 告警一次。
     [[nodiscard]] static const char* PrimitiveName(Primitive primitive) noexcept;

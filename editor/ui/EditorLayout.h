@@ -14,6 +14,8 @@ inline constexpr const char* kConsoleWindow = "控制台";
 inline constexpr const char* kRenderSettingsWindow = "渲染设置";
 // 世界面板（M16.5）：不参与默认停靠；默认隐藏，进入世界模式自动打开。
 inline constexpr const char* kWorldWindow = "世界";
+// 地形面板（M17.3）：不参与默认停靠；默认隐藏，进入世界模式自动打开。
+inline constexpr const char* kTerrainWindow = "地形";
 
 // 编辑器默认停靠布局：
 //   左：层级   |   右：检视   |   中：场景视图   |   下：项目 + 控制台（同一节点两个 Tab）

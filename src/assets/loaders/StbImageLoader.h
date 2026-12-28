@@ -33,4 +33,10 @@ namespace gs {
                                                        int desiredChannels = 4,
                                                        std::string_view label = "memory");
 
+// M17.4：读取 16bit 灰度 PNG 高度图（输出单通道 u16，保持原始 0..65535）。
+// 文件不是 16bit 图像时记录错误并返回 nullopt；中文路径同样走 FileSystem::ReadBinary。
+[[nodiscard]] std::optional<Image16Gray> LoadImage16Gray(std::string_view path);
+[[nodiscard]] std::optional<Image16Gray> LoadImage16GrayFromMemory(
+    const u8* data, std::size_t size, std::string_view label = "memory");
+
 } // namespace gs

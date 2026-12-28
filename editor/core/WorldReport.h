@@ -17,12 +17,15 @@
 #include <vector>
 
 namespace gs {
+class TerrainSystem;
 class WorldHost;
 }
 
 namespace gs::editor {
 
 // host 必须已 Open（调用方负责非世界模式的提示文案）。
-[[nodiscard]] std::vector<std::string> FormatWorldStreamReport(const gs::WorldHost& host);
+// terrain 非空时追加第 5 行（M17.2 地形 LOD：网格数/各级计数/顶点/索引/在途重建/累计替换/丢弃）。
+[[nodiscard]] std::vector<std::string> FormatWorldStreamReport(const gs::WorldHost& host,
+                                                              const gs::TerrainSystem* terrain = nullptr);
 
 } // namespace gs::editor

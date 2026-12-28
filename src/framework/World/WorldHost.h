@@ -14,9 +14,10 @@
 //      ENTITIES 段实体按 CREATE 序分帧挂载（保留 _uid；片段内父子二次绑定；
 //      顶层实体与片段外父挂到 cell 根）→ NotifyMounted。
 //      预算耗尽则留在 Mounting，下帧续作（六态之 Mounting 的意义）。
-//   - M16.3 TERRAIN 段：每 cell 至多一块地形 patch → `MakeTerrainPatchMeshData` →
-//     `Mesh::Create`（扣 1 GPU 预算）+ 1 个地形子实体（tag="world_terrain"、uid=0，
-//     不进 ENTITIES 段），挂到 cell 根；卸载时随 cell 一起销毁并释放网格。
+//   - M17.1 TERRAIN 段 v2：每 cell 至多一块地形 tile（v1 旧包只读兼容迁移）→
+//     `MakeTerrainTileMeshData` → `Mesh::Create`（扣 1 GPU 预算）+ 1 个地形子实体
+//     （tag="world_terrain"、uid=0，不进 ENTITIES 段），挂到 cell 根；CPU tile 数据
+//     驻留（`TerrainOf` 可查），卸载时随 cell 一起销毁并释放网格。
 //
 // 口径（与 log/地形世界分块和流送处理.md 对应）：
 //   - cell 根实体与地形子实体不计入 ENTITIES 段；卸载时整棵子树随根销毁；
@@ -29,10 +30,13 @@
 //     M16.4：Save() 只重写脏 cell（及归属变化涉及 cell）的 ENTITIES 段，未脏包不动；保存清脏。
 //     自动脏追踪（SyncAfterEdit）比对场景实体与上次快照：新增/删除/组件字段/移动跨 cell
 //     把受影响 cell 标脏并常驻；选中实体通过 SyncSelectionPins 额外 pin（不标脏）。
+//   - M17.1 独立地形脏表（MarkTerrainDirty / SetTerrainTile）：Save() 仅对地形脏 cell
+//     重写 TERRAIN 段，保留 ENTITIES 等其他段原字节；仅实体脏的 cell 不重写 TERRAIN。
 //   - OnSceneRebuilt（M16.4）：结构撤销/重做、播放停止等整场重载（实体 id 重排）后，
 //     按当前场景中的 cell 根/地形子实体/普通实体重新认领运行态，重挂地形网格，通知调度器
 //     认领已挂载 cell / 回退缺失 cell；脏表、选中 pin 与未保存修改保持不回退。
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,6 +44,7 @@
 #include <glm/glm.hpp>
 
 #include "core/Types.h"
+#include "foundation/Terrain/TerrainTile.h"
 #include "foundation/World/StreamScheduler.h"
 #include "foundation/World/WorldIndex.h"
 #include "framework/Entity.h"
@@ -68,13 +73,14 @@ public:
     // 打开世界：读 .world 清单 → 重设调度器世界与 CellIO。失败（读不到/坏清单）返回 false
     // 且保持未打开状态；成功返回 true（不立即加载，等待 Update 按锚点流送）。
     // scene 必须在 WorldHost 存活期间保持有效（宿主保证生命周期）。
-    // resources 可空（无窗口测试）：非空时挂载后的实体会回填图元网格/贴图/模型与地形贴图。
+    // resources 可空（无窗口测试）：为空时不创建 GPU 网格（地形子实体保留 CPU tile 数据，
+    // 网格为空）；非空时挂载后的实体会回填图元网格/贴图/模型与地形网格/贴图。
     [[nodiscard]] bool Open(const std::string& worldPath, Scene& scene,
                             ResourceManager* resources = nullptr,
                             const AssetManifest* manifest = nullptr);
 
     // 关闭世界：销毁全部已挂载 cell 实体（FlushPendingDestroy）、join CellIO worker、
-    // 清空调度器/索引/脏表。幂等。
+    // 清空调度器/索引/脏表（含地形脏表）。幂等。
     void Close();
     [[nodiscard]] bool IsOpen() const noexcept;
 
@@ -101,11 +107,40 @@ public:
     [[nodiscard]] std::vector<CellCoord> DirtyCells() const;
     [[nodiscard]] bool IsCellPinned(const CellCoord& coord) const noexcept;
 
-    // M16.4：保存回写——把所有脏 cell（含实体归属变化涉及 cell）的 ENTITIES 段按当前场景
-    // 重新序列化写回 .gsc，保留其他段（TERRAIN 等）原字节；未脏 cell 不读不写。
+    // M16.4 / M17.1：保存回写——实体脏 cell（含归属变化涉及 cell）重写 ENTITIES 段，
+    // 地形脏 cell（独立地形脏表）重写 TERRAIN 段；各自保留其他段原字节；未脏 cell 不读不写。
     // 实体按当前世界中心/父子整树重算所属 cell；需要时把新 cell 条目加入清单并写包。
-    // 成功后清空脏表（选中 pin 保留）；失败返回 false 且脏表保留。
+    // 成功后清空实体/地形脏表（选中 pin 保留）；失败返回 false 且脏表保留。
     [[nodiscard]] bool Save(std::string* error = nullptr);
+
+    // M17.1 地形通道：查询驻留地形 tile（未挂载/无地形/解码失败返回 nullptr）。
+    [[nodiscard]] const TerrainTileData* TerrainOf(const CellCoord& coord) const noexcept;
+    // 标记地形脏（独立于实体脏表）并 pin 该 cell；需该 cell 驻留地形数据，Save 时重写 TERRAIN。
+    void MarkTerrainDirty(const CellCoord& coord);
+    [[nodiscard]] bool IsTerrainDirty(const CellCoord& coord) const noexcept;
+    [[nodiscard]] std::vector<CellCoord> TerrainDirtyCells() const;
+    // 地形写回接口：替换驻留地形 tile（tile.cell 必须等于 coord 且 cell 已有驻留地形），
+    // 更新地形实体材质字段并标地形脏。失败返回 false 且不改动。
+    // GPU 网格统一由 TerrainSystem 按 Invalidate 重建（本接口不直接替换网格）。
+    [[nodiscard]] bool SetTerrainTile(const CellCoord& coord, TerrainTileData tile);
+    // M17.3 笔刷逐帧写入：只更新 CPU tile 数据与实体材质字段，不创建/替换 GPU 网格；
+    // markDirty=false 时不标脏不 pin（由笔刷覆盖集 pin 保持驻留）；提交时再 markDirty/Invalidate。
+    [[nodiscard]] bool SetTerrainTileData(const CellCoord& coord, TerrainTileData tile,
+                                          bool markDirty = true);
+    // M17.3 编辑态覆盖集 pin：笔刷拖动期间把覆盖（含边界邻）cell 全部 pin 住防卸载；
+    // 传空表示结束/取消。与脏表/选中 pin 独立叠加。
+    void SetTerrainStrokePins(const std::vector<CellCoord>& cells);
+    // M17.3 场景重建通知钩子（TerrainSystem 在 Bind 时注册，重建后认领/清理 tile 状态）。
+    void SetSceneRebuiltCallback(std::function<void()> callback);
+
+    // M17.2 地形 LOD 通道（只增接口，供 TerrainSystem 使用）：
+    // 当前驻留且已创建地形子实体的地形 cell 列表（按 (y,x) 排序）。
+    [[nodiscard]] std::vector<CellCoord> TerrainCells() const;
+    // 地形子实体 id（未驻留/无地形/无实体返回空 id）。
+    [[nodiscard]] EntityId TerrainEntityOf(const CellCoord& coord) const noexcept;
+    // 替换驻留地形 tile 的运行时 GPU 网格（不修改 tile 数据、不标地形脏）。
+    // resources==nullptr（无头）时校验后直接成功且不创建 GPU 网格。
+    [[nodiscard]] bool ReplaceTerrainMesh(const CellCoord& coord, const MeshData& data);
 
     // M16.4：自动脏追踪——比对场景普通实体与上次快照（新增/删除/内容或归属变化→标脏；
     // 父子跨 cell 移动→旧/新 cell 都标脏）。同时检测场景是否被整场重载（结构撤销/播放

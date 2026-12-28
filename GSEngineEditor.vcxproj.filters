@@ -270,4 +270,14 @@
     <ClCompile Include="editor\ui\LightingDrawers.cpp"><Filter>editor\ui</Filter></ClCompile>
     <ClInclude Include="editor\ui\LightingDrawers.h"><Filter>editor\ui</Filter></ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="editor\core\HeightmapImport.cpp"><Filter>editor\core</Filter></ClCompile>
+    <ClCompile Include="editor\core\TerrainEdit.cpp"><Filter>editor\core</Filter></ClCompile>
+    <ClCompile Include="editor\ui\TerrainPanel.cpp"><Filter>editor\ui</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="editor\core\HeightmapImport.h"><Filter>editor\core</Filter></ClInclude>
+    <ClInclude Include="editor\core\TerrainEdit.h"><Filter>editor\core</Filter></ClInclude>
+    <ClInclude Include="editor\ui\TerrainPanel.h"><Filter>editor\ui</Filter></ClInclude>
+  </ItemGroup>
   </Project>

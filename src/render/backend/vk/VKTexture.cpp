@@ -637,20 +637,23 @@ bool VKTexture::RecordUpload(const Image& image, VkImage target, int mipLevels,
 }
 
 void VKTexture::WriteDescriptor(VkImageView view, VkImageLayout layout) {
-    VkDescriptorImageInfo imageInfo{};
-    imageInfo.sampler = m_Sampler;
-    imageInfo.imageView = view;
-    imageInfo.imageLayout = layout;
-
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = m_DescriptorSet;
-    write.dstBinding = 0;
-    write.dstArrayElement = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &imageInfo;
-    vkUpdateDescriptorSets(m_Context->Device(), 1, &write, 0, nullptr);
+    // set 0 有 4 个绑定（M17.4 权重层）：单纹理路径把 binding 0..3 都写成自身，
+    // 保证任何管线布局下的描述符集完整；分层绘制由渲染器另行分配组合集。
+    VkDescriptorImageInfo imageInfo[4]{};
+    VkWriteDescriptorSet writes[4]{};
+    for (u32 i = 0; i < 4; ++i) {
+        imageInfo[i].sampler = m_Sampler;
+        imageInfo[i].imageView = view;
+        imageInfo[i].imageLayout = layout;
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = m_DescriptorSet;
+        writes[i].dstBinding = i;
+        writes[i].dstArrayElement = 0;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].pImageInfo = &imageInfo[i];
+    }
+    vkUpdateDescriptorSets(m_Context->Device(), 4, writes, 0, nullptr);
 }
 
 bool VKTexture::Upload(const Image& image) {

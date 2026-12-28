@@ -59,6 +59,10 @@ void StatusBar::Draw(const EditorContext& ctx) {
             left += std::format("  |  世界 挂载 {}/{} 加载 {} 卸载 {} 脏 {}", mounted, ws.cellCount,
                                 loading, unloading,
                                 static_cast<int>(ctx.worldHost->DirtyCells().size()));
+            const auto terrainDirty = ctx.worldHost->TerrainDirtyCells().size();
+            if (terrainDirty > 0u || ctx.terrainEdit.IsEnabled()) {
+                left += std::format(" 地形脏 {}", terrainDirty);
+            }
         }
 
         ImGui::TextUnformatted(left.c_str());
@@ -75,6 +79,9 @@ void StatusBar::Draw(const EditorContext& ctx) {
         } else if (ctx.play.IsPaused()) {
             rightText = "已暂停";
             rightColor = ImVec4(0.95f, 0.86f, 0.45f, 1.0f);
+        } else if (ctx.terrainEdit.IsEnabled() && !ctx.terrainEdit.UnavailableReason().empty()) {
+            rightText = ctx.terrainEdit.UnavailableReason().c_str();
+            rightColor = ImVec4(1.0f, 0.62f, 0.25f, 1.0f);
         }
 
         // 右侧状态贴右对齐；窗口太窄时退化为紧跟左文本之后，避免重叠。

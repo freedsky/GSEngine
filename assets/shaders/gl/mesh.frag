@@ -17,11 +17,17 @@
 in vec3 v_Normal;
 in vec2 v_UV;
 in vec3 v_WorldPos;
+in vec4 v_Weights;
 
 uniform sampler2D u_Texture;
+uniform sampler2D u_Layer1;
+uniform sampler2D u_Layer2;
+uniform sampler2D u_Layer3;
 uniform sampler2DArrayShadow u_ShadowCascade;
 uniform sampler2DArrayShadow u_ShadowSpot;
 uniform vec4 u_Tint;
+uniform vec4 u_LayerUvScale;    // M17.4：4 层 uvScale（layer0..3）
+uniform float u_Layered;        // M17.4：> 0.5 时按顶点权重混合 4 层
 uniform float u_ReceiveLight;   // M15.1.4：< 0.5 = 无光照直出 tint × 贴图（自发光口径）
 uniform float u_AlphaCutoff;    // M15.4.2：< 0 关闭 alpha test；>= 0 时 alpha 低于阈值 discard
 uniform vec4 u_LightSel0;       // M15.2：选中本地光下标 [0..3]
@@ -198,7 +204,17 @@ vec3 ComputeLighting(int flags) {
 }
 
 void main() {
-    vec4 base = texture(u_Texture, v_UV) * u_Tint;
+    vec4 base;
+    if (u_Layered > 0.5) {
+        vec4 w = v_Weights;
+        base = texture(u_Texture, v_UV * u_LayerUvScale.x) * w.x
+             + texture(u_Layer1, v_UV * u_LayerUvScale.y) * w.y
+             + texture(u_Layer2, v_UV * u_LayerUvScale.z) * w.z
+             + texture(u_Layer3, v_UV * u_LayerUvScale.w) * w.w;
+        base *= u_Tint;
+    } else {
+        base = texture(u_Texture, v_UV) * u_Tint;
+    }
     // M15.4.2 alpha test：遮罩材质走不透明深度写入，丢弃低 alpha 片段（叶片/栅格等）。
     if (u_AlphaCutoff >= 0.0 && base.a < u_AlphaCutoff) {
         discard;

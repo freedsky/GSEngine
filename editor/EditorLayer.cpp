@@ -39,6 +39,7 @@
 #include "foundation/World/StreamScheduler.h"
 #include "framework/Camera.h"
 #include "framework/Scene.h"
+#include "framework/Terrain/TerrainSystem.h"
 #include "framework/World/WorldHost.h"
 #include "framework/gui/UISystem.h"
 #include "framework/physics/CharacterController2D.h"
@@ -260,7 +261,8 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
             out.Print("世界流送: 当前不在世界模式（用 world.open <世界名|路径> 或 --world= 进入）");
             return;
         }
-        for (const std::string& line : FormatWorldStreamReport(*m_Editor->worldHost)) {
+        for (const std::string& line :
+             FormatWorldStreamReport(*m_Editor->worldHost, m_Editor->terrainSystem.get())) {
             out.Print(line);
         }
     });
@@ -403,6 +405,18 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     // M16.5：世界面板可见性与流送参数（必须在下面的 --world 打开世界之前填好，
     // OpenWorldEditor 会用 ctx.worldStreamConfig 构造 WorldHost）。
     m_Editor->showWorld = m_Settings.showWorld;
+    m_Editor->showTerrain = m_Settings.showTerrain;
+    // M17.6：恢复上次会话的地形笔刷参数（TerrainPanel 改动经 ctx.terrainEdit 回写，OnDetach 保存）。
+    {
+        TerrainEditConfig terrainCfg;
+        terrainCfg.brush = static_cast<BrushType>(m_Settings.terrainBrush);
+        terrainCfg.radius = m_Settings.terrainRadius;
+        terrainCfg.strength = m_Settings.terrainStrength;
+        terrainCfg.flattenHeight = m_Settings.terrainFlattenHeight;
+        terrainCfg.flattenUseSampledHeight = m_Settings.terrainFlattenUseSampledHeight;
+        terrainCfg.layerIndex = m_Settings.terrainLayerIndex;
+        m_Editor->terrainEdit.SetConfig(terrainCfg);
+    }
     m_Editor->worldStreamConfig = m_Settings.ToStreamConfig();
 
     bool openedInitial = false;
@@ -541,6 +555,19 @@ void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
             return;
         }
         m_WorldMode = true;
+        m_TerrainSystem = std::make_unique<gs::TerrainSystem>();
+        m_TerrainSystem->Bind(*m_WorldHost, *m_Editor->scene, &ctx.resources);
+        const bool applyLodScene =
+            (m_RenderCheck.lodScene == "corner" || m_RenderCheck.lodScene == "lod2") &&
+            !m_RenderCheck.Walk();
+        gs::TerrainLodConfig lodConfig;
+        lodConfig.forceLod0 = m_RenderCheck.forceTerrainLod0;
+        if (applyLodScene && m_RenderCheck.lodScene == "lod2") {
+            // 级差阈值收紧到 ring≤1 LOD0：corner 锚点下其余 3 chunk(ring=2) 落 LOD2。
+            lodConfig.lod0MaxRing = 1;
+            lodConfig.lod1MaxRing = 1;
+        }
+        m_TerrainSystem->SetConfig(lodConfig);
 
         // 走查路径：世界 cell 网格 XZ 包围盒内缩 6 m，对角匀速穿越。
         float minX = 1.0e9f;
@@ -570,6 +597,17 @@ void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
         m_SceneViewPanel.SetViewMode(SceneViewPanel::ViewMode::ThreeD);
         m_SceneViewPanel.SetForcedViewport(m_RenderCheck.width, m_RenderCheck.height);
         m_SceneViewPanel.SetForceSceneCamera(true);
+        if (!m_RenderCheck.lodScene.empty()) {
+            if (applyLodScene) {
+                m_RenderCameraOverride = true;
+                m_RenderCameraPos = glm::vec3{26.0f, 16.0f, 26.0f}; // 锚点 cell (1,1) 看原点
+                m_RenderCameraTarget = glm::vec3{0.0f, 0.0f, 0.0f};
+                m_SceneViewPanel.SetFreeCamera(m_RenderCameraPos, m_RenderCameraTarget);
+            } else {
+                GS_LOG_WARN("rendercheck: 忽略 --lod-scene={}（仅支持 corner/lod2 且仅限世界哈希模式）",
+                            m_RenderCheck.lodScene);
+            }
+        }
         if (m_RenderCheck.Walk() && !m_RenderCheck.walkOutDir.empty()) {
             if (!gs::FileSystem::CreateDirectories(m_RenderCheck.walkOutDir)) {
                 GS_LOG_WARN("worldwalk: 截图目录不可用: {}", m_RenderCheck.walkOutDir);
@@ -593,8 +631,15 @@ void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
         m_WorldWarmFrames = 0;
         m_Ready = true;
         GS_LOG_INFO(
-            "rendercheck: 世界={} 视图=3D（流送挂载） 分辨率={}x{} | {}",
+            "rendercheck: 世界={} 视图=3D（流送挂载） 分辨率={}x{} | 地形LOD0强制={} | {} | {}",
             worldPath, m_RenderCheck.width, m_RenderCheck.height,
+            m_RenderCheck.forceTerrainLod0 ? "开（TerrainSystem 强制全 tile LOD0）" : "关",
+            m_RenderCameraOverride
+                ? std::format("LOD场景={} 相机=({:.1f},{:.1f},{:.1f})→({:.1f},{:.1f},{:.1f})",
+                              m_RenderCheck.lodScene, m_RenderCameraPos.x, m_RenderCameraPos.y,
+                              m_RenderCameraPos.z, m_RenderCameraTarget.x,
+                              m_RenderCameraTarget.y, m_RenderCameraTarget.z)
+                : std::string{"LOD场景=默认"},
             m_RenderCheck.Walk()
                 ? std::format("走查 {:.1f}s（采样间隔 {:.1f}s，输出 {}）", m_RenderCheck.walkSeconds,
                               m_RenderCheck.walkInterval,
@@ -675,10 +720,15 @@ void EditorLayer::UpdateWorldHash() {
         return; // 收敛后冻结调度器：画面只取决于已挂载场景，保证逐帧一致
     }
     ++m_WorldWarmFrames;
-    const glm::vec3 anchor = ActiveCameraAnchor(*m_Editor->scene);
+    const glm::vec3 anchor =
+        m_RenderCameraOverride ? m_RenderCameraPos : ActiveCameraAnchor(*m_Editor->scene);
     m_WorldHost->Update(anchor, 1.0f / 60.0f);
+    if (m_TerrainSystem != nullptr) {
+        m_TerrainSystem->Update(1.0f / 60.0f, anchor);
+    }
     const gs::StreamStats& stats = m_WorldHost->Stats();
-    if (StreamSettled(stats)) {
+    const bool terrainSettled = m_TerrainSystem == nullptr || m_TerrainSystem->IsSettled();
+    if (StreamSettled(stats) && terrainSettled) {
         ++m_WorldStableFrames;
     } else {
         m_WorldStableFrames = 0;
@@ -689,12 +739,27 @@ void EditorLayer::UpdateWorldHash() {
             "rendercheck: 世界流送收敛（预热 {} 帧，已挂载 {} cell / {} 实体，IO 失败 {}，挂载失败 {}）",
             m_WorldWarmFrames, stats.stateCounts[static_cast<int>(gs::CellState::Mounted)],
             m_WorldHost->MountedEntityCount(), stats.totalIoFailed, stats.totalMountFailed);
+        if (m_TerrainSystem != nullptr) {
+            const gs::TerrainSystem::TerrainStats& ts = m_TerrainSystem->Stats();
+            std::string rings;
+            for (const auto& [ring, count] : ts.ringTileCounts) {
+                rings += std::format("{}{}:{}", rings.empty() ? "" : ",", ring, count);
+            }
+            GS_LOG_INFO(
+                "rendercheck: 地形LOD收敛（驻留 {} tile | LOD {}/{}/{} | 顶点 {} 索引 {} | "
+                "环 tile[{}] | 锚点 ({},{}) | 累计替换 {} 丢弃 {}）",
+                ts.residentTiles, ts.lodCounts[0], ts.lodCounts[1], ts.lodCounts[2],
+                ts.totalVertices, ts.totalIndices, rings, ts.anchorCell.x, ts.anchorCell.y,
+                ts.completedRebuilds, ts.staleDrops);
+        }
         return;
     }
     if (stats.totalIoFailed > 0 || stats.totalMountFailed > 0 || m_WorldWarmFrames >= 900) {
         GS_LOG_ERROR(
-            "rendercheck: 世界流送未收敛（预热 {} 帧，IO 失败 {}，挂载失败 {}）", m_WorldWarmFrames,
-            stats.totalIoFailed, stats.totalMountFailed);
+            "rendercheck: 世界流送未收敛（预热 {} 帧，IO 失败 {}，挂载失败 {}，LOD 收敛={} 待重建 {}）",
+            m_WorldWarmFrames, stats.totalIoFailed, stats.totalMountFailed,
+            terrainSettled ? "是" : "否",
+            m_TerrainSystem != nullptr ? m_TerrainSystem->Stats().pendingRebuilds : 0);
         m_RenderCheckDone = true;
         if (m_Ctx != nullptr) {
             m_Ctx->window.RequestClose();
@@ -752,8 +817,13 @@ void EditorLayer::UpdateWorldWalk(float dt) {
         walkPoseAt(0.0f, pos, target);
         m_SceneViewPanel.SetFreeCamera(pos, target);
         m_WorldHost->Update(pos, 1.0f / 60.0f);
+        if (m_TerrainSystem != nullptr) {
+            m_TerrainSystem->Update(1.0f / 60.0f, pos);
+        }
         const gs::StreamStats& stats = m_WorldHost->Stats();
-        if (StreamSettled(stats)) {
+        const bool terrainSettled =
+            m_TerrainSystem == nullptr || m_TerrainSystem->IsSettled();
+        if (StreamSettled(stats) && terrainSettled) {
             ++m_WalkStableFrames;
         } else {
             m_WalkStableFrames = 0;
@@ -816,6 +886,9 @@ void EditorLayer::UpdateWorldWalk(float dt) {
     m_SceneViewPanel.SetFreeCamera(pos, target);
     const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
     m_WorldHost->Update(pos, stepDt);
+    if (m_TerrainSystem != nullptr) {
+        m_TerrainSystem->Update(stepDt, pos);
+    }
 
     const gs::StreamStats& stats = m_WorldHost->Stats();
     if (m_WalkElapsed >= duration) {
@@ -851,7 +924,11 @@ void EditorLayer::OnDetach() {
         }
         ConsolePanel::ShutdownLogCapture();
         m_SceneViewPanel.Shutdown();
-        // 世界宿主先于场景/图元缓存释放（卸载已挂载 cell 的实体与自建地形网格）。
+        // 地形 LOD worker 先于宿主停止；随后宿主卸载已挂载 cell 的实体与自建地形网格。
+        if (m_TerrainSystem != nullptr) {
+            m_TerrainSystem->Unbind();
+            m_TerrainSystem.reset();
+        }
         if (m_WorldHost != nullptr) {
             m_WorldHost->Close();
             m_WorldHost.reset();
@@ -913,6 +990,15 @@ void EditorLayer::SaveSettings() {
     settings.showConsole = m_Editor->showConsole;
     settings.showRenderSettings = m_Editor->showRenderSettings;
     settings.showWorld = m_Editor->showWorld;
+    settings.showTerrain = m_Editor->showTerrain;
+    // M17.6：地形笔刷参数（地形面板可调，随设置持久化）。
+    const TerrainEditConfig& terrainCfg = m_Editor->terrainEdit.Config();
+    settings.terrainBrush = static_cast<int>(terrainCfg.brush);
+    settings.terrainRadius = terrainCfg.radius;
+    settings.terrainStrength = terrainCfg.strength;
+    settings.terrainFlattenHeight = terrainCfg.flattenHeight;
+    settings.terrainFlattenUseSampledHeight = terrainCfg.flattenUseSampledHeight;
+    settings.terrainLayerIndex = terrainCfg.layerIndex;
     // M16.5：世界流送参数（世界打开时以 WorldHost 当前生效值为准，双保险同步）。
     if (m_Editor->worldHost != nullptr) {
         m_Editor->worldStreamConfig = m_Editor->worldHost->Config();
@@ -991,6 +1077,18 @@ void EditorLayer::OnUpdate(float dt) {
     }
     EditorContext& ctx = *m_Editor;
 
+    // M17.3：地形面板关闭/退出世界/播放/隐藏场景视图时收起地形笔刷（进行中的 stroke 取消并还原）。
+    if (ctx.terrainEdit.IsEnabled() && (!ctx.showTerrain || ctx.worldHost == nullptr)) {
+        if (ctx.terrainEdit.IsStroking()) {
+            ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+        }
+        ctx.terrainEdit.SetEnabled(false);
+    }
+    if (ctx.terrainEdit.IsStroking() &&
+        (!ctx.showSceneView || !ctx.IsEditable() || ctx.worldHost == nullptr)) {
+        ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+    }
+
     // 播放中：这是编辑态唯一会调 Scene::Update 的地方（Animator 等组件按 dt 推进）。
     // 暂停/编辑态：只刷新世界矩阵（脏才重算），不驱动组件逻辑。
     if (ctx.play.IsPlaying()) {
@@ -1047,6 +1145,9 @@ void EditorLayer::OnUpdate(float dt) {
             const glm::vec3 anchor = m_SceneViewPanel.ViewCameraPosition3D();
             const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
             ctx.worldHost->Update(anchor, stepDt);
+            if (ctx.terrainSystem != nullptr) {
+                ctx.terrainSystem->Update(stepDt, anchor);
+            }
             (void)ctx.worldHost->SyncAfterEdit();
             ctx.worldHost->SyncSelectionPins(ctx.selection.All());
         } else {
@@ -1110,6 +1211,7 @@ void EditorLayer::OnRender() {
     m_ConsolePanel.Draw(*m_Editor);
     m_RenderSettingsPanel.Draw(*m_Editor, m_SceneViewPanel);
     m_WorldPanel.Draw(*m_Editor);
+    m_TerrainPanel.Draw(*m_Editor);
 
     // 模态框放在所有面板之后：根 ID 栈打开/渲染同一个弹出层（未保存新建确认、另存为、打开场景）。
     EditorModals::Draw(*m_Editor);

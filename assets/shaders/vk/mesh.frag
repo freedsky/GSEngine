@@ -10,6 +10,7 @@
 layout(location = 0) in vec3 v_Normal;
 layout(location = 1) in vec2 v_UV;
 layout(location = 2) in vec3 v_WorldPos;
+layout(location = 3) in vec4 v_Weights;
 
 layout(push_constant) uniform MeshPush {
     mat4 u_ViewProjection;
@@ -17,11 +18,17 @@ layout(push_constant) uniform MeshPush {
     vec4 u_Tint;
     float u_ReceiveLight;
     float u_AlphaCutoff;   // M15.4.2：< 0 关闭 alpha test；>= 0 时低于阈值 discard
+    float u_Layered;       // M17.4：> 0.5 时按权重混合 4 层
+    float u_LayerPad0;
     vec4 u_LightSel0;
     vec4 u_LightSel1;
+    vec4 u_LayerUvScale;   // M17.4：4 层 uvScale
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D u_Texture;
+layout(set = 0, binding = 1) uniform sampler2D u_Layer1;
+layout(set = 0, binding = 2) uniform sampler2D u_Layer2;
+layout(set = 0, binding = 3) uniform sampler2D u_Layer3;
 layout(set = 2, binding = 0) uniform sampler2DArrayShadow u_ShadowCascade;
 layout(set = 2, binding = 1) uniform sampler2DArrayShadow u_ShadowSpot;
 
@@ -194,7 +201,17 @@ vec3 ComputeLighting(int flags) {
 }
 
 void main() {
-    vec4 base = texture(u_Texture, v_UV) * pc.u_Tint;
+    vec4 base;
+    if (pc.u_Layered > 0.5) {
+        vec4 w = v_Weights;
+        base = texture(u_Texture, v_UV * pc.u_LayerUvScale.x) * w.x
+             + texture(u_Layer1, v_UV * pc.u_LayerUvScale.y) * w.y
+             + texture(u_Layer2, v_UV * pc.u_LayerUvScale.z) * w.z
+             + texture(u_Layer3, v_UV * pc.u_LayerUvScale.w) * w.w;
+        base *= pc.u_Tint;
+    } else {
+        base = texture(u_Texture, v_UV) * pc.u_Tint;
+    }
     // M15.4.2 alpha test：与 gl/mesh.frag 同口径。
     if (pc.u_AlphaCutoff >= 0.0 && base.a < pc.u_AlphaCutoff) {
         discard;

@@ -31,12 +31,12 @@ class VKContext;
 // 着色器布局种类：由内部渲染器在构造 VKShader 时选择，公共 IShader 工厂不暴露。
 enum class VKShaderKind : u8 {
     Sprite,          // 2D：push constant 64 字节，仅顶点阶段
-    Mesh,            // 3D 逐物体：push constant 192 字节
-                     // （VP 64 + Model 64 + Tint 16 + ReceiveLight 4 + AlphaCutoff 4 + 对齐 8
-                     //   + 选光 2×vec4 32），顶点 + 片段阶段
+    Mesh,            // 3D 逐物体：push constant 208 字节（M17.4）
+                     // （VP 64 + Model 64 + Tint 16 + ReceiveLight 4 + AlphaCutoff 4 + Layered 4
+                     //   + pad 4 + 选光 2×vec4 32 + LayerUvScale 16），顶点 + 片段阶段
     MeshInstanced,   // 3D 实例化（M11/M15.2）：push constant 96 字节
                      // （仅 VP 64 + 选光 2×vec4 32），顶点 + 片段阶段；
-                     // model/tint 走实例属性（location 3..7）
+                     // model/tint 走实例属性（location 4..8）
     UI,              // 3D UI（E6.7）：push constant 160 字节（VP + Model + Tint + UvRect），
                      // 顶点 + 片段阶段；与 vk/ui.{vert,frag} 的 MeshPush 块一致
     ShadowDepth,     // 阴影深度预通道（M15.3）：无描述符集，push constant 128 字节
@@ -49,10 +49,10 @@ enum class VKShaderKind : u8 {
 };
 
 // Mesh 布局的 push constant 大小，与 assets/shaders/vk/mesh.{vert,frag} 的 MeshPush 块一致。
-// 注意标准保证最小 128B；本布局依赖设备 maxPushConstantsSize >= 192（本机 256），
+// 注意标准保证最小 128B；本布局依赖设备 maxPushConstantsSize >= 208（本机 256），
 // 小设备会在创建时直接报错（M15.2 预算记录见 log/光照渲染系统.md）。
 inline constexpr u32 kMeshPushConstantBytes =
-    static_cast<u32>(sizeof(glm::mat4) * 2 + sizeof(glm::vec4) * 4);
+    static_cast<u32>(sizeof(glm::mat4) * 2 + sizeof(glm::vec4) * 5);
 // UI 布局的 push constant 大小（在 Mesh 基础上追加 vec4 u_UvRect）。
 inline constexpr u32 kUiPushConstantBytes =
     static_cast<u32>(sizeof(glm::mat4) * 2 + sizeof(glm::vec4) * 2);
@@ -119,7 +119,9 @@ private:
     glm::mat4 m_Model{1.0f};
     glm::vec4 m_Tint{1.0f, 1.0f, 1.0f, 1.0f};
     float m_ReceiveLight = 1.0f;
-    float m_AlphaCutoff = -1.0f;   // M15.4.2：< 0 = 关闭 alpha test（占用原 padding 槽，大小不变）
+    float m_AlphaCutoff = -1.0f;   // M15.4.2：< 0 = 关闭 alpha test
+    float m_Layered = 0.0f;        // M17.4：> 0.5 时片元按权重混合 4 层
+    glm::vec4 m_LayerUvScale{1.0f, 1.0f, 1.0f, 1.0f};
     glm::vec4 m_UvRect{0.0f, 0.0f, 1.0f, 1.0f};
     // 选光下标（M15.2）：sel0 = 下标[0..3]，sel1 = 下标[4..6] + 数量(.w)。
     glm::vec4 m_LightSel0{0.0f};

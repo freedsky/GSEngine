@@ -1483,4 +1483,16 @@
     <ClInclude Include="src\foundation\World\WorldByteCodec.h"><Filter>foundation</Filter></ClInclude>
     <ClInclude Include="src\framework\World\WorldHost.h"><Filter>framework</Filter></ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\foundation\Terrain\TerrainTile.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\Terrain\TerrainCodec.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\foundation\Terrain\TerrainLod.cpp"><Filter>foundation</Filter></ClCompile>
+    <ClCompile Include="src\framework\Terrain\TerrainSystem.cpp"><Filter>framework</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\foundation\Terrain\TerrainTile.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\Terrain\TerrainCodec.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\foundation\Terrain\TerrainLod.h"><Filter>foundation</Filter></ClInclude>
+    <ClInclude Include="src\framework\Terrain\TerrainSystem.h"><Filter>framework</Filter></ClInclude>
+  </ItemGroup>
   </Project>

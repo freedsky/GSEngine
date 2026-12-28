@@ -29,7 +29,9 @@ param(
     ),
     [int]$Frame = 64,
     [string]$Size = "1280x720",
-    [int]$TimeoutSec = 180
+    [int]$TimeoutSec = 180,
+    # M17.0：世界项传 --lod0 强制地形 LOD0（M17.2 起生效；M17.0 只记日志，哈希不变）
+    [switch]$Lod0
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,12 +50,14 @@ $Failed = $false
 # 跑一项（场景或世界）：$ArgLine 为 --rendercheck= 或 --rendercheck-world=
 function Invoke-CheckItem([string]$Backend, [string]$Label, [string]$ArgLine) {
     $LogFile = [System.IO.Path]::GetTempFileName()
+    $ExtraArgs = @()
+    if ($Lod0) { $ExtraArgs += "--lod0" }
     $Args = @(
         "--api=$Backend",
         $ArgLine,
         "--frame=$Frame",
         "--size=$Size"
-    )
+    ) + $ExtraArgs
     $Proc = Start-Process -FilePath $ExePath -ArgumentList $Args -WorkingDirectory $Root `
         -RedirectStandardOutput $LogFile -NoNewWindow -PassThru
     $Exited = $Proc.WaitForExit($TimeoutSec * 1000)

@@ -5,10 +5,12 @@
 
 #include "app/EngineContext.h"
 #include "editor/core/PlayModeController.h"
+#include "editor/core/TerrainEdit.h"
 #include "editor/core/SceneFileService.h"
 #include "editor/core/Selection.h"
 #include "editor/core/UndoStack.h"
 #include "foundation/Console.h"
+#include "framework/Terrain/TerrainSystem.h"
 #include "framework/physics/PhysicsSystem2D.h"
 #include "framework/physics/PhysicsSystem3D.h"
 #include "framework/World/WorldHost.h"
@@ -56,6 +58,11 @@ struct EditorContext {
     // 保存走 WorldHost::Save（脏 cell 回写），普通场景保存仍走 files.Save。
     // 声明在 files 之后 → 析构先于场景释放（关闭时销毁挂载实体）。
     std::unique_ptr<gs::WorldHost> worldHost;
+    // M17.2：地形 LOD 运行态（后台重建 → 预算内替换）。声明在 worldHost 之后 →
+    // 析构时 terrainSystem 先于 worldHost 释放（worker 先停，不触碰宿主）。
+    std::unique_ptr<gs::TerrainSystem> terrainSystem;
+    // M17.3：地形编辑笔刷与撤销（声明在 terrainSystem 之后 → 先于它析构；不拥有宿主指针）。
+    TerrainEdit terrainEdit;
     std::string worldPath; // 当前世界的 .world 绝对路径
     // M16.5：世界流送参数（随 editor.settings.json 持久化；打开世界时传给 WorldHost，
     // 世界面板滑条实时 SetConfig 后回写这里）。未打开世界时也保持有效。
@@ -70,6 +77,7 @@ struct EditorContext {
     bool showConsole = true;
     bool showRenderSettings = false; // M15.6 修订：渲染设置浮窗（设置菜单开关；默认隐藏，首次从菜单打开）
     bool showWorld = false;          // M16.5：世界面板（视图 → 世界；进入世界模式自动打开）
+    bool showTerrain = false;        // M17.3：地形面板（视图 → 地形；进入世界模式自动打开）
 
     // ---- M3 交互请求与状态（EditorActions 置位、面板/模态框消费）----
     bool requestNewConfirm = false; // 弹「未保存修改，放弃并新建？」

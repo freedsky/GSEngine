@@ -14,13 +14,16 @@
 namespace gs {
 
 // ---- Collider3D -------------------------------------------------------------
-// 3D 碰撞形状（M9.4）：box / sphere / capsule / cylinder / plane / mesh；
+// 3D 碰撞形状（M9.4/M17.5）：box / sphere / capsule / cylinder / plane /
+// mesh（凸包近似）/ concave_mesh（静态凹三角网格）；
 // size 是盒子的**全尺寸**（半尺寸在构造 ShapeDesc3D 时除以 2）。
 // capsule/cylinder：radius + height（总高，轴向为局部 Y）。
 // plane：planeNormal 为外侧法线，实心半空间为 dot(normal, p) <= planeDistance；
 //        仅兼容静态刚体。
 // mesh：meshVertices（局部坐标）+ meshIndices（每 3 个构成一个三角形）；
-//       M9 后端以**凸包近似**建形状（不做凹网格），仅兼容静态/运动学刚体。
+//       M9 后端以**凸包近似**建形状，仅兼容静态/运动学刚体。
+// concave_mesh：同 mesh 字段，但后端按索引直接构建凹三角网格（Jolt MeshShape，
+//       三角形 CCW），仅兼容静态刚体。
 // offset / rotation 是形状相对实体 Transform 的局部偏移与旋转（四元数直映射）。
 class Collider3D final : public Component {
 public:

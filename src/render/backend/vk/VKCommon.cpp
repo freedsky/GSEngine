@@ -570,16 +570,19 @@ bool VKContext::CreateAllocator() {
 }
 
 bool VKContext::CreateDescriptors() {
-    VkDescriptorSetLayoutBinding binding{};
-    binding.binding = 0;
-    binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    binding.descriptorCount = 1;
-    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // M17.4：set 0 扩为 4 个 combined image sampler（binding 0 = 基础贴图，1..3 = 权重层贴图）。
+    VkDescriptorSetLayoutBinding bindings[4]{};
+    for (u32 i = 0; i < 4; ++i) {
+        bindings[i].binding = i;
+        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[i].descriptorCount = 1;
+        bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
 
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 1;
-    layoutInfo.pBindings = &binding;
+    layoutInfo.bindingCount = 4;
+    layoutInfo.pBindings = bindings;
     if (!GS_VK_CHECK(vkCreateDescriptorSetLayout(m_Device, &layoutInfo, nullptr,
                                                  &m_TextureSetLayout),
                      "vkCreateDescriptorSetLayout(纹理)")) {
@@ -592,7 +595,7 @@ bool VKContext::CreateDescriptors() {
     constexpr u32 kMaxTextureSets = 2048;
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = kMaxTextureSets;
+    poolSize.descriptorCount = kMaxTextureSets * 4;
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;

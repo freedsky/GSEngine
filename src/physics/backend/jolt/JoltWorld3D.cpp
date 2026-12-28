@@ -45,6 +45,7 @@
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/PlaneShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
@@ -346,6 +347,8 @@ const char* ShapeTypeName(ShapeType3D type) noexcept {
             return "plane";
         case ShapeType3D::Mesh:
             return "mesh";
+        case ShapeType3D::ConcaveMesh:
+            return "concave_mesh";
     }
     return "box";
 }
@@ -613,6 +616,40 @@ struct JoltWorld3D::Impl {
                                                           static_cast<int>(points.size()));
                 hullSettings.mDensity = density;
                 inner = finishResult(hullSettings.Create(), "mesh");
+                if (!inner) {
+                    return {};
+                }
+                break;
+            }
+            case ShapeType3D::ConcaveMesh: {
+                if (shape.meshVertices == nullptr || shape.meshIndices == nullptr ||
+                    shape.meshVertexCount < 3 || shape.meshTriangleCount < 1) {
+                    GS_LOG_WARN("JoltWorld3D: {} concave_mesh 顶点/索引数据为空或不足，已拒绝",
+                                context);
+                    return {};
+                }
+                JPH::VertexList vertices;
+                vertices.reserve(shape.meshVertexCount);
+                for (u32 i = 0; i < shape.meshVertexCount; ++i) {
+                    const glm::vec3& v = shape.meshVertices[i];
+                    vertices.push_back(JPH::Float3(v.x, v.y, v.z));
+                }
+                const u64 indexCount = static_cast<u64>(shape.meshTriangleCount) * 3ull;
+                if (indexCount > 0xFFFFFFFFull) {
+                    GS_LOG_WARN("JoltWorld3D: {} concave_mesh 索引数量溢出，已拒绝", context);
+                    return {};
+                }
+                JPH::IndexedTriangleList triangles;
+                triangles.reserve(shape.meshTriangleCount);
+                for (u32 i = 0; i < shape.meshTriangleCount; ++i) {
+                    const u64 base = static_cast<u64>(i) * 3ull;
+                    triangles.push_back(JPH::IndexedTriangle(
+                        static_cast<JPH::uint32>(shape.meshIndices[base + 0u]),
+                        static_cast<JPH::uint32>(shape.meshIndices[base + 1u]),
+                        static_cast<JPH::uint32>(shape.meshIndices[base + 2u])));
+                }
+                JPH::MeshShapeSettings meshSettings(std::move(vertices), std::move(triangles));
+                inner = finishResult(meshSettings.Create(), "concave_mesh");
                 if (!inner) {
                     return {};
                 }
@@ -1005,9 +1042,12 @@ ShapeId JoltWorld3D::AddShape(BodyHandle body, const ShapeDesc3D& shape) {
         return ShapeId{};
     }
     if (!IsShapeCompatibleWithBody(shape.type, record->type)) {
-        const char* reason = shape.type == ShapeType3D::Plane
-                                 ? "plane 仅支持静态刚体"
-                                 : "mesh 仅支持静态/运动学刚体（不支持动态刚体）";
+        const char* reason =
+            shape.type == ShapeType3D::Plane
+                ? "plane 仅支持静态刚体"
+                : (shape.type == ShapeType3D::ConcaveMesh
+                       ? "concave_mesh 仅支持静态刚体"
+                       : "mesh 仅支持静态/运动学刚体（不支持动态刚体）");
         GS_LOG_WARN("JoltWorld3D: AddShape 形状 '{}' 与刚体类型不兼容（{}），拒绝添加",
                     ShapeTypeName(shape.type), reason);
         return ShapeId{};

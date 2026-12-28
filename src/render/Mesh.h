@@ -14,18 +14,20 @@ class IVertexBuffer;
 class IIndexBuffer;
 class IVertexArray;
 
-// 3D 网格的标准顶点布局（32 字节，4 字节对齐）：
+// 3D 网格的标准顶点布局（36 字节，4 字节对齐）：
 //   location 0: position (vec3)
 //   location 1: normal   (vec3)
 //   location 2: uv       (vec2)
+//   location 3: weights  (u8vec4 / normalized UNORM，4 层权重，默认 layer0=255)
 // 属性 location 与 assets/shaders/{gl,vk}/mesh.vert 的 layout(location = N) 一一对应。
 struct MeshVertex {
     glm::vec3 position{0.0f, 0.0f, 0.0f};
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
     glm::vec2 uv{0.0f, 0.0f};
+    glm::u8vec4 weights{255, 0, 0, 0};
 };
 
-static_assert(sizeof(MeshVertex) == 32, "MeshVertex 必须保持 32 字节（4 字节对齐）");
+static_assert(sizeof(MeshVertex) == 36, "MeshVertex 必须保持 36 字节（4 字节对齐）");
 
 // CPU 侧网格数据：用于程序化生成（MakeBoxMeshData / MakePlaneMeshData）后交给 Mesh::Create。
 struct MeshData {
@@ -50,7 +52,7 @@ public:
     Mesh& operator=(const Mesh&) = delete;
 
     // 用 CPU 数据创建 GPU 资源（静态顶点/索引缓冲 + 顶点数组）。
-    // 失败写 ERROR 日志并返回 nullptr；空数据、非 4 字节对齐无关（顶点大小固定 32）。
+    // 失败写 ERROR 日志并返回 nullptr；空数据、非 4 字节对齐无关（顶点大小固定 36）。
     [[nodiscard]] static std::shared_ptr<Mesh> Create(const MeshData& data);
 
     [[nodiscard]] const IVertexArray* VertexArray() const noexcept { return m_VertexArray.get(); }

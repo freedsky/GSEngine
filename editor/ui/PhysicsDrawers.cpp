@@ -291,6 +291,8 @@ int Shape3DIndex(ShapeType3D type) {
             return 4;
         case ShapeType3D::Mesh:
             return 5;
+        case ShapeType3D::ConcaveMesh:
+            return 6;
     }
     return 0;
 }
@@ -298,8 +300,9 @@ int Shape3DIndex(ShapeType3D type) {
 void DrawCollider3D(Collider3D& collider, PropertyMode mode, PropertyDrawContext& ctx) {
     int shapeIndex = Shape3DIndex(collider.shape);
     const char* shapeItems[] = {"box（盒）", "sphere（球）", "capsule（胶囊）",
-                                "cylinder（圆柱）", "plane（半空间平面）", "mesh（网格/凸包）"};
-    if (ImGui::Combo("形状 shape", &shapeIndex, shapeItems, 6) && mode == PropertyMode::Edit) {
+                                "cylinder（圆柱）", "plane（半空间平面）", "mesh（网格/凸包）",
+                                "concave_mesh（静态凹网格）"};
+    if (ImGui::Combo("形状 shape", &shapeIndex, shapeItems, 7) && mode == PropertyMode::Edit) {
         switch (shapeIndex) {
             case 0:
                 collider.shape = ShapeType3D::Box;
@@ -318,6 +321,9 @@ void DrawCollider3D(Collider3D& collider, PropertyMode mode, PropertyDrawContext
                 break;
             case 5:
                 collider.shape = ShapeType3D::Mesh;
+                break;
+            case 6:
+                collider.shape = ShapeType3D::ConcaveMesh;
                 break;
         }
     }
@@ -366,6 +372,11 @@ void DrawCollider3D(Collider3D& collider, PropertyMode mode, PropertyDrawContext
                                 collider.meshVertices.size(), collider.meshIndices.size() / 3);
             widgets::HintText("顶点/索引由 JSON 维护；后端以凸包近似，仅静态/运动学");
             break;
+        case ShapeType3D::ConcaveMesh:
+            ImGui::TextDisabled("凹网格数据: %zu 顶点 / %zu 三角形",
+                                collider.meshVertices.size(), collider.meshIndices.size() / 3);
+            widgets::HintText("顶点/索引由 JSON 维护（三角形 CCW）；Jolt MeshShape，仅静态刚体");
+            break;
     }
 
     float offset[3] = {collider.offset.x, collider.offset.y, collider.offset.z};
@@ -393,7 +404,7 @@ void DrawCollider3D(Collider3D& collider, PropertyMode mode, PropertyDrawContext
 
     const ShapeDesc3D desc = collider.ToShapeDesc3D();
     if (Collider3D::ValidateShape(desc)) {
-        if (collider.shape == ShapeType3D::Mesh &&
+        if (IsTriangleMeshShape(collider.shape) &&
             collider.meshIndices.size() % 3 != 0) {
             ImGui::TextColored(ImVec4{1.0f, 0.55f, 0.35f, 1.0f}, "mesh 索引数量须为 3 的倍数");
         } else {

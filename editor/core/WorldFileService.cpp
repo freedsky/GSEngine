@@ -1,6 +1,7 @@
 #include "editor/core/WorldFileService.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -11,8 +12,10 @@
 
 #include "assets/AssetPaths.h"
 #include "core/Log.h"
+#include "foundation/Terrain/TerrainCodec.h"
+#include "foundation/Terrain/TerrainTile.h"
+#include "foundation/TerrainFixture.h"
 #include "foundation/World/CellPackage.h"
-#include "foundation/World/TerrainPatch.h"
 #include "foundation/World/WorldIndex.h"
 #include "foundation/World/WorldLayout.h"
 #include "framework/Entity.h"
@@ -298,7 +301,9 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
     std::sort(entities.begin(), entities.end(), byOrder);
 
     // 1) 地形夹具实体 → 材质 + 跳过（其余 Terrain 实体也跳过，不写入 ENTITIES）。
-    TerrainPatchMaterial terrainMaterial;
+    std::string terrainTexturePath;
+    glm::vec4 terrainTint{0.42f, 0.5f, 0.33f, 1.0f};
+    bool terrainReceiveLight = true;
     bool terrainFound = false;
     std::vector<Entity*> ordinary;
     for (Entity* entity : entities) {
@@ -311,9 +316,9 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
             mesh->primitive == MeshRenderer::Primitive::Terrain) {
             if (!terrainFound) {
                 terrainFound = true;
-                terrainMaterial.texturePath = mesh->texturePath;
-                terrainMaterial.tint = mesh->color;
-                terrainMaterial.receiveLight = mesh->receiveLight;
+                terrainTexturePath = mesh->texturePath;
+                terrainTint = mesh->color;
+                terrainReceiveLight = mesh->receiveLight;
             }
             continue;
         }
@@ -355,17 +360,44 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
         contentCells.insert(rootCell);
     }
 
-    // 3) 地形 patch → 各 cell TERRAIN。
-    std::map<CellCoord, const TerrainPatch*> patchByCell;
-    std::vector<TerrainPatchCell> patches;
+    // 3) 夹具高度按 1 m 步长采样 → 各 cell v2 tile（TERRAIN 段）。
+    std::map<CellCoord, TerrainTileData> tileByCell;
     if (terrainFound) {
-        patches = SplitTerrainFixtureIntoPatches(terrainMaterial);
-        if (patches.empty()) {
-            return fail("地形 patch 切分失败");
+        const int cellsPerAxis =
+            static_cast<int>(std::lround(kTerrainWorldExtent / kWorldCellSize));
+        const int minCell = -(cellsPerAxis / 2);
+        for (int cellY = minCell; cellY < minCell + cellsPerAxis; ++cellY) {
+            for (int cellX = minCell; cellX < minCell + cellsPerAxis; ++cellX) {
+                const CellCoord coord{cellX, cellY};
+                TerrainTileData tile;
+                tile.cell = coord;
+                tile.layerCount = 1;
+                tile.layers[0].texturePath = terrainTexturePath;
+                tile.layers[0].uvScale = 8.0f;
+                for (int i = 1; i < 4; ++i) {
+                    tile.layers[i].texturePath.clear();
+                    tile.layers[i].uvScale = 0.0f;
+                }
+                tile.tint = terrainTint;
+                tile.receiveLight = terrainReceiveLight;
+                const glm::vec3 origin = CellOrigin(coord);
+                for (int row = 0; row < kTerrainTileGrid; ++row) {
+                    const float z = origin.z + static_cast<float>(row) * kTerrainVertexPitch;
+                    for (int col = 0; col < kTerrainTileGrid; ++col) {
+                        const float x = origin.x + static_cast<float>(col) * kTerrainVertexPitch;
+                        const usize index =
+                            static_cast<usize>(row) * static_cast<usize>(kTerrainTileGrid) +
+                            static_cast<usize>(col);
+                        tile.heights[index] = TerrainHeight(x, z);
+                        tile.weights[index * 4u] = 255;
+                    }
+                }
+                tileByCell[coord] = std::move(tile);
+                contentCells.insert(coord);
+            }
         }
-        for (const TerrainPatchCell& cell : patches) {
-            patchByCell[cell.coord] = &cell.patch;
-            contentCells.insert(cell.coord);
+        if (tileByCell.empty()) {
+            return fail("地形 tile 生成失败");
         }
     }
 
@@ -419,9 +451,9 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
             package.boundsMin = CellMinXZ(coord);
             package.boundsMax = CellMaxXZ(coord);
 
-            const auto patchIt = patchByCell.find(coord);
-            if (patchIt != patchByCell.end()) {
-                std::vector<u8> terrainBytes = EncodeTerrainPatch(*patchIt->second);
+            const auto tileIt = tileByCell.find(coord);
+            if (tileIt != tileByCell.end()) {
+                std::vector<u8> terrainBytes = EncodeTerrainTile(tileIt->second);
                 if (terrainBytes.empty()) {
                     return fail("TERRAIN 段编码失败: cell (" + std::to_string(x) + "," +
                                 std::to_string(y) + ")");

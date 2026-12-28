@@ -44,7 +44,12 @@ enum class ShapeType3D : u8 {
     Cylinder,
     Plane,
     Mesh,
+    ConcaveMesh, // M17.5：静态凹三角网格（Jolt MeshShape，CCW 单面）
 };
+
+[[nodiscard]] inline constexpr bool IsTriangleMeshShape(ShapeType3D type) noexcept {
+    return type == ShapeType3D::Mesh || type == ShapeType3D::ConcaveMesh;
+}
 
 // 碰撞过滤（§4.4）：两体碰撞条件 = (A.layer & B.mask) && (B.layer & A.mask)。
 // 默认全 1 全碰（保守兼容，玩法层自己收紧）；到后端 filter 的翻译在 backend 内。
@@ -190,8 +195,9 @@ struct ShapeDesc3D {
     // 实心半空间为 dot(normal, p) <= distance；仅支持静态体。
     glm::vec3 planeNormal{0.0f, 1.0f, 0.0f};
     float planeDistance = 0.0f;
-    // Mesh：三角网格顶点与索引（已是世界无关的局部坐标；只做静态/运动学体）。
-    // M9 后端以**凸包近似**建形状（不做凹网格），索引用于数据合法性校验。
+    // Mesh：凸包近似网格（顶点/索引局部坐标；仅静态/运动学体；M9 以凸包建形状）。
+    // ConcaveMesh：凹三角网格（顶点/索引局部坐标；三角形须 CCW；仅静态体；
+    // Jolt 后端以 MeshShape 直接构网，索引参与碰撞）。
     const glm::vec3* meshVertices = nullptr;
     const u32* meshIndices = nullptr;
     u32 meshVertexCount = 0;
@@ -255,9 +261,11 @@ inline bool ValidateShapeDesc3D(const ShapeDesc3D& desc) noexcept {
             const float normalLengthSquared = glm::dot(desc.planeNormal, desc.planeNormal);
             return std::isfinite(normalLengthSquared) && normalLengthSquared > 1.0e-12f;
         }
-        case ShapeType3D::Mesh: {
+        case ShapeType3D::Mesh:
+        case ShapeType3D::ConcaveMesh: {
+            const u32 minVertices = desc.type == ShapeType3D::Mesh ? 4u : 3u;
             if (desc.meshVertices == nullptr || desc.meshIndices == nullptr ||
-                desc.meshVertexCount < 4 || desc.meshTriangleCount < 1) {
+                desc.meshVertexCount < minVertices || desc.meshTriangleCount < 1) {
                 return false;
             }
             const u64 indexCount = static_cast<u64>(desc.meshTriangleCount) * 3ull;
@@ -280,9 +288,10 @@ inline bool ValidateShapeDesc3D(const ShapeDesc3D& desc) noexcept {
     return false;
 }
 
-// 形状与刚体类型兼容性：Plane 仅支持静态体；Mesh 不允许动态体（允许静态/运动学）。
+// 形状与刚体类型兼容性：Plane/ConcaveMesh 仅支持静态体；Mesh 不允许动态体
+// （允许静态/运动学）。
 inline bool IsShapeCompatibleWithBody(ShapeType3D shape, BodyType type) noexcept {
-    if (shape == ShapeType3D::Plane) {
+    if (shape == ShapeType3D::Plane || shape == ShapeType3D::ConcaveMesh) {
         return type == BodyType::Static;
     }
     if (shape == ShapeType3D::Mesh) {

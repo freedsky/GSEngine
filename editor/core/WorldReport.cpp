@@ -2,11 +2,13 @@
 
 #include <format>
 
+#include "framework/Terrain/TerrainSystem.h"
 #include "framework/World/WorldHost.h"
 
 namespace gs::editor {
 
-std::vector<std::string> FormatWorldStreamReport(const gs::WorldHost& host) {
+std::vector<std::string> FormatWorldStreamReport(const gs::WorldHost& host,
+                                                  const gs::TerrainSystem* terrain) {
     const gs::StreamConfig& cfg = host.Config();
     const gs::StreamStats& st = host.Stats();
 
@@ -18,7 +20,7 @@ std::vector<std::string> FormatWorldStreamReport(const gs::WorldHost& host) {
     }
 
     std::vector<std::string> lines;
-    lines.reserve(4);
+    lines.reserve(terrain != nullptr ? 5 : 4);
     lines.push_back(std::format(
         "世界流送: {} | 锚点 cell ({},{}) | 帧 {} | 配置 环 {}/{} 延迟 {:.2f}s 预算 实体 {}/GPU {}/包 {} | {}",
         host.Index().name, st.anchorCell.x, st.anchorCell.y, st.frame, cfg.loadRadius,
@@ -44,6 +46,15 @@ std::vector<std::string> FormatWorldStreamReport(const gs::WorldHost& host) {
         "  累计: 提交 {} | 解码 {} | 挂载 {} | 卸载 {} | IO失败 {} | 挂载失败 {} | 运行态: cell {} 实体 {}",
         st.totalSubmitted, st.totalDecoded, st.totalMounted, st.totalUnmounted, st.totalIoFailed,
         st.totalMountFailed, host.MountedCells().size(), host.MountedEntityCount()));
+    if (terrain != nullptr) {
+        const gs::TerrainSystem::TerrainStats& ts = terrain->Stats();
+        lines.push_back(std::format(
+            "  地形LOD: 网格 {} | LOD {}|{}|{} | 顶点 {} 索引 {} | 在途重建 {} 待重建 {} | "
+            "累计替换 {} 丢弃 {} | 锚点 ({},{})",
+            ts.residentTiles, ts.lodCounts[0], ts.lodCounts[1], ts.lodCounts[2],
+            ts.totalVertices, ts.totalIndices, ts.inFlightRebuilds, ts.pendingRebuilds,
+            ts.completedRebuilds, ts.staleDrops, ts.anchorCell.x, ts.anchorCell.y));
+    }
     return lines;
 }
 

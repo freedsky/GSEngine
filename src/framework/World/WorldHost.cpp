@@ -21,7 +21,8 @@
 #include "foundation/ResourceManager.h"
 #include "foundation/World/CellIO.h"
 #include "foundation/World/CellPackage.h"
-#include "foundation/World/TerrainPatch.h"
+#include "foundation/Terrain/TerrainCodec.h"
+#include "foundation/Terrain/TerrainTile.h"
 #include "foundation/World/WorldLayout.h"
 #include "framework/Entity.h"
 #include "framework/MeshRenderer.h"
@@ -71,6 +72,61 @@ std::string CellRootName(const CellCoord& coord) {
 
 std::string TerrainEntityName(const CellCoord& coord) {
     return "terrain_" + std::to_string(coord.x) + "_" + std::to_string(coord.y);
+}
+
+// M17.4：把地形 tile 的材质（4 层路径/uvScale/数量 + tint/受光）同步到 MeshRenderer。
+// reloadNull=false 用于逐帧笔刷预览：路径未变且指针为空（加载失败）时不重复尝试，避免刷日志。
+void ApplyTerrainRendererMaterial(MeshRenderer& renderer, const TerrainTileData& tile,
+                                  ResourceManager* resources, const CellCoord& coord,
+                                  bool reloadNull) {
+    const auto pathAt = [&tile](int index) -> std::string {
+        return index < static_cast<int>(tile.layerCount) &&
+                       index >= 0 && index < static_cast<int>(tile.layers.size())
+                   ? tile.layers[static_cast<std::size_t>(index)].texturePath
+                   : std::string{};
+    };
+    const auto scaleAt = [&tile](int index) -> float {
+        return index < static_cast<int>(tile.layerCount) &&
+                       index >= 0 && index < static_cast<int>(tile.layers.size())
+                   ? tile.layers[static_cast<std::size_t>(index)].uvScale
+                   : 1.0f;
+    };
+    renderer.primitive = MeshRenderer::Primitive::Terrain;
+    renderer.color = tile.tint;
+    renderer.receiveLight = tile.receiveLight;
+    renderer.layered = tile.layerCount > 0;
+    renderer.layerUvScale =
+        glm::vec4{scaleAt(0), scaleAt(1), scaleAt(2), scaleAt(3)};
+
+    const auto loadTexture = [resources, &coord](const std::string& path, int layerIndex) {
+        if (path.empty() || resources == nullptr) {
+            return static_cast<const ITexture*>(nullptr);
+        }
+        const ITexture* texture = resources->LoadTexture(path);
+        if (texture == nullptr) {
+            GS_LOG_WARN("世界: cell ({},{}) 地形层 {} 贴图 '{}' 加载失败，按纯色/白色回退",
+                        coord.x, coord.y, layerIndex, path);
+        }
+        return texture;
+    };
+
+    const std::string layer0Path = pathAt(0);
+    if (renderer.texturePath != layer0Path) {
+        renderer.texturePath = layer0Path;
+        renderer.texture = loadTexture(layer0Path, 0);
+    } else if (reloadNull && renderer.texture == nullptr && !layer0Path.empty()) {
+        renderer.texture = loadTexture(layer0Path, 0);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const std::size_t idx = static_cast<std::size_t>(i);
+        const std::string path = pathAt(i + 1);
+        if (renderer.layerTexturePaths[idx] != path) {
+            renderer.layerTexturePaths[idx] = path;
+            renderer.layerTextures[idx] = loadTexture(path, i + 1);
+        } else if (reloadNull && renderer.layerTextures[idx] == nullptr && !path.empty()) {
+            renderer.layerTextures[idx] = loadTexture(path, i + 1);
+        }
+    }
 }
 
 // 预扣 GPU 资源口径（M16.2）：实体带 SpriteRenderer / MeshRenderer 各计 1。
@@ -196,10 +252,10 @@ struct WorldHost::Impl {
         std::vector<u64> itemParentUid;               // 每项父 uid（0 = cell 根）
         usize nextIndex = 0;
         std::unordered_map<u64, u64> pendingParent; // 跨分块父链接：child uid → parent uid
-        // M16.3 地形 patch 段（每 cell 至多一块）
+        // M17.1 地形 tile（每 cell 至多一块；CPU 数据驻留供 TerrainOf/Save 使用）
         bool hasTerrain = false;
         bool terrainPending = false;
-        TerrainPatch terrain;
+        TerrainTileData terrain;
         EntityId terrainEntity{};
         std::shared_ptr<Mesh> terrainMesh;
         bool prepareFailed = false;
@@ -229,7 +285,10 @@ struct WorldHost::Impl {
 
     std::unordered_map<CellCoord, CellRuntime, CellCoordHash> cells;
     std::unordered_set<CellCoord, CellCoordHash> dirty;
+    std::unordered_set<CellCoord, CellCoordHash> terrainDirty;
     std::unordered_set<CellCoord, CellCoordHash> selectionPins;
+    std::unordered_set<CellCoord, CellCoordHash> strokePins;
+    std::function<void()> sceneRebuiltHook;
     std::unordered_map<u64, EntitySnapshot> snapshots;
     std::deque<CellCoord> mountWork;
     // 已随 cell 销毁、等待 FlushPendingDestroy 之后释放的 GPU 网格（避免实体未清时悬空）。
@@ -244,6 +303,7 @@ struct WorldHost::Impl {
     void ReleaseRetiredMeshes();
     // M16.4
     void MarkDirtyInternal(const CellCoord& coord);
+    void MarkTerrainDirtyInternal(const CellCoord& coord);
     void RefreshCellPin(const CellCoord& coord);
     void RefreshAllPins();
     void RecordSnapshotsForCell(const CellCoord& coord, const CellRuntime& rt);
@@ -262,18 +322,24 @@ void WorldHost::Impl::PrepareCellRuntime(const CellCoord& coord) {
         cells[coord] = std::move(rt);
     };
 
-    // M16.3：TERRAIN 段（每 cell 至多一块 patch；缺段合法 = 纯实体/空 cell）。
+    // M17.1：TERRAIN 段 v2（v1 旧包由 DecodeTerrainTile 只读兼容迁移；缺段合法）。
     if (package != nullptr) {
         if (const CellSegment* terrainSegment = package->Find(CellSegmentType::Terrain)) {
-            TerrainPatch patch;
+            TerrainTileData tile;
             std::string terrainError;
-            if (!DecodeTerrainPatch(terrainSegment->payload, patch, &terrainError)) {
+            if (!DecodeTerrainTile(terrainSegment->payload, tile, &terrainError)) {
                 reject("TERRAIN 段解码失败: " + terrainError);
+                return;
+            }
+            if (tile.cell != coord) {
+                reject("TERRAIN 段的 cell 坐标 (" + std::to_string(tile.cell.x) + "," +
+                       std::to_string(tile.cell.y) + ") 与包 cell (" + std::to_string(coord.x) +
+                       "," + std::to_string(coord.y) + ") 不一致");
                 return;
             }
             rt.hasTerrain = true;
             rt.terrainPending = true;
-            rt.terrain = std::move(patch);
+            rt.terrain = std::move(tile);
         }
     }
 
@@ -578,7 +644,8 @@ WorldHost::Impl::StepResult WorldHost::Impl::MountCellStep(const CellCoord& coor
         rt.rootCreated = true;
     }
 
-    // M16.3：地形 patch → CPU 网格 → GPU 网格（扣 1 实体 + 1 GPU 预算）→ 地形子实体。
+    // M17.1：地形 tile → CPU 网格 → GPU 网格（扣 1 实体 + 1 GPU 预算）→ 地形子实体。
+    // 无 ResourceManager（无窗口测试）时不创建 GPU 网格，仅保留 CPU tile 与实体。
     if (rt.terrainPending) {
         if (scheduler.RemainingEntityBudget() < 1 || scheduler.RemainingGpuBudget() < 1) {
             return StepResult::BlockedByBudget;
@@ -586,36 +653,28 @@ WorldHost::Impl::StepResult WorldHost::Impl::MountCellStep(const CellCoord& coor
         if (!scheduler.TryConsumeMountBudget(1, 1)) {
             return StepResult::BlockedByBudget;
         }
-        std::shared_ptr<Mesh> mesh = Mesh::Create(MakeTerrainPatchMeshData(rt.terrain));
-        if (mesh == nullptr) {
-            rt.lastError = "地形 patch 网格创建失败（GPU 资源不足或数据非法）";
-            return StepResult::Failed;
+        std::shared_ptr<Mesh> mesh;
+        if (resources != nullptr) {
+            mesh = Mesh::Create(MakeTerrainTileMeshData(rt.terrain));
+            if (mesh == nullptr) {
+                rt.lastError = "地形 tile 网格创建失败（GPU 资源不足或数据非法）";
+                return StepResult::Failed;
+            }
         }
         Entity& terrainEntity = scene->CreateEntity(TerrainEntityName(coord), "world_terrain");
         terrainEntity.uid = 0; // 宿主内部实体，不占 uid 空间（同 cell 根）
         MeshRenderer& terrainRenderer = terrainEntity.Add<MeshRenderer>();
-        terrainRenderer.primitive = MeshRenderer::Primitive::Terrain;
         terrainRenderer.size = glm::vec3{1.0f, 1.0f, 1.0f};
-        terrainRenderer.color = rt.terrain.material.tint;
-        terrainRenderer.receiveLight = rt.terrain.material.receiveLight;
-        terrainRenderer.texturePath = rt.terrain.material.texturePath;
+        ApplyTerrainRendererMaterial(terrainRenderer, rt.terrain, resources, coord, true);
         terrainRenderer.ownedMesh = mesh;
         terrainRenderer.mesh = mesh.get();
-        if (resources != nullptr && !terrainRenderer.texturePath.empty()) {
-            const ITexture* texture = resources->LoadTexture(terrainRenderer.texturePath);
-            if (texture == nullptr) {
-                GS_LOG_WARN("世界: cell ({},{}) 地形贴图 '{}' 加载失败，按纯色显示", coord.x,
-                            coord.y, terrainRenderer.texturePath);
-            }
-            terrainRenderer.texture = texture;
-        }
         if (Entity* rootEntity = scene->Find(rt.rootId); rootEntity != nullptr) {
             terrainEntity.transform.SetParent(&rootEntity->transform);
         }
         rt.terrainEntity = terrainEntity.id;
         rt.terrainMesh = std::move(mesh);
         rt.terrainPending = false;
-        rt.terrain = TerrainPatch{}; // 高度数据已上传，释放 CPU 副本
+        // CPU tile 数据驻留（供 TerrainOf / 地形脏保存使用），不再释放。
     }
 
     const usize total = rt.items.is_array() ? rt.items.size() : 0;
@@ -787,6 +846,11 @@ bool WorldHost::Open(const std::string& worldPath, Scene& scene, ResourceManager
         d.cells.clear();
         d.mountWork.clear();
         d.dirty.clear();
+        d.terrainDirty.clear();
+        d.selectionPins.clear();
+        d.strokePins.clear();
+        d.snapshots.clear();
+        d.sceneRebuiltHook = {};
         d.retiredMeshes.clear();
         if (d.io) {
             d.io->Shutdown();
@@ -809,7 +873,9 @@ bool WorldHost::Open(const std::string& worldPath, Scene& scene, ResourceManager
     d.manifest = manifest;
     d.frozen = false;
     d.dirty.clear();
+    d.terrainDirty.clear();
     d.selectionPins.clear();
+    d.strokePins.clear();
     d.snapshots.clear();
     d.cells.clear();
     d.mountWork.clear();
@@ -853,8 +919,11 @@ void WorldHost::Close() {
     d.cells.clear();
     d.mountWork.clear();
     d.dirty.clear();
+    d.terrainDirty.clear();
     d.selectionPins.clear();
+    d.strokePins.clear();
     d.snapshots.clear();
+    d.sceneRebuiltHook = {};
     if (d.io) {
         d.io->Shutdown();
         d.io.reset();
@@ -961,13 +1030,165 @@ bool WorldHost::IsCellPinned(const CellCoord& coord) const noexcept {
     return m_Impl->scheduler.IsPinned(coord);
 }
 
+const TerrainTileData* WorldHost::TerrainOf(const CellCoord& coord) const noexcept {
+    const Impl& d = *m_Impl;
+    const auto it = d.cells.find(coord);
+    if (it == d.cells.end() || !it->second.hasTerrain) {
+        return nullptr;
+    }
+    return &it->second.terrain;
+}
+
+void WorldHost::MarkTerrainDirty(const CellCoord& coord) {
+    Impl& d = *m_Impl;
+    if (!d.open) {
+        return;
+    }
+    d.MarkTerrainDirtyInternal(coord);
+}
+
+bool WorldHost::IsTerrainDirty(const CellCoord& coord) const noexcept {
+    return m_Impl->terrainDirty.contains(coord);
+}
+
+std::vector<CellCoord> WorldHost::TerrainDirtyCells() const {
+    std::vector<CellCoord> out(m_Impl->terrainDirty.begin(), m_Impl->terrainDirty.end());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool WorldHost::SetTerrainTile(const CellCoord& coord, TerrainTileData tile) {
+    return SetTerrainTileData(coord, std::move(tile), true);
+}
+
+bool WorldHost::SetTerrainTileData(const CellCoord& coord, TerrainTileData tile, bool markDirty) {
+    Impl& d = *m_Impl;
+    if (!d.open || d.scene == nullptr || tile.cell != coord) {
+        return false;
+    }
+    const auto it = d.cells.find(coord);
+    if (it == d.cells.end() || !it->second.hasTerrain) {
+        return false;
+    }
+    Impl::CellRuntime& rt = it->second;
+    rt.terrain = std::move(tile);
+    if (Entity* terrainEntity =
+            rt.terrainEntity.IsNull() ? nullptr : d.scene->Find(rt.terrainEntity);
+        terrainEntity != nullptr) {
+        if (MeshRenderer* renderer = terrainEntity->Get<MeshRenderer>(); renderer != nullptr) {
+            ApplyTerrainRendererMaterial(*renderer, rt.terrain, d.resources, coord, false);
+        }
+    }
+    if (markDirty) {
+        d.MarkTerrainDirtyInternal(coord);
+    }
+    return true;
+}
+
+void WorldHost::SetTerrainStrokePins(const std::vector<CellCoord>& cells) {
+    Impl& d = *m_Impl;
+    if (!d.open) {
+        return;
+    }
+    std::unordered_set<CellCoord, CellCoordHash> next(cells.begin(), cells.end());
+    if (next == d.strokePins) {
+        return;
+    }
+    std::vector<CellCoord> affected(d.strokePins.begin(), d.strokePins.end());
+    for (const CellCoord& coord : next) {
+        if (!d.strokePins.contains(coord)) {
+            affected.push_back(coord);
+        }
+    }
+    d.strokePins = std::move(next);
+    for (const CellCoord& coord : affected) {
+        d.RefreshCellPin(coord);
+    }
+}
+
+void WorldHost::SetSceneRebuiltCallback(std::function<void()> callback) {
+    m_Impl->sceneRebuiltHook = std::move(callback);
+}
+
+// ---- M17.2 地形 LOD 运行态接口 -------------------------------------------------
+
+std::vector<CellCoord> WorldHost::TerrainCells() const {
+    const Impl& d = *m_Impl;
+    std::vector<CellCoord> out;
+    if (!d.open || d.scene == nullptr) {
+        return out;
+    }
+    for (const auto& [coord, rt] : d.cells) {
+        if (!rt.hasTerrain || rt.terrainPending || rt.terrainEntity.IsNull()) {
+            continue;
+        }
+        if (d.scene->Find(rt.terrainEntity) != nullptr) {
+            out.push_back(coord);
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+EntityId WorldHost::TerrainEntityOf(const CellCoord& coord) const noexcept {
+    const Impl& d = *m_Impl;
+    if (!d.open || d.scene == nullptr) {
+        return EntityId{};
+    }
+    const auto it = d.cells.find(coord);
+    if (it == d.cells.end() || !it->second.hasTerrain || it->second.terrainPending ||
+        it->second.terrainEntity.IsNull()) {
+        return EntityId{};
+    }
+    return d.scene->Find(it->second.terrainEntity) != nullptr ? it->second.terrainEntity
+                                                              : EntityId{};
+}
+
+bool WorldHost::ReplaceTerrainMesh(const CellCoord& coord, const MeshData& data) {
+    Impl& d = *m_Impl;
+    if (!d.open || d.scene == nullptr || data.vertices.empty() || data.indices.empty()) {
+        return false;
+    }
+    const auto it = d.cells.find(coord);
+    if (it == d.cells.end() || !it->second.hasTerrain || it->second.terrainPending) {
+        return false;
+    }
+    Impl::CellRuntime& rt = it->second;
+    Entity* terrain = rt.terrainEntity.IsNull() ? nullptr : d.scene->Find(rt.terrainEntity);
+    if (terrain == nullptr) {
+        return false;
+    }
+    MeshRenderer* renderer = terrain->Get<MeshRenderer>();
+    if (renderer == nullptr) {
+        return false;
+    }
+    if (d.resources == nullptr) {
+        return true; // 无头模式不创建 GPU 网格，校验通过即视为替换成功
+    }
+    std::shared_ptr<Mesh> newMesh = Mesh::Create(data);
+    if (newMesh == nullptr) {
+        GS_LOG_ERROR("世界: cell ({},{}) 地形 LOD 网格替换失败", coord.x, coord.y);
+        return false;
+    }
+    rt.terrainMesh = std::move(newMesh);
+    renderer->ownedMesh = rt.terrainMesh;
+    renderer->mesh = rt.terrainMesh.get();
+    return true;
+}
+
 void WorldHost::Impl::MarkDirtyInternal(const CellCoord& coord) {
     dirty.insert(coord);
     RefreshCellPin(coord);
 }
 
+void WorldHost::Impl::MarkTerrainDirtyInternal(const CellCoord& coord) {
+    terrainDirty.insert(coord);
+    RefreshCellPin(coord);
+}
+
 void WorldHost::Impl::RefreshCellPin(const CellCoord& coord) {
-    scheduler.SetPinned(coord, dirty.contains(coord) || selectionPins.contains(coord));
+    scheduler.SetPinned(coord, dirty.contains(coord) || terrainDirty.contains(coord) ||
+                                   selectionPins.contains(coord) || strokePins.contains(coord));
 }
 
 void WorldHost::Impl::RefreshAllPins() {
@@ -1218,11 +1439,15 @@ void WorldHost::Impl::OnSceneRebuiltInternal() {
     if (!open || scene == nullptr) {
         return;
     }
-    // 保留旧地形网格（按 cell 坐标），重挂时直接交给新地形实体（ownedMesh）。
+    // 保留旧地形网格与驻留 CPU tile（按 cell 坐标），重挂时直接交给新地形实体（ownedMesh）。
     std::unordered_map<CellCoord, std::shared_ptr<Mesh>, CellCoordHash> carriedMeshes;
+    std::unordered_map<CellCoord, TerrainTileData, CellCoordHash> carriedTiles;
     for (auto& [coord, rt] : cells) {
         if (rt.terrainMesh != nullptr) {
             carriedMeshes.emplace(coord, rt.terrainMesh);
+        }
+        if (rt.hasTerrain) {
+            carriedTiles.emplace(coord, rt.terrain);
         }
     }
     const usize oldCellCount = cells.size();
@@ -1322,28 +1547,40 @@ void WorldHost::Impl::OnSceneRebuiltInternal() {
             }
         }
         if (!rt.terrainEntity.IsNull()) {
-            rt.hasTerrain = true;
             rt.terrainPending = false;
+            bool haveTile = false;
+            if (const auto tileIt = carriedTiles.find(coord); tileIt != carriedTiles.end()) {
+                rt.terrain = tileIt->second;
+                haveTile = true;
+            } else {
+                // 旧 tile 已不在：从调度器缓存包里的 TERRAIN 段重建（无包时留空，不致命）。
+                const CellPackage* pkg = scheduler.PackageOf(coord);
+                const CellSegment* seg =
+                    pkg != nullptr ? pkg->Find(CellSegmentType::Terrain) : nullptr;
+                TerrainTileData tile;
+                if (seg != nullptr && DecodeTerrainTile(seg->payload, tile) && tile.cell == coord) {
+                    rt.terrain = std::move(tile);
+                    haveTile = true;
+                }
+            }
+            rt.hasTerrain = haveTile;
             const auto meshIt = carriedMeshes.find(coord);
             if (meshIt != carriedMeshes.end()) {
                 rt.terrainMesh = meshIt->second;
             }
-            if (rt.terrainMesh == nullptr) {
-                // 旧网格已不在：从调度器缓存包里的 TERRAIN 段重建（无包时留空，不致命）。
-                const CellPackage* pkg = scheduler.PackageOf(coord);
-                const CellSegment* seg =
-                    pkg != nullptr ? pkg->Find(CellSegmentType::Terrain) : nullptr;
-                TerrainPatch patch;
-                if (seg != nullptr && DecodeTerrainPatch(seg->payload, patch)) {
-                    rt.terrainMesh = Mesh::Create(MakeTerrainPatchMeshData(patch));
-                }
+            if (rt.terrainMesh == nullptr && haveTile && resources != nullptr) {
+                rt.terrainMesh = Mesh::Create(MakeTerrainTileMeshData(rt.terrain));
             }
             if (Entity* terrain = scene->Find(rt.terrainEntity); terrain != nullptr) {
                 if (MeshRenderer* renderer = terrain->Get<MeshRenderer>(); renderer != nullptr) {
                     // 整场重载后 ownedMesh 丢失、SceneTextureBinder 会回填整幅夹具网格；
-                    // 这里恢复为流送 patch 网格（ownedMesh 优先于 primitive 缓存）。
+                    // 这里恢复为流送 tile 网格（ownedMesh 优先于 primitive 缓存）。
                     renderer->primitive = MeshRenderer::Primitive::Terrain;
                     renderer->model = nullptr;
+                    if (haveTile) {
+                        ApplyTerrainRendererMaterial(*renderer, rt.terrain, resources, coord,
+                                                     true);
+                    }
                     renderer->ownedMesh = rt.terrainMesh;
                     renderer->mesh = rt.terrainMesh.get();
                 }
@@ -1390,13 +1627,17 @@ void WorldHost::Impl::OnSceneRebuiltInternal() {
                 scheduler.ForceUnloaded(coord);
             }
         }
-        scheduler.SetPinned(coord, dirty.contains(coord) || selectionPins.contains(coord));
+        scheduler.SetPinned(coord, dirty.contains(coord) || terrainDirty.contains(coord) ||
+                                       selectionPins.contains(coord) || strokePins.contains(coord));
     }
 
     RebuildSnapshotsInternal();
     GS_LOG_INFO(
         "世界: 场景重建重挂完成（旧 {} cell → 认领 {} cell / {} 普通实体，脏 {} cell / 选中 pin {} cell）",
         oldCellCount, cells.size(), ordinary.size(), dirty.size(), selectionPins.size());
+    if (sceneRebuiltHook) {
+        sceneRebuiltHook();
+    }
 }
 
 bool WorldHost::Save(std::string* error) {
@@ -1429,6 +1670,7 @@ bool WorldHost::Save(std::string* error) {
     });
 
     std::set<CellCoord> writeSet(d.dirty.begin(), d.dirty.end());
+    writeSet.insert(d.terrainDirty.begin(), d.terrainDirty.end());
     std::unordered_set<CellCoord, CellCoordHash> newCells;
     bool indexChanged = false;
     for (const auto& [coord, ids] : groups) {
@@ -1443,6 +1685,7 @@ bool WorldHost::Save(std::string* error) {
 
     unsigned long long bytesWritten = 0;
     usize writtenCells = 0;
+    usize terrainWritten = 0;
     for (const CellCoord& coord : writeSet) {
         const WorldCellEntry* entry = d.index.Find(coord);
         if (entry == nullptr) {
@@ -1476,24 +1719,46 @@ bool WorldHost::Save(std::string* error) {
             pkg.boundsMax = CellMaxXZ(coord);
         }
 
-        // 只替换 ENTITIES 段；TERRAIN / 预留段原样保留。
+        // 独立脏表：实体脏 → 仅替换 ENTITIES 段；地形脏 → 仅替换 TERRAIN 段；
+        // 其他段原样保留（未涉及的段 payload 字节逐字节不变）。
+        const bool entityDirtyCell = d.dirty.contains(coord) || isNewCell;
+        const bool terrainDirtyCell = d.terrainDirty.contains(coord);
         const auto groupIt = groups.find(coord);
         const bool hasGroupEntities = groupIt != groups.end() && !groupIt->second.empty();
         // 跨 cell 拖拽途中经过的「中转 cell」会被标脏，但最终没有任何实体，包里原本也没有
         // ENTITIES 段 → 写入是空操作（逐字节不变），跳过以免磁盘/日志多出空重写。
-        if (!hasGroupEntities && pkg.Find(CellSegmentType::Entities) == nullptr) {
+        // 地形脏 cell 不能跳过（即使无 ENTITIES 段也要写 TERRAIN）。
+        if (!terrainDirtyCell && !hasGroupEntities &&
+            pkg.Find(CellSegmentType::Entities) == nullptr) {
             continue;
         }
-        pkg.segments.erase(
-            std::remove_if(pkg.segments.begin(), pkg.segments.end(),
-                           [](const CellSegment& segment) {
-                               return segment.type == CellSegmentType::Entities;
-                           }),
-            pkg.segments.end());
-        if (hasGroupEntities) {
-            const std::string fragment = SceneSerializer::SaveEntityFragment(scene, groupIt->second);
-            pkg.SetSegment(CellSegmentType::Entities,
-                           std::vector<u8>(fragment.begin(), fragment.end()));
+        if (entityDirtyCell) {
+            pkg.segments.erase(
+                std::remove_if(pkg.segments.begin(), pkg.segments.end(),
+                               [](const CellSegment& segment) {
+                                   return segment.type == CellSegmentType::Entities;
+                               }),
+                pkg.segments.end());
+            if (hasGroupEntities) {
+                const std::string fragment =
+                    SceneSerializer::SaveEntityFragment(scene, groupIt->second);
+                pkg.SetSegment(CellSegmentType::Entities,
+                               std::vector<u8>(fragment.begin(), fragment.end()));
+            }
+        }
+        if (terrainDirtyCell) {
+            const auto rtIt = d.cells.find(coord);
+            if (rtIt == d.cells.end() || !rtIt->second.hasTerrain) {
+                return fail("地形脏 cell (" + std::to_string(coord.x) + "," +
+                            std::to_string(coord.y) + ") 缺少驻留地形数据");
+            }
+            std::vector<u8> terrainBytes = EncodeTerrainTile(rtIt->second.terrain);
+            if (terrainBytes.empty()) {
+                return fail("TERRAIN 段编码失败: cell (" + std::to_string(coord.x) + "," +
+                            std::to_string(coord.y) + ")");
+            }
+            pkg.SetSegment(CellSegmentType::Terrain, std::move(terrainBytes));
+            ++terrainWritten;
         }
         const std::vector<u8> encoded = pkg.Encode();
         if (encoded.empty()) {
@@ -1528,12 +1793,13 @@ bool WorldHost::Save(std::string* error) {
     }
 
     d.dirty.clear();
+    d.terrainDirty.clear();
     d.RefreshAllPins();
     d.RebuildSnapshotsInternal();
     const usize untouched =
         d.index.CellCount() > writtenCells ? d.index.CellCount() - writtenCells : 0;
-    GS_LOG_INFO("世界已保存: {} | 重写 {} cell（{} 字节，新 cell {}），未改 {} cell", d.worldPath,
-                writtenCells, bytesWritten, newCells.size(), untouched);
+    GS_LOG_INFO("世界已保存: {} | 重写 {} cell（{} 字节，新 cell {}，地形重写 {} cell），未改 {} cell",
+                d.worldPath, writtenCells, bytesWritten, newCells.size(), terrainWritten, untouched);
     return true;
 }
 

@@ -68,6 +68,17 @@ const char* BodyTypeName(BodyType type) noexcept {
     return "static";
 }
 
+const char* ShapeBuildNote(ShapeType3D type) noexcept {
+    switch (type) {
+        case ShapeType3D::Mesh:
+            return "（mesh 以凸包近似建形状）";
+        case ShapeType3D::ConcaveMesh:
+            return "（concave_mesh 凹三角网格）";
+        default:
+            return "";
+    }
+}
+
 glm::quat NormalizeOrIdentity(const glm::quat& value) noexcept {
     const float lengthSquared = glm::dot(value, value);
     if (!(lengthSquared > 1.0e-12f) || !std::isfinite(lengthSquared)) {
@@ -172,7 +183,7 @@ PhysicsSystem3D::ShapeBinding PhysicsSystem3D::MakeShapeBinding(ShapeId shape,
     binding.desc = desc;
     binding.desc.meshVertices = nullptr;
     binding.desc.meshIndices = nullptr;
-    if (desc.type == ShapeType3D::Mesh && desc.meshVertices != nullptr &&
+    if (IsTriangleMeshShape(desc.type) && desc.meshVertices != nullptr &&
         desc.meshIndices != nullptr) {
         binding.meshVertices.assign(desc.meshVertices, desc.meshVertices + desc.meshVertexCount);
         binding.meshIndices.assign(desc.meshIndices,
@@ -205,7 +216,7 @@ bool PhysicsSystem3D::SameShapeBinding(const ShapeBinding& stored,
     if (QuatDiffers(a.rotation, current.rotation)) {
         return false;
     }
-    if (current.type != ShapeType3D::Mesh) {
+    if (!IsTriangleMeshShape(current.type)) {
         return stored.meshVertices.empty() && stored.meshIndices.empty();
     }
     if (current.meshVertices == nullptr || current.meshIndices == nullptr) {
@@ -255,6 +266,10 @@ bool PhysicsSystem3D::RejectShapeIfNeeded(const Entity& entity, const ShapeDesc3
     } else if (desc.type == ShapeType3D::Plane) {
         GS_LOG_WARN("PhysicsSystem3D: 实体 '{}' 的形状 'plane' 仅支持 static 刚体（当前 type={}），"
                     "跳过物理体创建",
+                    entity.name, BodyTypeName(bodyType));
+    } else if (desc.type == ShapeType3D::ConcaveMesh) {
+        GS_LOG_WARN("PhysicsSystem3D: 实体 '{}' 的形状 'concave_mesh' 仅支持 static 刚体"
+                    "（当前 type={}），跳过物理体创建",
                     entity.name, BodyTypeName(bodyType));
     } else if (desc.type == ShapeType3D::Mesh) {
         GS_LOG_WARN("PhysicsSystem3D: 实体 '{}' 的形状 'mesh' 仅支持 static/kinematic 刚体"
@@ -462,7 +477,7 @@ void PhysicsSystem3D::DiscoverBindings(Scene& scene) {
         GS_LOG_INFO("PhysicsSystem3D: 创建物理体 '{}'（type={}，shape={}，trigger={}）{}",
                     entity->name, BodyTypeName(params.type),
                     Collider3D::ShapeName(desc.type), desc.isTrigger,
-                    desc.type == ShapeType3D::Mesh ? "（mesh 以凸包近似建形状）" : "");
+                    ShapeBuildNote(desc.type));
     }
 }
 
@@ -558,7 +573,7 @@ void PhysicsSystem3D::ReconcileBindings(Scene& scene) {
         binding.shapes.push_back(MakeShapeBinding(newShape, currentDesc));
         GS_LOG_INFO("PhysicsSystem3D: 重建实体 '{}' 碰撞形状（shape={}）{}", entity->name,
                     Collider3D::ShapeName(currentDesc.type),
-                    currentDesc.type == ShapeType3D::Mesh ? "（mesh 以凸包近似建形状）" : "");
+                    ShapeBuildNote(currentDesc.type));
         ++it;
     }
 }

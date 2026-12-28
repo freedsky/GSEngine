@@ -1180,7 +1180,9 @@ void SceneViewPanel::DrawPhysicsDebug3D(EditorContext& ctx) {
             return;
         }
         const gs::Collider3D* collider = entity.Get<gs::Collider3D>();
-        if (collider == nullptr || entity.Has<gs::gui::UILayout>()) {
+        if (collider == nullptr || entity.Has<gs::gui::UILayout>() ||
+            entity.tag == "world_terrain") {
+            // M17.5：内部地形实体的全分辨率 concave_mesh 不做调试线框绘制（开销过大且遮挡地形）。
             return;
         }
         const gs::Rigidbody3D* body = entity.Get<gs::Rigidbody3D>();
@@ -1239,6 +1241,7 @@ void SceneViewPanel::DrawPhysicsDebug3D(EditorContext& ctx) {
                 break;
             }
             case gs::ShapeType3D::Mesh:
+            case gs::ShapeType3D::ConcaveMesh:
                 m_DebugDraw3D.MeshWireframe(center, shapeRot, shapeDesc.meshVertices,
                                             shapeDesc.meshVertexCount, shapeDesc.meshIndices,
                                             shapeDesc.meshTriangleCount * 3, color);
@@ -2006,8 +2009,42 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
 
     // ---- 变换手柄快捷键（M14，Unity 口径 W/E/R；仅编辑态且鼠标在图像上时生效）----
     const bool editable = ctx.IsEditable();
+    // ---- M17.3 地形编辑笔刷（3D 世界模式）：更新 hover/覆盖/状态机，按下左键开始一笔 ----
+    const bool terrainEditActive =
+        editable && ctx.worldHost != nullptr && ctx.terrainEdit.IsEnabled();
+    const bool terrainBrushMode = terrainEditActive && is3D;
+    if (ctx.terrainEdit.IsEnabled() || ctx.terrainEdit.IsStroking()) {
+        TerrainEditInput terrainInput;
+        terrainInput.dt = io.DeltaTime;
+        terrainInput.worldMode = ctx.worldHost != nullptr;
+        terrainInput.editable = editable;
+        terrainInput.view3D = is3D;
+        terrainInput.pointerInView = hovered;
+        terrainInput.primaryPressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        terrainInput.primaryDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        terrainInput.altHeld = io.KeyAlt;
+        if (hovered && is3D) {
+            const glm::vec2 mouseFb = toFramebuffer(io.MousePos);
+            glm::vec3 rayOrigin{0.0f};
+            glm::vec3 rayDir{0.0f, 0.0f, -1.0f};
+            if (MakeCameraRay(m_Camera3D, mouseFb,
+                              gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight}, rayOrigin,
+                              rayDir)) {
+                terrainInput.hasRay = true;
+                terrainInput.rayOrigin = rayOrigin;
+                terrainInput.rayDir = rayDir;
+            }
+        }
+        if (ctx.terrainEdit.IsEnabled() && is3D &&
+            ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+        }
+        ctx.terrainEdit.Update(ctx.worldHost.get(), ctx.terrainSystem.get(), &ctx.undo,
+                               terrainInput);
+    }
     // 右键飞行中 W/E/Q/A/S/D 属于飞行按键，不能再抢去切换手柄工具（Unity 同样口径）。
-    if (editable && hovered && !m_LookDragging && !io.WantTextInput && !io.KeyCtrl && !io.KeyAlt) {
+    if (editable && hovered && !terrainBrushMode && !m_LookDragging && !io.WantTextInput &&
+        !io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
             m_Gizmo.SetOperation(SceneGizmo::Operation::Translate);
         }
@@ -2026,7 +2063,9 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
     {
         gs::Entity* selected = editable ? ctx.scene->Find(ctx.selection.Primary()) : nullptr;
         gs::Entity* gizmoTarget =
-            (selected != nullptr && !selected->Has<gs::gui::UILayout>()) ? selected : nullptr;
+            (selected != nullptr && !selected->Has<gs::gui::UILayout>() && !terrainBrushMode)
+                ? selected
+                : nullptr;
         if (gizmoTarget != nullptr) {
             SceneGizmo::Frame frame;
             frame.rectMin = glm::vec2{imageMin.x, imageMin.y};
@@ -2034,8 +2073,8 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             frame.twoD = !is3D;
             frame.orthographic = !is3D;
             frame.snapEnabled = m_Gizmo.IsSnapEnabled();
-            frame.allowInput = !io.KeyAlt && !m_LookDragging && !m_Panning && !m_OrbitDragging &&
-                               !m_ThreeDPanning;
+            frame.allowInput = !terrainBrushMode && !io.KeyAlt && !m_LookDragging && !m_Panning &&
+                               !m_OrbitDragging && !m_ThreeDPanning;
             if (is3D) {
                 frame.view = m_Camera3D.GetView();
                 frame.projection = m_Camera3D.GetProjection();
@@ -2292,8 +2331,8 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             m_DraggingEntity = false;
             m_DragEntity = EntityId{};
         }
-    } else if (editable && hovered && !io.KeyAlt && !m_ThreeDPanning && !m_OrbitDragging &&
-               !m_LookDragging && !gizmoBusy &&
+    } else if (editable && hovered && !terrainBrushMode && !io.KeyAlt && !m_ThreeDPanning &&
+               !m_OrbitDragging && !m_LookDragging && !gizmoBusy &&
                ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         const glm::vec2 mouseFb = toFramebuffer(io.MousePos);
         // 统一拾取收口：UI → 3D（仅 3D 视图）→ 2D（仅 2D 视图）。
@@ -2367,18 +2406,107 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
                               m_Camera.Zoom() * 100.0f, m_Camera.Position().x,
                               m_Camera.Position().y, m_FramebufferWidth, m_FramebufferHeight);
     }
+    std::string terrainOverlay;
+    if (terrainEditActive) {
+        const TerrainEditConfig& tcfg = ctx.terrainEdit.Config();
+        terrainOverlay = std::format("地形笔刷[{}] 半径 {:.1f} 强度 {:.1f}",
+                                     TerrainBrushTypeName(tcfg.brush), tcfg.radius,
+                                     tcfg.strength);
+        if (tcfg.brush == BrushType::PaintLayer) {
+            terrainOverlay += std::format(" | 层 {}/4", tcfg.layerIndex + 1);
+        }
+        if (!ctx.terrainEdit.IsAvailable() && !ctx.terrainEdit.UnavailableReason().empty()) {
+            terrainOverlay += " | " + ctx.terrainEdit.UnavailableReason();
+        } else {
+            terrainOverlay +=
+                std::format(" | 覆盖 {} cell", ctx.terrainEdit.CoverageCells().size());
+        }
+        if (ctx.terrainEdit.IsStroking()) {
+            terrainOverlay +=
+                std::format(" | 雕刻中 {} cell", ctx.terrainEdit.StrokePins().size());
+        }
+    }
     ImDrawList* drawList = ImGui::GetWindowDrawList();
+    // M17.3 笔刷圆环：按世界坐标沿地形高度投影到屏幕；覆盖不足时灰色显示。
+    if (terrainEditActive && is3D && ctx.terrainEdit.HoverHit().hit) {
+        const TerrainRayHit& hit = ctx.terrainEdit.HoverHit();
+        const float radius = ctx.terrainEdit.Config().radius;
+        const glm::mat4 vp = m_Camera3D.GetViewProjection();
+        const auto project = [&vp, &imageMin, &avail](const glm::vec3& world,
+                                                      ImVec2& outPx) -> bool {
+            const glm::vec4 clip = vp * glm::vec4{world.x, world.y, world.z, 1.0f};
+            if (!(clip.w > 1.0e-6f)) {
+                return false;
+            }
+            const float ndcX = clip.x / clip.w;
+            const float ndcY = clip.y / clip.w;
+            const float ndcZ = clip.z / clip.w;
+            if (ndcZ < -1.0f || ndcZ > 1.0f) {
+                return false;
+            }
+            outPx = ImVec2{imageMin.x + (ndcX * 0.5f + 0.5f) * avail.x,
+                           imageMin.y + (0.5f - ndcY * 0.5f) * avail.y};
+            return true;
+        };
+        const ImU32 ringColor = ctx.terrainEdit.IsAvailable()
+                                    ? IM_COL32(90, 230, 130, 230)
+                                    : IM_COL32(165, 165, 172, 190);
+        drawList->PushClipRect(imageMin, ImVec2{imageMin.x + avail.x, imageMin.y + avail.y}, true);
+        constexpr int kSegments = 64;
+        constexpr float kTwoPi = 6.28318530717958647692f;
+        ImVec2 prev{0.0f, 0.0f};
+        bool hasPrev = false;
+        for (int i = 0; i <= kSegments; ++i) {
+            const float angle = kTwoPi * static_cast<float>(i) / static_cast<float>(kSegments);
+            const float wx = hit.point.x + std::cos(angle) * radius;
+            const float wz = hit.point.z + std::sin(angle) * radius;
+            float wy = hit.height;
+            if (ctx.terrainSystem != nullptr) {
+                float sampled = wy;
+                if (ctx.terrainSystem->SampleHeight(wx, wz, sampled)) {
+                    wy = sampled;
+                }
+            }
+            ImVec2 px{0.0f, 0.0f};
+            const bool ok = project(glm::vec3{wx, wy, wz}, px);
+            if (hasPrev && ok) {
+                drawList->AddLine(prev, px, ringColor, 2.5f);
+            }
+            prev = px;
+            hasPrev = ok;
+        }
+        ImVec2 centerPx{0.0f, 0.0f};
+        if (project(glm::vec3{hit.point.x, hit.height, hit.point.z}, centerPx)) {
+            drawList->AddLine(ImVec2{centerPx.x - 7.0f, centerPx.y},
+                              ImVec2{centerPx.x + 7.0f, centerPx.y}, ringColor, 2.0f);
+            drawList->AddLine(ImVec2{centerPx.x, centerPx.y - 7.0f},
+                              ImVec2{centerPx.x, centerPx.y + 7.0f}, ringColor, 2.0f);
+        }
+        drawList->PopClipRect();
+    }
     const ImVec2 textSize = ImGui::CalcTextSize(overlay.c_str());
     const ImVec2 hintSize =
         overlayHint.empty() ? ImVec2{0.0f, 0.0f} : ImGui::CalcTextSize(overlayHint.c_str());
-    const ImVec2 boxMax{imageMin.x + std::max(textSize.x, hintSize.x) + 12.0f,
-                        imageMin.y + textSize.y + hintSize.y + 12.0f};
+    const ImVec2 terrainSize =
+        terrainOverlay.empty() ? ImVec2{0.0f, 0.0f} : ImGui::CalcTextSize(terrainOverlay.c_str());
+    const ImVec2 boxMax{
+        imageMin.x + std::max({textSize.x, hintSize.x, terrainSize.x}) + 12.0f,
+        imageMin.y + textSize.y + hintSize.y + terrainSize.y + 12.0f};
     drawList->AddRectFilled(imageMin, boxMax, IM_COL32(0, 0, 0, 150), 3.0f);
-    drawList->AddText(ImVec2(imageMin.x + 6.0f, imageMin.y + 4.0f), IM_COL32(235, 240, 255, 220),
+    float overlayY = imageMin.y + 4.0f;
+    drawList->AddText(ImVec2(imageMin.x + 6.0f, overlayY), IM_COL32(235, 240, 255, 220),
                       overlay.c_str());
+    overlayY += textSize.y + 2.0f;
     if (!overlayHint.empty()) {
-        drawList->AddText(ImVec2(imageMin.x + 6.0f, imageMin.y + 6.0f + textSize.y),
-                          IM_COL32(255, 205, 110, 210), overlayHint.c_str());
+        drawList->AddText(ImVec2(imageMin.x + 6.0f, overlayY), IM_COL32(255, 205, 110, 210),
+                          overlayHint.c_str());
+        overlayY += hintSize.y + 2.0f;
+    }
+    if (!terrainOverlay.empty()) {
+        const ImU32 terrainColor = ctx.terrainEdit.IsAvailable() ? IM_COL32(120, 235, 145, 225)
+                                                                 : IM_COL32(255, 175, 90, 225);
+        drawList->AddText(ImVec2(imageMin.x + 6.0f, overlayY), terrainColor,
+                          terrainOverlay.c_str());
     }
 
     ImGui::End();

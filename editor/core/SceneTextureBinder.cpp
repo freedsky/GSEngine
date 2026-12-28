@@ -76,6 +76,23 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
             }
             mesh->texture = texture;
         }
+        if (mesh->layered) {
+            for (std::size_t i = 0; i < mesh->layerTexturePaths.size(); ++i) {
+                const std::string& path = mesh->layerTexturePaths[i];
+                if (path.empty()) {
+                    mesh->layerTextures[i] = nullptr;
+                    continue;
+                }
+                const gs::ITexture* layerTexture = resources.LoadTexture(path);
+                if (layerTexture == nullptr) {
+                    GS_LOG_WARN("3D 层纹理回填失败: 实体 '{}' 的第 {} 层 '{}' 无法加载，将用白色回退",
+                                entity.name, i + 2, path);
+                }
+                mesh->layerTextures[i] = layerTexture;
+            }
+        } else {
+            mesh->layerTextures = {nullptr, nullptr, nullptr};
+        }
     }
 
     if (auto* image = entity.Get<gs::gui::UIImage>()) {

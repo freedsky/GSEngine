@@ -32,6 +32,9 @@ MaterialDesc MakeDrawMaterial(const MeshRenderer& mesh) {
     if (mesh.translucent) {
         material.state.blend = BlendMode::AlphaBlend;
     }
+    material.layered = mesh.layered;
+    material.layerTextures = mesh.layerTextures;
+    material.layerUvScale = mesh.layerUvScale;
     return material;
 }
 

@@ -87,6 +87,27 @@ LoadReport BindEntityResources(Entity& entity, ResourceManager& resources,
                 }
             }
         }
+        if (mesh->layered) {
+            for (std::size_t i = 0; i < mesh->layerTexturePaths.size(); ++i) {
+                const std::string& layerPath = mesh->layerTexturePaths[i];
+                if (layerPath.empty()) {
+                    mesh->layerTextures[i] = nullptr;
+                    continue;
+                }
+                if (mesh->layerTextures[i] != nullptr) {
+                    continue;
+                }
+                mesh->layerTextures[i] = resources.LoadTexture(layerPath);
+                if (mesh->layerTextures[i] == nullptr) {
+                    report.issues.push_back(BindingIssue{
+                        entity.id, entity.name, "MeshRenderer",
+                        "layer_textures[" + std::to_string(i + 1) + "]", layerPath,
+                        "层纹理加载失败，将用白色回退"});
+                }
+            }
+        } else {
+            mesh->layerTextures = {nullptr, nullptr, nullptr};
+        }
     }
 
     if (gui::UIImage* image = entity.Get<gui::UIImage>()) {

@@ -198,8 +198,9 @@ void ReadShapeFields(const nlohmann::json& in, ShapeDesc3D& desc,
     desc.meshVertexCount = static_cast<u32>(meshVertices.size());
     desc.meshTriangleCount = static_cast<u32>(meshIndices.size() / 3);
     if (!Collider3D::ValidateShape(desc)) {
-        if (desc.type == ShapeType3D::Mesh) {
-            GS_LOG_WARN("Collider3D: mesh 几何数据非法（至少 4 顶点 1 三角形），回退默认 Box 几何");
+        if (IsTriangleMeshShape(desc.type)) {
+            GS_LOG_WARN("Collider3D: {} 几何数据非法（顶点数不足或索引非法），回退默认 Box 几何",
+                        Collider3D::ShapeName(desc.type));
             desc.type = ShapeType3D::Box;
             desc.halfExtents = glm::vec3{0.5f, 0.5f, 0.5f};
             desc.meshVertices = nullptr;
@@ -242,6 +243,8 @@ const char* Collider3D::ShapeName(ShapeType3D type) noexcept {
             return "plane";
         case ShapeType3D::Mesh:
             return "mesh";
+        case ShapeType3D::ConcaveMesh:
+            return "concave_mesh";
     }
     return "box";
 }
@@ -271,6 +274,10 @@ bool Collider3D::ParseShape(std::string_view text, ShapeType3D& out) noexcept {
         out = ShapeType3D::Mesh;
         return true;
     }
+    if (text == "concave_mesh") {
+        out = ShapeType3D::ConcaveMesh;
+        return true;
+    }
     return false;
 }
 
@@ -286,7 +293,7 @@ ShapeDesc3D Collider3D::ToShapeDesc3D() const noexcept {
     desc.height = height;
     desc.planeNormal = planeNormal;
     desc.planeDistance = planeDistance;
-    if (shape == ShapeType3D::Mesh) {
+    if (IsTriangleMeshShape(shape)) {
         desc.meshVertices = meshVertices.data();
         desc.meshIndices = meshIndices.data();
         desc.meshVertexCount = static_cast<u32>(meshVertices.size());

@@ -12,7 +12,8 @@ namespace gs::editor {
 // 字段：
 //   lastScene  上次打开/保存的场景路径（相对 assets/ 或绝对路径；空串 = 无）
 //   camera     场景视图相机 {pos:[x,y], zoom}
-//   openPanels 面板/窗口的可见性（视图菜单五项 + 世界面板 + 设置菜单的渲染设置浮窗）
+//   openPanels 面板/窗口的可见性（视图菜单五项 + 世界/地形面板 + 设置菜单的渲染设置浮窗）
+//   terrain    M17.6 地形笔刷参数（地形面板可调）
 //   world      M16.5 世界流送参数（世界面板可调，打开世界时传给 WorldHost）
 //
 // 读取失败/文件不存在都返回默认值，不崩、不阻断启动；写入失败只记 WARN。
@@ -31,6 +32,7 @@ struct EditorSettings {
     bool showConsole = true;
     bool showRenderSettings = false; // M15.6 修订：渲染设置浮窗（设置 → 渲染设置）
     bool showWorld = false;          // M16.5：世界面板（视图 → 世界；进入世界模式自动打开）
+    bool showTerrain = false;        // M17.3：地形面板（视图 → 地形；进入世界模式自动打开）
 
     // M15.3 阴影（「设置 → 渲染设置」浮窗可调，JSON 段 "shadows"）
     float shadowMaxDistance = 40.0f;
@@ -62,6 +64,14 @@ struct EditorSettings {
 
     // M15.6 渲染调试视图档位（RenderDebugView 整数值 0..5，越界回落 0=Lit；JSON 段 "render"）
     int renderDebugView = 0;
+
+    // M17.6 地形笔刷参数（地形面板可调；JSON 段 "terrain"；默认值与 TerrainEditConfig 一致）
+    int terrainBrush = 0;                 // BrushType 0..4（Raise/Lower/Smooth/Flatten/PaintLayer）
+    float terrainRadius = 4.0f;           // 0.25..32 m
+    float terrainStrength = 4.0f;         // 0.05..100
+    float terrainFlattenHeight = 0.0f;    // 压平目标高度（米）
+    bool terrainFlattenUseSampledHeight = true;
+    int terrainLayerIndex = 0;            // PaintLayer 目标层 0..3
 
     // M16.5 世界流送参数（世界面板可调；JSON 段 "world"；默认值与 gs::StreamConfig 一致）
     int worldLoadRadius = 3;            // 0..16
