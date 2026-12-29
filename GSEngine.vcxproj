@@ -148,6 +148,8 @@
     <ClCompile Include="src\foundation\Terrain\TerrainTile.cpp" />
     <ClCompile Include="src\foundation\Terrain\TerrainCodec.cpp" />
     <ClCompile Include="src\foundation\Terrain\TerrainLod.cpp" />
+    <ClCompile Include="src\framework\Terrain\Terrain.cpp" />
+    <ClCompile Include="src\framework\Terrain\TerrainDataAsset.cpp" />
     <ClCompile Include="src\framework\Terrain\TerrainSystem.cpp" />
     <ClCompile Include="src\foundation\ModelCache.cpp" />
     <ClCompile Include="src\foundation\ProfilerCommands.cpp" />
@@ -262,6 +264,9 @@
     <ClInclude Include="src\foundation\Terrain\TerrainTile.h" />
     <ClInclude Include="src\foundation\Terrain\TerrainCodec.h" />
     <ClInclude Include="src\foundation\Terrain\TerrainLod.h" />
+    <ClInclude Include="src\framework\Terrain\Terrain.h" />
+    <ClInclude Include="src\framework\Terrain\TerrainDataAsset.h" />
+    <ClInclude Include="src\framework\Terrain\TerrainMaterialSync.h" />
     <ClInclude Include="src\framework\Terrain\TerrainSystem.h" />
     <ClInclude Include="src\foundation\ModelCache.h" />
     <ClInclude Include="src\foundation\ProfilerCommands.h" />

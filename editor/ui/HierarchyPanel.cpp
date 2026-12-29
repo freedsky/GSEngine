@@ -36,6 +36,11 @@ void BuildSnapshot(gs::Scene& scene, TreeSnapshot& out) {
     out.children.clear();
 
     scene.ForEachEntity([&out](gs::Entity& entity) {
+        // R2.4：世界/地形内部实体（cell 根、地形渲染 chunk）不进层级树。
+        if (entity.tag == "world_cell" || entity.tag == "terrain_chunk" ||
+            entity.tag == "world_terrain") {
+            return;
+        }
         const gs::Transform* parent = entity.transform.GetParent();
         if (parent == nullptr) {
             out.roots.push_back(&entity);
@@ -359,6 +364,9 @@ void HierarchyPanel::DrawEntityNode(EditorContext& ctx, const TreeSnapshot& snap
             }
             ImGui::EndMenu();
         }
+        if (ImGui::MenuItem("地形（Terrain）…", nullptr, false, editable)) {
+            m_PendingCreateTerrain = true;
+        }
         ImGui::EndPopup();
     }
 
@@ -412,6 +420,12 @@ void HierarchyPanel::ProcessPendingActions(EditorContext& ctx) {
         m_PendingCreatePhysics3D.reset();
         if (ctx.IsEditable()) {
             CreatePhysics3DEntity(ctx, kind);
+        }
+    }
+    if (m_PendingCreateTerrain) {
+        m_PendingCreateTerrain = false;
+        if (ctx.IsEditable()) {
+            m_OpenCreateTerrain = true;
         }
     }
     if (m_PendingCreateUI.has_value()) {
@@ -526,6 +540,10 @@ void HierarchyPanel::Draw(EditorContext& ctx) {
         ImGui::EndPopup();
     }
     ImGui::SameLine();
+    if (ImGui::SmallButton("＋ 地形")) {
+        m_OpenCreateTerrain = true;
+    }
+    ImGui::SameLine();
     if (ImGui::SmallButton("＋ UI")) {
         ImGui::OpenPopup("##hierarchy_create_ui");
     }
@@ -607,6 +625,39 @@ void HierarchyPanel::Draw(EditorContext& ctx) {
 
     // 遍历结束：统一执行本帧收集到的操作意图（此时不再触碰 snapshot / 实体引用）。
     ProcessPendingActions(ctx);
+
+    // R2.4：创建地形弹窗（宽/高 tile 数 + 初始高度；资产 + 实体 + Terrain 组件，并选中它）。
+    if (m_OpenCreateTerrain) {
+        m_OpenCreateTerrain = false;
+        ImGui::OpenPopup("创建地形##create_terrain");
+    }
+    if (ImGui::BeginPopupModal("创建地形##create_terrain", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextDisabled("新建地形资产 assets/terrains/<名>/ 并创建 Terrain 组件实体");
+        ImGui::SetNextItemWidth(220.0f);
+        ImGui::InputText("名称（资产目录/实体名）", m_TerrainName, sizeof(m_TerrainName));
+        ImGui::SliderInt("宽（tile 数）", &m_TerrainWidth, 1, 16);
+        ImGui::SliderInt("高（tile 数）", &m_TerrainHeight, 1, 16);
+        ImGui::DragFloat("初始高度 (m)", &m_TerrainFillHeight, 0.25f, -32.0f, 64.0f, "%.2f");
+        ImGui::Spacing();
+        if (ImGui::Button("创建", ImVec2(110.0f, 0.0f))) {
+            const EntityId created =
+                CreateTerrainEntity(ctx, m_TerrainName, m_TerrainWidth, m_TerrainHeight,
+                                    m_TerrainFillHeight);
+            if (!created.IsNull()) {
+                ctx.showTerrain = true;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("取消", ImVec2(110.0f, 0.0f))) {
+            ImGui::CloseCurrentPopup();
+        }
+        if (!ctx.statusError.empty()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "%s", ctx.statusError.c_str());
+        }
+        ImGui::EndPopup();
+    }
 
     ImGui::End();
 }

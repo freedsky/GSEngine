@@ -133,6 +133,12 @@ public:
     // M17.3 场景重建通知钩子（TerrainSystem 在 Bind 时注册，重建后认领/清理 tile 状态）。
     void SetSceneRebuiltCallback(std::function<void()> callback);
 
+    // R2.3 旧包迁移：设置 TERRAIN 段抽取回调后进入「抽取模式」——cell 挂载解码 TERRAIN
+    // 段只回调 (cell, tile) 而不创建 world_terrain 实体；Save 不再写 TERRAIN 段。
+    void SetTerrainExtractCallback(
+        std::function<void(const CellCoord&, const TerrainTileData&)> callback);
+    [[nodiscard]] bool IsTerrainExtractMode() const noexcept;
+
     // M17.2 地形 LOD 通道（只增接口，供 TerrainSystem 使用）：
     // 当前驻留且已创建地形子实体的地形 cell 列表（按 (y,x) 排序）。
     [[nodiscard]] std::vector<CellCoord> TerrainCells() const;

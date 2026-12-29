@@ -130,6 +130,8 @@
     <ClCompile Include="editor\core\WorldSelfTest.cpp" />
     <ClCompile Include="editor\core\StreamSelfTest.cpp" />
     <ClCompile Include="editor\core\TerrainSelfTest.cpp" />
+    <ClCompile Include="editor\core\TerrainR2SelfTest.cpp" />
+    <ClCompile Include="editor\core\TerrainSceneTools.cpp" />
     <ClCompile Include="editor\core\WorldGen.cpp" />
     <ClCompile Include="editor\core\WorldFileService.cpp" />
     <ClCompile Include="editor\core\WorldEditSelfTest.cpp" />
@@ -174,6 +176,8 @@
     <ClInclude Include="editor\core\WorldSelfTest.h" />
     <ClInclude Include="editor\core\StreamSelfTest.h" />
     <ClInclude Include="editor\core\TerrainSelfTest.h" />
+    <ClInclude Include="editor\core\TerrainR2SelfTest.h" />
+    <ClInclude Include="editor\core\TerrainSceneTools.h" />
     <ClInclude Include="editor\core\WorldGen.h" />
     <ClInclude Include="editor\core\WorldFileService.h" />
     <ClInclude Include="editor\core\WorldEditSelfTest.h" />

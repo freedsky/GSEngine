@@ -29,12 +29,16 @@
 namespace gs {
 
 inline constexpr int kTerrainLodLevelCount = 3;
+static_assert(kTerrainEdgeLodLevels == kTerrainLodLevelCount,
+              "TerrainEdgeHeights 的 LOD 采样层数必须与 LOD 级数一致");
 
 struct TerrainMeshOptions {
     int lodLevel = 0;                     // 0/1/2 → stride 1/2/4
     bool includeSkirt = true;             // 是否追加 skirt
     u32 skirtSides = 0xFu;                // bit0 −Z / bit1 +Z / bit2 −X / bit3 +X
     float skirtDepth = kTerrainVertexPitch; // skirt 下沿深度（米，负值按 0）
+    // R2 验收修复：相邻 tile 边界高度（跨 tile 连续法线）。默认全 false = 单侧差分历史行为。
+    TerrainEdgeHeights edges{};
 };
 
 struct TerrainLodConfig {
@@ -125,7 +129,8 @@ struct TerrainChunkCoord {
 // LOD0 基础网格与 MakeTerrainTileMeshData 逐位一致；skirt 顶点/索引追加在基础段之后。
 // 纯函数，可在后台线程调用。
 [[nodiscard]] MeshData BuildTerrainMesh(const TerrainTileData& tile,
-                                        const TerrainMeshOptions& options);
+                                        const TerrainMeshOptions& options,
+                                        const CellCoord& gridOffset = {});
 
 // M17.5 物理碰撞网格：全分辨率（17×17 顶点 / 512 三角形，世界坐标，CCW +Y）。
 // 独立于渲染 LOD 与 skirt；顶点位置与索引序列与 MakeTerrainTileMeshData 逐位一致，
@@ -135,6 +140,7 @@ struct TerrainCollisionMesh {
     std::vector<u32> indices;
 };
 
-[[nodiscard]] TerrainCollisionMesh BuildTerrainCollisionMesh(const TerrainTileData& tile);
+[[nodiscard]] TerrainCollisionMesh BuildTerrainCollisionMesh(const TerrainTileData& tile,
+                                                            const CellCoord& gridOffset = {});
 
 } // namespace gs

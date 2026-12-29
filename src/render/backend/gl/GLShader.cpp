@@ -8,6 +8,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <cctype>
 #include <cstddef>
 #include <memory>
@@ -229,11 +230,12 @@ private:
             return -1;
         }
 
-        const std::string key{name};
-        if (const auto it = m_Locations.find(key); it != m_Locations.end()) {
+        // 透明查找：命中路径零字符串分配（每帧每个 uniform 调用都会走这里）。
+        if (const auto it = m_Locations.find(name); it != m_Locations.end()) {
             return it->second;
         }
 
+        const std::string key{name};
         const int location = glGetUniformLocation(m_Program, key.c_str());
         m_Locations.emplace(key, location);
 
@@ -244,9 +246,19 @@ private:
         return location;
     }
 
+    struct StringHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view text) const noexcept {
+            return std::hash<std::string_view>{}(text);
+        }
+        std::size_t operator()(const std::string& text) const noexcept {
+            return std::hash<std::string_view>{}(text);
+        }
+    };
+
     GLuint m_Program = 0;
     std::string m_Name;
-    std::unordered_map<std::string, int> m_Locations;
+    std::unordered_map<std::string, int, StringHash, std::equal_to<>> m_Locations;
     std::unordered_set<std::string> m_WarnedBlocks;
 };
 

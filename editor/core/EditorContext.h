@@ -76,8 +76,8 @@ struct EditorContext {
     bool showProject = true;
     bool showConsole = true;
     bool showRenderSettings = false; // M15.6 修订：渲染设置浮窗（设置菜单开关；默认隐藏，首次从菜单打开）
-    bool showWorld = false;          // M16.5：世界面板（视图 → 世界；进入世界模式自动打开）
-    bool showTerrain = false;        // M17.3：地形面板（视图 → 地形；进入世界模式自动打开）
+    bool showWorld = false;          // R2.4：流送调试浮窗（调试 → 流送；默认隐藏，不随打开世界自动弹出）
+    bool showTerrain = false;        // R2.4：地形面板（选中带 Terrain 组件的实体时可编辑；不自动弹出）
 
     // ---- M3 交互请求与状态（EditorActions 置位、面板/模态框消费）----
     bool requestNewConfirm = false; // 弹「未保存修改，放弃并新建？」

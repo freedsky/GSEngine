@@ -22,6 +22,8 @@
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/Terrain/Terrain.h"
+#include "framework/Terrain/TerrainDataAsset.h"
 #include "platform/FileSystem.h"
 
 namespace gs::editor {
@@ -90,6 +92,120 @@ std::vector<std::string> ListWorldCandidates() {
         out.resize(8);
     }
     return out;
+}
+
+
+// 资产目录名（组件 assetPath 的末段，净化后作为复制目标目录名）。
+std::string TerrainAssetBaseName(const std::string& assetPath, const std::string& fallback) {
+    std::string text = assetPath;
+    std::replace(text.begin(), text.end(), '\\', '/');
+    while (!text.empty() && text.back() == '/') {
+        text.pop_back();
+    }
+    const std::size_t slash = text.find_last_of('/');
+    if (slash != std::string::npos) {
+        text = text.substr(slash + 1);
+    }
+    std::string name;
+    for (const char ch : text) {
+        const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                        (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        name.push_back(ok ? ch : '_');
+    }
+    while (!name.empty() && name.front() == '_') {
+        name.erase(name.begin());
+    }
+    if (name.empty()) {
+        name = fallback.empty() ? std::string{"terrain"} : fallback;
+    }
+    return name;
+}
+
+// dir 在资源根内 → 返回相对资源根的通用斜杠路径（如 worlds/world_demo/terrains/x）；
+// 不在资源根内/资源根不可用 → 空串。
+std::string RelativeToAssetRoot(const std::string& dir) {
+    const auto rootOpt = AssetPaths::AssetsRoot();
+    if (!rootOpt || rootOpt->empty() || dir.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    const std::filesystem::path rootAbs = std::filesystem::weakly_canonical(PathFromUtf8(*rootOpt), ec);
+    if (ec) {
+        return {};
+    }
+    const std::filesystem::path dirAbs = std::filesystem::weakly_canonical(PathFromUtf8(dir), ec);
+    if (ec) {
+        return {};
+    }
+    const std::filesystem::path rel = dirAbs.lexically_relative(rootAbs);
+    if (rel.empty()) {
+        return {};
+    }
+    std::string text = PathToUtf8(rel);
+    std::replace(text.begin(), text.end(), '\\', '/');
+    if (text.empty() || text == "." || text.rfind("..", 0) == 0) {
+        return {};
+    }
+    return text;
+}
+
+std::string AbsoluteGenericPath(const std::string& path) {
+    std::error_code ec;
+    const std::filesystem::path abs = std::filesystem::absolute(PathFromUtf8(path), ec);
+    if (ec) {
+        return path;
+    }
+    std::string text = PathToUtf8(abs.lexically_normal());
+    std::replace(text.begin(), text.end(), '\\', '/');
+    return text;
+}
+
+// 复制地形资产目录（terrain.json + 所有 *.bin；目标已存在时先清掉旧文件保证确定性）。
+bool CopyTerrainAssetDir(const std::string& srcDir, const std::string& destDir,
+                         std::string& failReason) {
+    const auto entries = FileSystem::ListDirectory(srcDir);
+    if (!entries.has_value()) {
+        failReason = "无法列出地形资产目录: " + srcDir;
+        return false;
+    }
+    if (!FileSystem::CreateDirectories(destDir)) {
+        failReason = "无法创建地形资产目录: " + destDir;
+        return false;
+    }
+    if (const auto stale = FileSystem::ListDirectory(destDir)) {
+        for (const FileSystem::DirEntry& entry : *stale) {
+            if (!entry.isDirectory) {
+                (void)FileSystem::RemoveFile(destDir + "/" + entry.name);
+            }
+        }
+    }
+    for (const FileSystem::DirEntry& entry : *entries) {
+        if (entry.isDirectory) {
+            continue;
+        }
+        const bool wanted = entry.name == "terrain.json" ||
+                            (entry.name.size() > 4 &&
+                             entry.name.compare(entry.name.size() - 4, 4, ".bin") == 0);
+        if (!wanted) {
+            continue;
+        }
+        const auto bytes = FileSystem::ReadBinary(srcDir + "/" + entry.name);
+        if (!bytes.has_value()) {
+            failReason = "读取地形资产文件失败: " + srcDir + "/" + entry.name;
+            return false;
+        }
+        if (!FileSystem::WriteText(destDir + "/" + entry.name,
+                                   std::string(reinterpret_cast<const char*>(bytes->data()),
+                                               bytes->size()))) {
+            failReason = "写入地形资产文件失败: " + destDir + "/" + entry.name;
+            return false;
+        }
+    }
+    if (!FileSystem::Exists(destDir + "/terrain.json")) {
+        failReason = "源地形资产缺少 terrain.json: " + srcDir;
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -300,22 +416,33 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
     };
     std::sort(entities.begin(), entities.end(), byOrder);
 
-    // 1) 地形夹具实体 → 材质 + 跳过（其余 Terrain 实体也跳过，不写入 ENTITIES）。
+    // 1) 分类：
+    //    - 带 Terrain 组件的实体（R2.3.4）：普通实体写入 ENTITIES（资产引用/复制随世界）；
+    //    - 旧「地形夹具」（MeshRenderer primitive=terrain 且无 modelPath）：仅当场景没有任何
+    //      Terrain 组件时按 M16 旧口径采样写 TERRAIN 段（兼容旧世界/旧回归用例）；
+    //    - 世界内部实体（world_cell/terrain_chunk/world_terrain）不参与打包。
     std::string terrainTexturePath;
     glm::vec4 terrainTint{0.42f, 0.5f, 0.33f, 1.0f};
     bool terrainReceiveLight = true;
-    bool terrainFound = false;
+    bool terrainFixtureFound = false;
     std::vector<Entity*> ordinary;
+    std::vector<Entity*> terrainEntities;
     for (Entity* entity : entities) {
-        // 世界内部实体（cell 根）不属于打包内容（防御：误把世界模式场景再打包）。
-        if (entity->tag == "world_cell") {
+        if (entity->tag == "world_cell" || entity->tag == "terrain_chunk" ||
+            entity->tag == "world_terrain") {
+            continue;
+        }
+        if (Terrain* terrain = entity->Get<Terrain>()) {
+            (void)terrain;
+            terrainEntities.push_back(entity);
+            ordinary.push_back(entity);
             continue;
         }
         const MeshRenderer* mesh = entity->Get<MeshRenderer>();
         if (mesh != nullptr && mesh->modelPath.empty() &&
             mesh->primitive == MeshRenderer::Primitive::Terrain) {
-            if (!terrainFound) {
-                terrainFound = true;
+            if (!terrainFixtureFound) {
+                terrainFixtureFound = true;
                 terrainTexturePath = mesh->texturePath;
                 terrainTint = mesh->color;
                 terrainReceiveLight = mesh->receiveLight;
@@ -324,14 +451,79 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
         }
         ordinary.push_back(entity);
     }
-    if (requireTerrain && !terrainFound) {
-        return fail("源场景缺少地形夹具实体（MeshRenderer primitive=terrain）");
+    const bool componentTerrain = !terrainEntities.empty();
+    const bool legacyFixtureTerrain = terrainFixtureFound && !componentTerrain;
+    if (requireTerrain && !componentTerrain && !terrainFixtureFound) {
+        return fail("源场景缺少地形数据（Terrain 组件实体或旧地形夹具）");
     }
-    if (ordinary.empty() && !terrainFound) {
-        return fail("场景为空，无可打包内容（没有可写入 ENTITIES 的实体，也没有地形夹具）");
+    if (ordinary.empty() && !legacyFixtureTerrain) {
+        return fail("场景为空，无可打包内容（没有可写入 ENTITIES 的实体，也没有地形）");
+    }
+
+    // 1.5) Terrain 组件资产：资源根内资产直接引用；根外资产复制到 <outDir>/terrains/<名>/。
+    //      每个唯一 assetPath 一份计划；实体写出时把 assetPath 临时改写为打包后路径。
+    std::map<std::string, std::string> packedAssetPath; // 原 assetPath（归一）→ 打包后路径
+    int terrainAssetsCopied = 0;
+    int terrainAssetsReferenced = 0;
+    const auto normalizeAssetKey = [](std::string path) {
+        std::replace(path.begin(), path.end(), '\\', '/');
+        while (path.size() > 1 && path.back() == '/') {
+            path.pop_back();
+        }
+        return path;
+    };
+    if (componentTerrain) {
+        std::set<std::string> takenNames;
+        for (Entity* entity : terrainEntities) {
+            const std::string key = normalizeAssetKey(entity->Get<Terrain>()->assetPath);
+            if (packedAssetPath.contains(key)) {
+                continue;
+            }
+            if (key.empty()) {
+                return fail("Terrain 实体 '" + entity->name + "' 的 asset 路径为空");
+            }
+            const std::string srcDir = TerrainDataAsset::ResolveDir(key);
+            if (srcDir.empty() || !FileSystem::Exists(srcDir + "/terrain.json")) {
+                return fail("地形资产目录不存在: " + key +
+                            (srcDir.empty() ? std::string{} : "（" + srcDir + "）"));
+            }
+            {
+                TerrainDataAsset probe;
+                std::string loadError;
+                if (!probe.Load(srcDir, &loadError)) {
+                    return fail("地形资产不可读: " + key +
+                                (loadError.empty() ? std::string{} : "（" + loadError + "）"));
+                }
+            }
+            const std::string underRoot = RelativeToAssetRoot(srcDir);
+            if (!underRoot.empty()) {
+                packedAssetPath.emplace(key, underRoot); // 引用资源根内已有资产（不复制）
+                ++terrainAssetsReferenced;
+                continue;
+            }
+            // 资源根外：复制到世界目录旁，输出自包含。
+            const std::string base = TerrainAssetBaseName(key, resolvedName);
+            std::string name = base;
+            int suffix = 2;
+            while (takenNames.contains(name)) {
+                name = base + "_" + std::to_string(suffix++);
+            }
+            takenNames.insert(name);
+            const std::string destDir = outDir + "/terrains/" + name;
+            std::string copyError;
+            if (!CopyTerrainAssetDir(srcDir, destDir, copyError)) {
+                return fail(copyError);
+            }
+            const std::string rel = RelativeToAssetRoot(destDir);
+            const std::string packedRef = !rel.empty() ? rel : AbsoluteGenericPath(destDir);
+            packedAssetPath.emplace(key, packedRef);
+            ++terrainAssetsCopied;
+            GS_LOG_INFO("世界打包: 地形资产 {} → {}（引用为 {}）", srcDir, destDir, packedRef);
+        }
     }
 
     // 2) 父子子树整体归位：根实体世界中心定 cell；子实体跟随根，世界中心跨 cell 时上浮 + WARN。
+    //    带 Terrain 组件的实体额外把其覆盖的全部世界格（tile + gridOffset）计入内容 cell。
     std::map<CellCoord, std::vector<EntityId>> cellEntities;
     std::set<CellCoord> contentCells;
     int crossCellMoved = 0;
@@ -358,11 +550,18 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
         }
         cellEntities[rootCell].push_back(entity->id);
         contentCells.insert(rootCell);
+        if (const Terrain* terrain = entity->Get<Terrain>()) {
+            for (int ty = terrain->tileMin.y; ty <= terrain->tileMax.y; ++ty) {
+                for (int tx = terrain->tileMin.x; tx <= terrain->tileMax.x; ++tx) {
+                    contentCells.insert(OffsetCell(CellCoord{tx, ty}, terrain->gridOffset));
+                }
+            }
+        }
     }
 
-    // 3) 夹具高度按 1 m 步长采样 → 各 cell v2 tile（TERRAIN 段）。
+    // 3) 旧口径兼容：无 Terrain 组件、仅地形夹具 → 按 1 m 步长采样各 cell 高度写 TERRAIN 段。
     std::map<CellCoord, TerrainTileData> tileByCell;
-    if (terrainFound) {
+    if (legacyFixtureTerrain) {
         const int cellsPerAxis =
             static_cast<int>(std::lround(kTerrainWorldExtent / kWorldCellSize));
         const int minCell = -(cellsPerAxis / 2);
@@ -434,13 +633,49 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
         }
     }
 
-    // 5) 写包 + 清单（与 M16.3 WorldGen 同格式；先清空旧目录里的旧清单？只覆盖写网格内包）。
+    // 5) 写包 + 清单（与 M16.3 WorldGen 同格式）。
     const std::string cellsDir = outDir + "/cells";
     if (!FileSystem::CreateDirectories(cellsDir)) {
         return fail("无法创建输出目录: " + cellsDir);
     }
 
+    // Terrain 实体写出前临时改写 assetPath 为打包后路径（无论成败都恢复原值）。
+    struct AssetPathRewrite {
+        std::vector<std::pair<Terrain*, std::string>> saved;
+        void Apply(Scene& scene, const std::vector<Entity*>& list,
+                   const std::map<std::string, std::string>& map) {
+            for (Entity* entity : list) {
+                Terrain* terrain = entity->Get<Terrain>();
+                if (terrain == nullptr) {
+                    continue;
+                }
+                std::string key = terrain->assetPath;
+                std::replace(key.begin(), key.end(), '\\', '/');
+                while (key.size() > 1 && key.back() == '/') {
+                    key.pop_back();
+                }
+                const auto it = map.find(key);
+                if (it == map.end()) {
+                    continue;
+                }
+                saved.emplace_back(terrain, terrain->assetPath);
+                terrain->assetPath = it->second;
+            }
+        }
+        ~AssetPathRewrite() {
+            for (auto& [terrain, original] : saved) {
+                if (terrain != nullptr) {
+                    terrain->assetPath = original;
+                }
+            }
+        }
+    } rewrite;
+    rewrite.Apply(scene, terrainEntities, packedAssetPath);
+
     WorldPackStats outStats;
+    outStats.terrainEntities = static_cast<int>(terrainEntities.size());
+    outStats.terrainAssetsCopied = terrainAssetsCopied;
+    outStats.terrainAssetsReferenced = terrainAssetsReferenced;
     WorldIndex index;
     index.name = resolvedName;
     for (int y = minY; y <= maxY; ++y) {
@@ -498,8 +733,10 @@ bool PackSceneToWorld(Scene& scene, const std::string& worldName, const std::str
         *stats = outStats;
     }
     GS_LOG_INFO(
-        "世界打包完成: {} | {} cell（地形 {} / 实体 {}，写入实体 {} 个，跨 cell 上浮 {}，包体 {} 字节）",
+        "世界打包完成: {} | {} cell（地形 {} / 实体 {}，写入实体 {} 个含地形实体 {} 个，"
+        "地形资产复制 {} / 引用 {}，跨 cell 上浮 {}，包体 {} 字节）",
         indexPath, outStats.cells, outStats.terrainCells, outStats.entityCells, outStats.entities,
+        outStats.terrainEntities, outStats.terrainAssetsCopied, outStats.terrainAssetsReferenced,
         outStats.crossCellMoved, outStats.packageBytes);
     return true;
 }

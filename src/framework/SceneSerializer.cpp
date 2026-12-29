@@ -19,6 +19,7 @@
 #include "framework/MeshRenderer.h"
 #include "framework/Rotator.h"
 #include "framework/Scene.h"
+#include "framework/Terrain/Terrain.h"
 #include "framework/gui/GuiComponents.h"
 #include "framework/physics/CharacterController2D.h"
 #include "framework/physics/CharacterController3D.h"
@@ -151,6 +152,7 @@ void SceneSerializer::RegisterBuiltinComponents() {
         Register<Camera>();
         Register<Animator>();
         Register<MeshRenderer>();
+        Register<Terrain>();
         Register<Rotator>();
         Register<Light>();
         Register<AmbientLight>();
@@ -202,7 +204,14 @@ std::string SceneSerializer::SaveToString(const Scene& scene, bool includeRuntim
     // 每存一次档顺序就翻一次（M3.0 补丁；order 相等只会出现在异常的 0 值上，用 index 兜底成全序）。
     std::vector<const Entity*> entities;
     entities.reserve(scene.EntityCount());
-    scene.ForEachEntity([&entities](const Entity& entity) { entities.push_back(&entity); });
+    scene.ForEachEntity([&entities](const Entity& entity) {
+        // R2：地形渲染 chunk 是由 Terrain 组件派生的内部实体（tag=terrain_chunk、uid=0），
+        // 不序列化、不占场景存档。
+        if (entity.tag == "terrain_chunk") {
+            return;
+        }
+        entities.push_back(&entity);
+    });
     std::sort(entities.begin(), entities.end(), [](const Entity* a, const Entity* b) {
         if (a->order != b->order) {
             return a->order < b->order;

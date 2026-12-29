@@ -1,7 +1,16 @@
 #include "editor/core/EditorActions.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
+
+#include <glm/glm.hpp>
+
+#include "framework/Terrain/Terrain.h"
+#include "framework/Terrain/TerrainDataAsset.h"
+#include "platform/FileSystem.h"
+
 #include <utility>
 #include <vector>
 
@@ -13,6 +22,7 @@
 #include "editor/core/EditorContext.h"
 #include "editor/core/SceneCommands.h"
 #include "editor/core/SceneTextureBinder.h"
+#include "editor/core/TerrainSceneTools.h"
 #include "editor/core/WorldFileService.h"
 #include "foundation/World/WorldIndex.h"
 #include "framework/Camera.h"
@@ -20,7 +30,6 @@
 #include "framework/MeshRenderer.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
-#include "platform/FileSystem.h"
 #include "framework/physics/Collider2D.h"
 #include "framework/physics/Collider3D.h"
 #include "framework/physics/Rigidbody2D.h"
@@ -65,11 +74,16 @@ void ResetEditingState(EditorContext& ctx) {
     ctx.undo.Clear();
     ctx.undo.MarkSaved();
     ctx.statusError.clear();
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        ctx.terrainSystem->OnSceneRebuilt();
+    }
 }
 
-// 世界流送内部实体（M16.4 cell 根 / 地形 patch）：不可删除/改名/改显隐/改父。
+// 世界流送内部实体（M16.4 cell 根 / R2 地形渲染 chunk；world_terrain 为旧通道兼容）：
+// 不可删除/改名/改显隐/改父、不参与拾取与层级显示。
 bool IsWorldInternalEntity(const gs::Entity& entity) {
-    return entity.tag == "world_cell" || entity.tag == "world_terrain";
+    return entity.tag == "world_cell" || entity.tag == "terrain_chunk" ||
+           entity.tag == "world_terrain";
 }
 
 // 找场景里最早的 UIRoot（创建序最小）；没有返回 nullptr。
@@ -125,11 +139,35 @@ gs::Entity& EnsureCanvas(gs::Scene& scene) {
 
 } // namespace
 
+// R2.4：确保当前场景绑定组件模式 TerrainSystem（编辑器默认关流送：全 tile 驻留看全貌）。
+void EnsureTerrainSystem(EditorContext& ctx) {
+    if (ctx.scene == nullptr) {
+        return;
+    }
+    if (ctx.terrainSystem == nullptr) {
+        ctx.terrainSystem = std::make_unique<gs::TerrainSystem>();
+        ctx.terrainSystem->Bind(*ctx.scene, &ctx.engine.resources);
+        ctx.terrainSystem->SetStreamingEnabled(false);
+        return;
+    }
+    if (!ctx.terrainSystem->IsBound() || !ctx.terrainSystem->IsComponentMode()) {
+        if (ctx.terrainSystem->IsBound()) {
+            ctx.terrainSystem->Unbind();
+        }
+        ctx.terrainSystem->Bind(*ctx.scene, &ctx.engine.resources);
+        ctx.terrainSystem->SetStreamingEnabled(false);
+    }
+}
+
 // ---- 文件 -------------------------------------------------------------------
 
 bool OpenScene(EditorContext& ctx, const std::string& path) {
     if (!ctx.IsEditable()) {
         return false;
+    }
+    // R2.4 统一入口：.world 按扩展名自动走世界打开（场景分片流送 + 地形组件）。
+    if (IsWorldFilePath(path)) {
+        return OpenWorldEditor(ctx, path);
     }
     if (ctx.worldHost != nullptr) {
         CloseWorldEditor(ctx);
@@ -138,6 +176,7 @@ bool OpenScene(EditorContext& ctx, const std::string& path) {
         return false;
     }
     ResetEditingState(ctx);
+    EnsureTerrainSystem(ctx);
     return true;
 }
 
@@ -152,6 +191,7 @@ bool ReloadScene(EditorContext& ctx) {
         return false;
     }
     ResetEditingState(ctx);
+    EnsureTerrainSystem(ctx);
     return true;
 }
 
@@ -164,6 +204,7 @@ void NewScene(EditorContext& ctx) {
     }
     ctx.files.New();
     ResetEditingState(ctx);
+    EnsureTerrainSystem(ctx);
 }
 
 bool SaveScene(EditorContext& ctx) {
@@ -179,6 +220,15 @@ bool SaveScene(EditorContext& ctx) {
     if (!ctx.files.Save()) {
         ctx.statusError = "保存失败（详见控制台日志）";
         return false;
+    }
+    // R2：纯场景保存时一并回写地形资产脏 tile（世界包由 SaveWorld 串联）。
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        std::string terrainError;
+        if (!ctx.terrainSystem->SaveDirtyAssets(&terrainError)) {
+            ctx.statusError = "保存地形资产失败（详见控制台日志）";
+            GS_LOG_ERROR("编辑器: {}", terrainError);
+            return false;
+        }
     }
     ctx.undo.MarkSaved();
     ctx.statusError.clear();
@@ -196,6 +246,14 @@ bool SaveSceneAs(EditorContext& ctx, const std::string& rawInput) {
     if (!ctx.files.SaveAs(rawInput)) {
         ctx.statusError = "另存为失败（详见控制台日志）";
         return false;
+    }
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        std::string terrainError;
+        if (!ctx.terrainSystem->SaveDirtyAssets(&terrainError)) {
+            ctx.statusError = "保存地形资产失败（详见控制台日志）";
+            GS_LOG_ERROR("编辑器: {}", terrainError);
+            return false;
+        }
     }
     ctx.undo.MarkSaved();
     ctx.statusError.clear();
@@ -248,38 +306,97 @@ bool OpenWorldEditor(EditorContext& ctx, const std::string& worldPath) {
         GS_LOG_WARN("编辑器: {}", ctx.statusError);
         return false;
     }
+    gs::WorldIndex index;
     {
-        WorldIndex probe;
         std::string parseError;
-        if (!WorldIndex::Load(resolved, probe, &parseError)) {
+        if (!gs::WorldIndex::Load(resolved, index, &parseError)) {
             ctx.statusError = "打开世界失败: " + resolved +
                               (parseError.empty() ? std::string{} : "（" + parseError + "）");
             GS_LOG_WARN("编辑器: {}", ctx.statusError);
             return false;
         }
     }
+    std::string worldName = resolved;
+    {
+        const std::size_t slash = worldName.find_last_of("/\\");
+        if (slash != std::string::npos) {
+            worldName = worldName.substr(slash + 1);
+        }
+        const std::size_t dot = worldName.find_last_of('.');
+        if (dot != std::string::npos) {
+            worldName = worldName.substr(0, dot);
+        }
+        if (worldName.empty()) {
+            worldName = "world";
+        }
+    }
+    // R2.3/R2.4 统一地形准备：旧包（仅 TERRAIN 段）离线迁移出资产并注入地形实体；
+    // 新格式包（ENTITIES 含 Terrain 组件实体）不注入，实体随流送挂载。
+    WorldTerrainOpenInfo terrainInfo;
+    std::string terrainError;
+    if (!PrepareWorldTerrainForOpen(resolved, worldName, &terrainInfo, &terrainError)) {
+        ctx.statusError = "打开世界失败: 地形准备失败" +
+                          (terrainError.empty() ? std::string{} : "（" + terrainError + "）");
+        GS_LOG_ERROR("编辑器: {}", ctx.statusError);
+        return false;
+    }
     if (ctx.worldHost != nullptr) {
         CloseWorldEditor(ctx);
     }
     ctx.files.New();
     ResetEditingState(ctx);
-    auto host = std::make_unique<gs::WorldHost>(ctx.worldStreamConfig);
+
+    // R2.4/R2-G：编辑器默认关流送——实体侧全挂载（环半径覆盖全部 cell 清单 + 高预算），
+    // 地形侧 TerrainSystem::SetStreamingEnabled(false)（全部 tile 驻留）。
+    gs::StreamConfig editorConfig = ctx.worldStreamConfig;
+    int maxCoord = 0;
+    for (const gs::WorldCellEntry& entry : index.cells) {
+        maxCoord = std::max(maxCoord, std::max(std::abs(entry.coord.x), std::abs(entry.coord.y)));
+    }
+    editorConfig.loadRadius = std::max(editorConfig.loadRadius, maxCoord + 8);
+    editorConfig.unloadRadius = std::max(editorConfig.unloadRadius, editorConfig.loadRadius + 1);
+    editorConfig.unloadDelaySec = 0.0f;
+    editorConfig.budget.entitiesPerFrame = std::max(editorConfig.budget.entitiesPerFrame, 4096);
+    editorConfig.budget.gpuResourcesPerFrame =
+        std::max(editorConfig.budget.gpuResourcesPerFrame, 512);
+    editorConfig.budget.packagesPerFrame = std::max(editorConfig.budget.packagesPerFrame, 128);
+
+    auto host = std::make_unique<gs::WorldHost>(editorConfig);
+    // 抽取模式：数据已离线迁移到资产；运行时忽略旧包 TERRAIN 段（不建 world_terrain 实体、不写回）。
+    host->SetTerrainExtractCallback(
+        [](const CellCoord&, const gs::TerrainTileData&) {});
     if (!host->Open(resolved, *ctx.scene, &ctx.engine.resources)) {
         ctx.statusError = "打开世界失败: " + resolved;
         GS_LOG_ERROR("编辑器: 打开世界失败: {}", resolved);
         return false;
     }
     ctx.worldHost = std::move(host);
-    ctx.terrainSystem = std::make_unique<gs::TerrainSystem>();
-    ctx.terrainSystem->Bind(*ctx.worldHost, *ctx.scene, &ctx.engine.resources);
+
+    gs::EntityId terrainEntityId{};
+    if (terrainInfo.injectTerrainEntity) {
+        gs::Entity& terrainEntity = ctx.scene->CreateEntity(worldName, "terrain");
+        terrainEntity.transform.SetLocalPosition(glm::vec3{0.0f, 0.0f, 0.0f});
+        gs::Terrain& terrainComp = terrainEntity.Add<gs::Terrain>();
+        terrainComp.assetPath = terrainInfo.assetRel;
+        terrainComp.tileMin = terrainInfo.tileMin;
+        terrainComp.tileMax = terrainInfo.tileMax;
+        terrainComp.gridOffset = CellCoord{0, 0};
+        terrainEntityId = terrainEntity.id;
+    }
+
+    EnsureTerrainSystem(ctx);
     ctx.terrainEdit.ResetRuntime();
     ctx.terrainEdit.SetEnabled(false);
     ctx.worldPath = resolved;
-    ctx.worldStreamConfig = ctx.worldHost->Config(); // 记录钳制后的实际配置
-    ctx.showWorld = true;                            // M16.5：进入世界模式自动打开世界面板
-    ctx.showTerrain = true;                          // M17.3：进入世界模式自动打开地形面板
+    if (terrainEntityId != EntityId{}) {
+        ctx.selection.Select(terrainEntityId);
+    }
     ctx.statusError.clear();
-    GS_LOG_INFO("编辑器: 已打开世界 {}（{} cell）", resolved, ctx.worldHost->Index().CellCount());
+    GS_LOG_INFO("编辑器: 已打开世界 {}（{} cell，{}）", resolved, index.CellCount(),
+                terrainInfo.injectTerrainEntity
+                    ? ("旧包迁移地形资产 " + terrainInfo.assetRel)
+                    : (terrainInfo.hasTerrainEntity ? std::string{"地形实体随流送加载"}
+                                                    : std::string{"无地形"}));
     return true;
 }
 
@@ -320,6 +437,15 @@ bool SaveWorld(EditorContext& ctx, std::string* error) {
         }
         return false;
     }
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        if (!ctx.terrainSystem->SaveDirtyAssets(&err)) {
+            ctx.statusError = "保存地形资产失败（详见控制台日志）";
+            if (error != nullptr) {
+                *error = err;
+            }
+            return false;
+        }
+    }
     ctx.undo.MarkSaved();
     ctx.statusError.clear();
     if (error != nullptr) {
@@ -338,6 +464,9 @@ bool UndoAction(EditorContext& ctx) {
         ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
     }
     const std::string name = ctx.undo.UndoName();
+    // 结构命令整场重载场景文本；其余命令（字段/Transform/地形笔刷/地形平移）只改局部数据，
+    // 不需要（也不应该）销毁重建全部地形 chunk（R2 验收：撤销不再卡顿）。
+    const bool needsRebuild = ctx.undo.UndoNeedsSceneRebuild();
     if (!ctx.undo.Undo()) {
         return false;
     }
@@ -346,6 +475,9 @@ bool UndoAction(EditorContext& ctx) {
         // （结构撤销是整场重载，cell 根/地形实体的 id 可能恰好复用，不能只靠 id 失效检测）。
         (void)ctx.worldHost->SyncAfterEdit();
         ctx.worldHost->OnSceneRebuilt();
+    }
+    if (needsRebuild && ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        ctx.terrainSystem->OnSceneRebuilt();
     }
     // 结构命令会把场景整份重载（实体 id 全部重排）：失效的选中由 Prune 剔除。
     ctx.selection.Prune(*ctx.scene);
@@ -364,12 +496,16 @@ bool RedoAction(EditorContext& ctx) {
         ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
     }
     const std::string name = ctx.undo.RedoName();
+    const bool needsRebuild = ctx.undo.RedoNeedsSceneRebuild();
     if (!ctx.undo.Redo()) {
         return false;
     }
     if (ctx.worldHost != nullptr) {
         (void)ctx.worldHost->SyncAfterEdit();
         ctx.worldHost->OnSceneRebuilt();
+    }
+    if (needsRebuild && ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        ctx.terrainSystem->OnSceneRebuilt();
     }
     ctx.selection.Prune(*ctx.scene);
     if (ctx.worldHost != nullptr) {
@@ -413,6 +549,67 @@ EntityId CreateSpriteEntity(EditorContext& ctx) {
     PushStructureCommand(ctx, "创建 2D 对象", before, after);
     ctx.selection.Select(entity.id);
     GS_LOG_INFO("编辑器: 创建 2D 对象 '{}'", entity.name);
+    return entity.id;
+}
+
+EntityId CreateTerrainEntity(EditorContext& ctx, const std::string& rawName, int tilesX,
+                             int tilesY, float fillHeight) {
+    if (!ctx.IsEditable() || ctx.scene == nullptr) {
+        return EntityId{};
+    }
+    if (ctx.terrainSystem == nullptr || !ctx.terrainSystem->IsBound()) {
+        EnsureTerrainSystem(ctx);
+    }
+    if (!std::isfinite(fillHeight)) {
+        ctx.statusError = "创建地形失败：初始高度非法";
+        return EntityId{};
+    }
+    tilesX = std::clamp(tilesX, 1, 64);
+    tilesY = std::clamp(tilesY, 1, 64);
+    std::string name;
+    for (const char ch : rawName) {
+        const bool okChar = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                            (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        name.push_back(okChar ? ch : '_');
+    }
+    while (!name.empty() && name.front() == '_') {
+        name.erase(name.begin());
+    }
+    if (name.empty()) {
+        name = "terrain";
+    }
+    const std::string assetRel = "terrains/" + name;
+    const std::string assetDir = gs::TerrainDataAsset::ResolveDir(assetRel);
+    if (gs::FileSystem::Exists(assetDir + "/terrain.json")) {
+        ctx.statusError = "创建地形失败：地形资产 '" + assetRel + "' 已存在（请换一个名称）";
+        GS_LOG_WARN("编辑器: {}", ctx.statusError);
+        return EntityId{};
+    }
+    const CellCoord tileMin{-tilesX / 2, -tilesY / 2};
+    const CellCoord tileMax{tileMin.x + tilesX - 1, tileMin.y + tilesY - 1};
+    const std::string before = TakeStructureSnapshot(*ctx.scene);
+    std::string error;
+    if (!gs::TerrainDataAsset::Create(assetDir, name, tileMin, tileMax, fillHeight, &error)) {
+        ctx.statusError = "创建地形失败：" +
+                          (error.empty() ? std::string{"写入地形资产失败"} : error);
+        return EntityId{};
+    }
+    gs::Entity& entity = ctx.scene->CreateEntity(name, "terrain");
+    entity.transform.SetLocalPosition(glm::vec3{0.0f, 0.0f, 0.0f});
+    gs::Terrain& component = entity.Add<gs::Terrain>();
+    component.assetPath = assetRel;
+    component.tileMin = tileMin;
+    component.tileMax = tileMax;
+    component.gridOffset = CellCoord{0, 0};
+    const std::string after = TakeStructureSnapshot(*ctx.scene);
+    PushStructureCommand(ctx, "创建地形", before, after);
+    ctx.selection.Select(entity.id);
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        ctx.terrainSystem->SetActiveTerrain(entity.id);
+    }
+    ctx.statusError.clear();
+    GS_LOG_INFO("编辑器: 创建地形 '{}'（{}×{} tile，初始高度 {:.2f} m，资产 {}）", name, tilesX,
+                tilesY, static_cast<double>(fillHeight), assetRel);
     return entity.id;
 }
 
@@ -742,6 +939,16 @@ bool DeleteEntity(EditorContext& ctx, EntityId id) {
         return false;
     }
     const std::string name = entity->name;
+    const bool isTerrain = entity->Has<gs::Terrain>();
+    if (isTerrain) {
+        GS_LOG_WARN("编辑器: 删除地形实体 '{}'（地形资产文件保留在 assets/terrains/，不自动删除）", name);
+        // R2 验收修复：地形 chunk 是挂在地形实体下的内部子实体（不序列化）。Scene 销毁父实体时
+        // 会把子实体解父保留为根实体，若不先清理，TerrainSystem 尚未回收前它们会继续渲染
+        // （用户现象「删除地形后地形还在画」）。删除前同步清理该地形的 chunk/驻留记录/绑定。
+        if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+            ctx.terrainSystem->RemoveTerrain(id);
+        }
+    }
 
     const std::string before = TakeStructureSnapshot(*ctx.scene);
     ctx.scene->DestroyEntity(id);
@@ -963,6 +1170,9 @@ bool PlayStop(EditorContext& ctx) {
         ctx.worldHost->SetFrozen(false);
         ctx.worldHost->OnSceneRebuilt();
         ctx.worldHost->SyncSelectionPins(ctx.selection.All());
+    }
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        ctx.terrainSystem->OnSceneRebuilt();
     }
     return true;
 }

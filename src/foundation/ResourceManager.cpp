@@ -45,6 +45,48 @@ const ITexture* ResourceManager::LoadTexture(std::string_view relativePath) {
     return LoadTextureInternal(relativePath, relativePath, false);
 }
 
+const ITexture* ResourceManager::LoadTiledTexture(std::string_view relativePath) {
+    if (relativePath.empty()) {
+        GS_LOG_WARN("ResourceManager::LoadTiledTexture: 路径为空");
+        return nullptr;
+    }
+    const std::string key = std::string(relativePath) + "#tiled";
+    if (const auto it = m_Textures.find(key); it != m_Textures.end()) {
+        return it->second.get();
+    }
+    const std::string path =
+        IsAbsolutePath(relativePath) ? std::string(relativePath) : AssetPaths::PathOf(relativePath);
+    if (path.empty()) {
+        if (LogOnceForFailure(key)) {
+            GS_LOG_ERROR("ResourceManager: 资源根不可用，无法加载 {}", relativePath);
+        }
+        return nullptr;
+    }
+    const auto image = LoadImage(path, 4);
+    if (!image) {
+        return nullptr;
+    }
+    TextureDesc desc;
+    desc.filter = TextureFilter::Linear;
+    desc.wrap = TextureWrap::Repeat;
+    desc.mipmap = true;
+    auto texture = CreateTexture(*image, desc);
+    if (!texture) {
+        if (LogOnceForFailure(key)) {
+            GS_LOG_ERROR("ResourceManager: 平铺纹理上传失败: {}", path);
+        }
+        return nullptr;
+    }
+    const int width = texture->Width();
+    const int height = texture->Height();
+    const auto [it, inserted] = m_Textures.emplace(key, std::move(texture));
+    if (!inserted) {
+        return it->second.get();
+    }
+    GS_LOG_INFO("平铺纹理已加载: {} ({}x{}, Linear/Repeat/Mipmap)", relativePath, width, height);
+    return it->second.get();
+}
+
 const ITexture* ResourceManager::LoadTextureFromImage(std::string_view cacheKey,
                                                      const Image& image) {
     if (cacheKey.empty()) {

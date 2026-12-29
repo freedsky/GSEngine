@@ -121,6 +121,39 @@ struct CellCoordHash {
     return static_cast<int>(ax > ay ? ax : ay);
 }
 
+// ---- R2 地形格偏移坐标派生（唯一入口）---------------------------------------
+// cell + gridOffset（i32 格偏移，防溢出钳制到 ±kWorldCellCoordLimit）。
+[[nodiscard]] constexpr CellCoord OffsetCell(const CellCoord& cell,
+                                             const CellCoord& gridOffset) noexcept {
+    const long long x = static_cast<long long>(cell.x) + static_cast<long long>(gridOffset.x);
+    const long long y = static_cast<long long>(cell.y) + static_cast<long long>(gridOffset.y);
+    const long long limit = kWorldCellCoordLimit;
+    const auto clamp = [limit](long long v) noexcept -> int {
+        if (v < -limit) {
+            return -static_cast<int>(limit);
+        }
+        if (v > limit) {
+            return static_cast<int>(limit);
+        }
+        return static_cast<int>(v);
+    };
+    return CellCoord{clamp(x), clamp(y)};
+}
+
+// tile（资产格号 cell）在给定 gridOffset 下的世界最小角（西南角，Y 恒 0）。
+// gridOffset = (0,0) 时与 CellOrigin(cell) 逐位一致（默认口径不变）。
+[[nodiscard]] constexpr glm::vec3 TileWorldOrigin(const CellCoord& cell,
+                                                  const CellCoord& gridOffset) noexcept {
+    return CellOrigin(OffsetCell(cell, gridOffset));
+}
+
+// 世界 XZ → 资产格号（CellOrigin(cell + gridOffset) 的反算）；gridOffset=(0,0) 与 WorldToCell 一致。
+[[nodiscard]] constexpr CellCoord WorldToTileCell(float worldX, float worldZ,
+                                                  const CellCoord& gridOffset) noexcept {
+    const CellCoord world = WorldToCell(worldX, worldZ);
+    return CellCoord{world.x - gridOffset.x, world.y - gridOffset.y};
+}
+
 // ---- 编译期断言：M16 口径冻结（改动常量/换算逻辑会在此直接编译失败）----
 static_assert(kWorldCellSize == 16.0f, "M16 冻结口径：cell 边长 16 m");
 static_assert(WorldAxisToCell(0.0f) == 0);

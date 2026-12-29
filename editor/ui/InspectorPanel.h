@@ -61,6 +61,10 @@ private:
     EntityId m_TrackTransformEntity{};
     TransformValues m_TrackTransformBefore;
     TransformValues m_TrackTransformLast;
+    // R2-H：地形实体位置编辑走 TerrainMoveCommand（gridOffset），旋转/缩放锁定。
+    bool m_TrackTransformTerrain = false;
+    CellCoord m_TrackTransformBeforeOffset{};
+    CellCoord m_TrackTransformLastOffset{};
 
     // ---- 实体头输入缓冲 ----
     EntityId m_HeaderEntity{};

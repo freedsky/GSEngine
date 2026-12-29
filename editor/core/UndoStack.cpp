@@ -66,6 +66,14 @@ const char* UndoStack::RedoName() const noexcept {
     return (m_Redo.empty() || m_Redo.back() == nullptr) ? "" : m_Redo.back()->Name();
 }
 
+bool UndoStack::UndoNeedsSceneRebuild() const noexcept {
+    return !m_Undo.empty() && m_Undo.back() != nullptr && m_Undo.back()->NeedsSceneRebuild();
+}
+
+bool UndoStack::RedoNeedsSceneRebuild() const noexcept {
+    return !m_Redo.empty() && m_Redo.back() != nullptr && m_Redo.back()->NeedsSceneRebuild();
+}
+
 void UndoStack::Clear() {
     m_Undo.clear();
     m_Redo.clear();

@@ -4,6 +4,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <memory>
 #include <string>
@@ -22,6 +23,7 @@
 #include "editor/core/EditorActions.h"
 #include "editor/core/EditorCommands.h"
 #include "editor/core/EditorContext.h"
+#include "editor/core/TerrainSceneTools.h"
 #include "editor/core/WorldFileService.h"
 #include "editor/core/WorldGen.h"
 #include "editor/core/WorldReport.h"
@@ -39,8 +41,11 @@
 #include "foundation/World/StreamScheduler.h"
 #include "framework/Camera.h"
 #include "framework/Scene.h"
+#include "framework/Terrain/Terrain.h"
+#include "framework/Terrain/TerrainDataAsset.h"
 #include "framework/Terrain/TerrainSystem.h"
 #include "framework/World/WorldHost.h"
+#include "foundation/World/WorldIndex.h"
 #include "framework/gui/UISystem.h"
 #include "framework/physics/CharacterController2D.h"
 #include "framework/physics/CharacterController3D.h"
@@ -331,10 +336,11 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
             }
             m_Editor->projectRefreshSerial++;
             out.Print(std::format(
-                "world.pack 完成: {}/{}.world | {} cell（地形 {} / 实体 {}），写入实体 {} 个，"
-                "跨 cell 上浮 {}，包体 {} 字节",
+                "world.pack 完成: {}/{}.world | {} cell（地形段 {} / 实体 {}），写入实体 {} 个"
+                "（地形实体 {}，资产复制 {} / 引用 {}），跨 cell 上浮 {}，包体 {} 字节",
                 resolved, name, stats.cells, stats.terrainCells, stats.entityCells,
-                stats.entities, stats.crossCellMoved, stats.packageBytes));
+                stats.entities, stats.terrainEntities, stats.terrainAssetsCopied,
+                stats.terrainAssetsReferenced, stats.crossCellMoved, stats.packageBytes));
         });
     m_Editor->console.Register(
         "world.open",
@@ -429,7 +435,12 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
         }
     }
     if (!openedInitial && !m_InitialScenePath.empty()) {
-        openedInitial = m_Editor->files.OpenInitial(m_InitialScenePath, &ctx.resources);
+        // R2.4 统一打开入口：--open 也按扩展名识别 .world。
+        if (IsWorldFilePath(m_InitialScenePath)) {
+            openedInitial = OpenWorldEditor(*m_Editor, m_InitialScenePath);
+        } else {
+            openedInitial = m_Editor->files.OpenInitial(m_InitialScenePath, &ctx.resources);
+        }
     } else if (!openedInitial && !m_Settings.lastScene.empty()) {
         openedInitial = m_Editor->files.Open(m_Settings.lastScene, &ctx.resources);
         if (!openedInitial) {
@@ -439,10 +450,21 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
     if (!openedInitial) {
         (void)m_Editor->files.OpenInitial({}, &ctx.resources);
     }
+    // R2.4：统一入口——任何打开方式（--world / --open / lastScene / 默认场景）都绑定组件地形系统。
+    EnsureTerrainSystem(*m_Editor);
     // 启动时撤销栈为空且与存档点一致（Revision 0 == SavedRevision 0）→ 干净的未修改态。
 
     // ⑦ 场景视图渲染器（需要 GL 上下文；OnAttach 时已就绪）+ 恢复上次相机（M4.4）
     m_SceneViewPanel.Init(*m_Editor);
+    // R2 验收修复：恢复上次会话的场景视图相机参数（渲染设置面板可调，OnDetach 写回）。
+    {
+        SceneCameraSettings sceneCamera;
+        sceneCamera.fovDegrees = m_Settings.sceneCameraFov;
+        sceneCamera.nearPlane = m_Settings.sceneCameraNear;
+        sceneCamera.farPlane = m_Settings.sceneCameraFar;
+        sceneCamera.orbitMaxDistance = m_Settings.sceneCameraOrbitMaxDistance;
+        m_SceneViewPanel.SetSceneCameraSettings(sceneCamera);
+    }
     // M15.3：恢复上次会话的阴影参数（滑条面板可调，OnDetach 写回）。
     {
         gs::ShadowSettings shadowSettings;
@@ -539,7 +561,9 @@ void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
     // 无编辑器叠加层：选中为空（选中框/十字自然不画）、物理线框关、无 ImGui。
     m_Editor->physicsWireframeVisible = false;
 
-    // ---- M16.3 世界模式（--rendercheck-world / --worldwalk）：空场景 + WorldHost 流送挂载 ----
+    // ---- M16.3/R2.4 世界模式（--rendercheck-world / --worldwalk）：空场景 + WorldHost 流送挂载 ----
+    // 地形数据走统一组件口径：旧包 TERRAIN 段离线抽取为 assets/terrains/<name>/，场景注入
+    // 1 个 Terrain 组件实体，TerrainSystem 显式开启流送（保留走查/流送回归覆盖）。
     if (m_RenderCheck.WorldMode()) {
         if (!m_Editor->files.New() || m_Editor->scene == nullptr) {
             GS_LOG_ERROR("rendercheck: 世界模式无法初始化空场景");
@@ -547,16 +571,49 @@ void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
             return;
         }
         const std::string worldPath = ResolveRenderCheckWorldPath(m_RenderCheck.worldPath);
+        std::string worldName = worldPath;
+        {
+            const std::size_t slash = worldName.find_last_of("/\\");
+            if (slash != std::string::npos) {
+                worldName = worldName.substr(slash + 1);
+            }
+            const std::size_t dot = worldName.find_last_of('.');
+            if (dot != std::string::npos) {
+                worldName = worldName.substr(0, dot);
+            }
+            if (worldName.empty()) {
+                worldName = "world";
+            }
+        }
+        WorldTerrainOpenInfo terrainInfo;
+        std::string terrainError;
+        if (!PrepareWorldTerrainForOpen(worldPath, worldName, &terrainInfo, &terrainError)) {
+            GS_LOG_ERROR("rendercheck: 世界地形准备失败: {}", terrainError);
+            ctx.window.RequestClose();
+            return;
+        }
+
         m_WorldHost = std::make_unique<gs::WorldHost>();
+        m_WorldHost->SetTerrainExtractCallback(
+            [](const gs::CellCoord&, const gs::TerrainTileData&) {});
         if (!m_WorldHost->Open(worldPath, *m_Editor->scene, &ctx.resources)) {
             GS_LOG_ERROR("rendercheck: 世界打开失败: {}", worldPath);
             m_WorldHost.reset();
             ctx.window.RequestClose();
             return;
         }
-        m_WorldMode = true;
+        if (terrainInfo.injectTerrainEntity) {
+            gs::Entity& terrainEntity = m_Editor->scene->CreateEntity(worldName, "terrain");
+            terrainEntity.transform.SetLocalPosition(glm::vec3{0.0f, 0.0f, 0.0f});
+            gs::Terrain& component = terrainEntity.Add<gs::Terrain>();
+            component.assetPath = terrainInfo.assetRel;
+            component.tileMin = terrainInfo.tileMin;
+            component.tileMax = terrainInfo.tileMax;
+            component.gridOffset = gs::CellCoord{0, 0};
+        }
         m_TerrainSystem = std::make_unique<gs::TerrainSystem>();
-        m_TerrainSystem->Bind(*m_WorldHost, *m_Editor->scene, &ctx.resources);
+        m_TerrainSystem->Bind(*m_Editor->scene, &ctx.resources);
+        m_TerrainSystem->SetStreamingEnabled(true);
         const bool applyLodScene =
             (m_RenderCheck.lodScene == "corner" || m_RenderCheck.lodScene == "lod2") &&
             !m_RenderCheck.Walk();
@@ -657,6 +714,24 @@ void EditorLayer::RenderCheckAttach(EngineContext& ctx) {
     }
     m_SceneViewPanel.Init(*m_Editor);
 
+    // R2.4：纯 .scene 若含 Terrain 组件，同样绑定组件模式 TerrainSystem（默认关流送全驻留），
+    // 并在计帧前等其驻留收敛（让「新建地形→雕刻→保存→rendercheck」可验证）。
+    {
+        bool hasTerrainComponent = false;
+        m_Editor->scene->ForEach<gs::Terrain>(
+            [&hasTerrainComponent](Entity&, gs::Terrain&) { hasTerrainComponent = true; });
+        if (hasTerrainComponent) {
+            m_TerrainSystem = std::make_unique<gs::TerrainSystem>();
+            m_TerrainSystem->Bind(*m_Editor->scene, &ctx.resources);
+            m_TerrainSystem->SetStreamingEnabled(false);
+            gs::TerrainLodConfig lodConfig;
+            lodConfig.forceLod0 = m_RenderCheck.forceTerrainLod0;
+            m_TerrainSystem->SetConfig(lodConfig);
+            m_WorldSettled = false;
+            m_WorldWarmFrames = 0;
+        }
+    }
+
     // 视图模式：显式 2d/3d，或 auto = 场景存在 Camera 实体 → 3D（用该相机），否则 2D 默认视角。
     std::string view = m_RenderCheck.view;
     if (view != "auto" && view != "2d" && view != "3d") {
@@ -693,7 +768,7 @@ void EditorLayer::CompleteRenderCheckReadback() {
         const gs::u64 hash = HashPixels(pixels);
         const std::string hex = FormatHash(hash);
         const std::string& source =
-            m_WorldMode ? m_RenderCheck.worldPath : m_RenderCheck.scenePath;
+            (m_WorldHost != nullptr) ? m_RenderCheck.worldPath : m_RenderCheck.scenePath;
         GS_LOG_INFO(
             "RENDERCHECK scene={} api={} view={} frame={} size={}x{} pixels={} hash={}", source,
             ToString(m_Ctx->api), m_SceneViewPanel.Is3DView() ? "3d" : "2d", m_RenderCheck.frame,
@@ -991,6 +1066,14 @@ void EditorLayer::SaveSettings() {
     settings.showRenderSettings = m_Editor->showRenderSettings;
     settings.showWorld = m_Editor->showWorld;
     settings.showTerrain = m_Editor->showTerrain;
+    // R2 验收修复：场景视图相机参数（渲染设置面板可调）。
+    {
+        const SceneCameraSettings cam = m_SceneViewPanel.GetSceneCameraSettings();
+        settings.sceneCameraFov = cam.fovDegrees;
+        settings.sceneCameraNear = cam.nearPlane;
+        settings.sceneCameraFar = cam.farPlane;
+        settings.sceneCameraOrbitMaxDistance = cam.orbitMaxDistance;
+    }
     // M17.6：地形笔刷参数（地形面板可调，随设置持久化）。
     const TerrainEditConfig& terrainCfg = m_Editor->terrainEdit.Config();
     settings.terrainBrush = static_cast<int>(terrainCfg.brush);
@@ -1060,13 +1143,37 @@ void EditorLayer::OnUpdate(float dt) {
         if (m_RenderCheckDone) {
             return;
         }
-        if (m_WorldMode) {
+        if (m_WorldHost != nullptr) {
             if (m_RenderCheck.Walk()) {
                 UpdateWorldWalk(dt);
             } else {
                 UpdateWorldHash();
             }
             if (m_RenderCheckDone || !m_RenderCheckPending) {
+                return;
+            }
+        } else if (m_TerrainSystem != nullptr) {
+            if (!m_WorldSettled) {
+                const glm::vec3 anchor =
+                    m_RenderCameraOverride ? m_RenderCameraPos
+                                           : ActiveCameraAnchor(*m_Editor->scene);
+                m_TerrainSystem->Update(1.0f / 60.0f, anchor);
+                ++m_WorldWarmFrames;
+                if (m_TerrainSystem->IsSettled() &&
+                    m_TerrainSystem->Stats().residentTiles > 0) {
+                    m_WorldSettled = true;
+                    const gs::TerrainSystem::TerrainStats& ts = m_TerrainSystem->Stats();
+                    GS_LOG_INFO(
+                        "rendercheck: 地形驻留收敛（预热 {} 帧，驻留 {} tile，LOD {}/{}/{}）",
+                        m_WorldWarmFrames, ts.residentTiles, ts.lodCounts[0], ts.lodCounts[1],
+                        ts.lodCounts[2]);
+                } else if (m_WorldWarmFrames >= 900) {
+                    GS_LOG_ERROR("rendercheck: 地形驻留未收敛（预热 {} 帧）", m_WorldWarmFrames);
+                    m_WorldSettled = true;
+                }
+                return;
+            }
+            if (!m_RenderCheckPending) {
                 return;
             }
         } else if (!m_RenderCheckPending) {
@@ -1077,16 +1184,26 @@ void EditorLayer::OnUpdate(float dt) {
     }
     EditorContext& ctx = *m_Editor;
 
-    // M17.3：地形面板关闭/退出世界/播放/隐藏场景视图时收起地形笔刷（进行中的 stroke 取消并还原）。
-    if (ctx.terrainEdit.IsEnabled() && (!ctx.showTerrain || ctx.worldHost == nullptr)) {
-        if (ctx.terrainEdit.IsStroking()) {
+    // M17.3/R2.4：地形面板关闭/无组件地形上下文/播放/隐藏场景视图时收起地形笔刷（取消并还原）。
+    const bool terrainContext =
+        ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode();
+    const auto cancelTerrainStroke = [&ctx, terrainContext]() {
+        if (!ctx.terrainEdit.IsStroking()) {
+            return;
+        }
+        if (terrainContext) {
+            ctx.terrainEdit.CancelStroke(ctx.terrainSystem.get());
+        } else {
             ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
         }
+    };
+    if (ctx.terrainEdit.IsEnabled() && (!ctx.showTerrain || !terrainContext)) {
+        cancelTerrainStroke();
         ctx.terrainEdit.SetEnabled(false);
     }
     if (ctx.terrainEdit.IsStroking() &&
-        (!ctx.showSceneView || !ctx.IsEditable() || ctx.worldHost == nullptr)) {
-        ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+        (!ctx.showSceneView || !ctx.IsEditable() || !terrainContext)) {
+        cancelTerrainStroke();
     }
 
     // 播放中：这是编辑态唯一会调 Scene::Update 的地方（Animator 等组件按 dt 推进）。
@@ -1145,14 +1262,27 @@ void EditorLayer::OnUpdate(float dt) {
             const glm::vec3 anchor = m_SceneViewPanel.ViewCameraPosition3D();
             const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
             ctx.worldHost->Update(anchor, stepDt);
-            if (ctx.terrainSystem != nullptr) {
-                ctx.terrainSystem->Update(stepDt, anchor);
-            }
             (void)ctx.worldHost->SyncAfterEdit();
             ctx.worldHost->SyncSelectionPins(ctx.selection.All());
         } else {
             ctx.worldHost->SetFrozen(true);
         }
+    }
+    // R2.4：组件地形系统每帧驱动（纯 .scene 与 .world 统一，无世界模式分叉）：
+    // 选中带 Terrain 组件的实体 → 设为活动地形（切换时取消进行中的 stroke）；默认关流送全驻留。
+    if (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode()) {
+        gs::Entity* selected = ctx.scene->Find(ctx.selection.Primary());
+        const EntityId target =
+            (selected != nullptr && selected->Get<gs::Terrain>() != nullptr) ? selected->id
+                                                                             : EntityId{};
+        if (ctx.terrainSystem->ActiveTerrainEntity() != target) {
+            if (ctx.terrainEdit.IsStroking()) {
+                ctx.terrainEdit.CancelStroke(ctx.terrainSystem.get());
+            }
+            ctx.terrainSystem->SetActiveTerrain(target);
+        }
+        const float stepDt = std::isfinite(dt) && dt > 0.0f ? dt : (1.0f / 60.0f);
+        ctx.terrainSystem->Update(stepDt, m_SceneViewPanel.ViewCameraPosition3D());
     }
 }
 
@@ -1172,7 +1302,14 @@ void EditorLayer::OnRender() {
         m_Ctx->device.SetClearColor(kEditorClearColor);
         m_Ctx->device.Clear();
         // 世界哈希模式：流送收敛后才开始计帧（预热期照常渲染，但帧号不前进）。
-        if (!m_WorldMode || (!m_RenderCheck.Walk() && m_WorldSettled)) {
+        // 非世界场景含地形时同样等地形驻留收敛。
+        bool countFrame = true;
+        if (m_WorldHost != nullptr) {
+            countFrame = !m_RenderCheck.Walk() && m_WorldSettled; // 走查模式不计帧（由 UpdateWorldWalk 驱动）
+        } else if (m_TerrainSystem != nullptr) {
+            countFrame = m_WorldSettled;
+        }
+        if (countFrame) {
             ++m_RenderCheckFrame;
             if (m_RenderCheckFrame >= m_RenderCheck.frame) {
                 m_RenderCheckPending = true;

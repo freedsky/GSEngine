@@ -72,7 +72,8 @@ inline bool ObbContains(const WorldObb& obb, const glm::vec2& worldPos) {
 // layer 相同取创建序（Entity::order）更大的（近似"后画者优先"，与层级树顺序口径一致）。
 // M16.4 世界流送内部实体（cell 根 / 地形 patch）：不作为普通可选中对象参与拾取。
 inline bool IsWorldInternalEntity(const gs::Entity& entity) {
-    return entity.tag == "world_cell" || entity.tag == "world_terrain";
+    return entity.tag == "world_cell" || entity.tag == "terrain_chunk" ||
+           entity.tag == "world_terrain";
 }
 
 inline gs::Entity* PickSpriteEntity2D(gs::Scene& scene, const glm::vec2& worldPos) {

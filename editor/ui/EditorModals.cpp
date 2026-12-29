@@ -20,7 +20,6 @@ namespace {
 constexpr const char* kNewConfirmTitle = "未保存修改##new_confirm";
 constexpr const char* kSaveAsTitle = "另存为##save_as";
 constexpr const char* kOpenSceneTitle = "打开场景##open_scene";
-constexpr const char* kOpenWorldTitle = "打开世界##open_world";
 
 std::string FileNameOf(const std::string& path) {
     const std::string::size_type slash = path.find_last_of("/\\");
@@ -126,36 +125,51 @@ void DrawSaveAs(EditorContext& ctx) {
     ImGui::EndPopup();
 }
 
-// M4.2：Ctrl+O / 菜单「打开场景…」→ 列出 assets/scenes/*.scene 的模态框。
-// 打开失败保持当前场景不变（SceneFileService::Open 的既有保证），错误显示在框内。
+// R2.4：统一打开入口——按扩展名识别 .scene / .world（.world = 分片世界 + 地形组件场景）。
+// 列出 assets/scenes/*.scene 与 assets/worlds/*/*.world；打开失败保持当前场景不变。
 void DrawOpenScene(EditorContext& ctx) {
-    static std::vector<std::string> s_Scenes;
+    static std::vector<std::string> s_Entries;
     static int s_Selected = -1;
     static std::string s_Error;
+
+    const auto matchesCurrentWorld = [&ctx](const std::string& relative) {
+        if (ctx.worldPath.size() <= relative.size()) {
+            return false;
+        }
+        if (ctx.worldPath.compare(ctx.worldPath.size() - relative.size(), relative.size(),
+                                  relative) != 0) {
+            return false;
+        }
+        const char before = ctx.worldPath[ctx.worldPath.size() - relative.size() - 1];
+        return before == '/' || before == '\\';
+    };
 
     if (ctx.requestOpenScene) {
         ctx.requestOpenScene = false;
         s_Error.clear();
         s_Selected = -1;
-        s_Scenes.clear();
+        s_Entries.clear();
         if (const auto root = gs::AssetPaths::AssetsRoot(); root.has_value()) {
             if (const auto entries = gs::FileSystem::ListDirectory(*root + "/scenes")) {
                 for (const gs::FileSystem::DirEntry& entry : *entries) {
                     if (entry.isDirectory || !EndsWithSceneNoCase(entry.name)) {
                         continue;
                     }
-                    s_Scenes.push_back(entry.name);
+                    s_Entries.push_back("scenes/" + entry.name);
                 }
             }
         }
-        std::sort(s_Scenes.begin(), s_Scenes.end());
-        // 预选当前场景（方便看清"现在打开的是哪个"）
-        if (ctx.files.HasPath()) {
-            for (int i = 0; i < static_cast<int>(s_Scenes.size()); ++i) {
-                if ("scenes/" + s_Scenes[static_cast<std::size_t>(i)] == ctx.files.Path()) {
-                    s_Selected = i;
-                    break;
-                }
+        for (const std::string& world : ListWorlds()) {
+            s_Entries.push_back(world);
+        }
+        std::sort(s_Entries.begin(), s_Entries.end());
+        // 预选当前场景/世界（方便看清"现在打开的是哪个"）
+        for (int i = 0; i < static_cast<int>(s_Entries.size()); ++i) {
+            const std::string& relative = s_Entries[static_cast<std::size_t>(i)];
+            if ((ctx.files.HasPath() && relative == ctx.files.Path()) ||
+                matchesCurrentWorld(relative)) {
+                s_Selected = i;
+                break;
             }
         }
         ImGui::OpenPopup(kOpenSceneTitle);
@@ -165,20 +179,19 @@ void DrawOpenScene(EditorContext& ctx) {
     }
     ctx.anyModalOpen = true;
 
-    ImGui::TextUnformatted("选择要打开的场景（assets/scenes/*.scene）：");
+    ImGui::TextUnformatted("选择要打开的场景（assets/scenes/*.scene 或 assets/worlds/*/*.world）：");
     ImGui::Spacing();
-    if (s_Scenes.empty()) {
-        ImGui::TextDisabled("（assets/scenes 下没有 .scene 文件）");
+    if (s_Entries.empty()) {
+        ImGui::TextDisabled("（assets/scenes 下没有 .scene，assets/worlds 下没有 .world 文件）");
     } else {
-        ImGui::BeginChild("##open_scene_list", ImVec2(360.0f, 180.0f), true);
-        for (int i = 0; i < static_cast<int>(s_Scenes.size()); ++i) {
+        ImGui::BeginChild("##open_scene_list", ImVec2(420.0f, 200.0f), true);
+        for (int i = 0; i < static_cast<int>(s_Entries.size()); ++i) {
             const bool selected = (s_Selected == i);
-            if (ImGui::Selectable(s_Scenes[static_cast<std::size_t>(i)].c_str(), selected,
+            const std::string& relative = s_Entries[static_cast<std::size_t>(i)];
+            if (ImGui::Selectable(relative.c_str(), selected,
                                   ImGuiSelectableFlags_AllowDoubleClick)) {
                 s_Selected = i;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                    const std::string relative =
-                        "scenes/" + s_Scenes[static_cast<std::size_t>(i)];
                     if (OpenScene(ctx, relative)) {
                         ctx.statusError.clear();
                         s_Error.clear();
@@ -200,7 +213,7 @@ void DrawOpenScene(EditorContext& ctx) {
     const bool openClicked = ImGui::Button("打开", ImVec2(120.0f, 0.0f));
     ImGui::EndDisabled();
     if (openClicked && s_Selected >= 0) {
-        const std::string relative = "scenes/" + s_Scenes[static_cast<std::size_t>(s_Selected)];
+        const std::string relative = s_Entries[static_cast<std::size_t>(s_Selected)];
         if (OpenScene(ctx, relative)) {
             ctx.statusError.clear();
             s_Error.clear();
@@ -216,94 +229,17 @@ void DrawOpenScene(EditorContext& ctx) {
     ImGui::EndPopup();
 }
 
-// M16.5：文件 →「打开世界…」→ 列出 assets/worlds/*/*.world 的模态框。
-// 打开失败保持当前场景/世界不变（OpenWorldEditor 先解析与校验清单，再关闭旧世界）。
-void DrawOpenWorld(EditorContext& ctx) {
-    static std::vector<std::string> s_Worlds;
-    static int s_Selected = -1;
-    static std::string s_Error;
-
-    if (ctx.requestOpenWorld) {
-        ctx.requestOpenWorld = false;
-        s_Error.clear();
-        s_Selected = -1;
-        s_Worlds = ListWorlds();
-        // 预选当前世界：ctx.worldPath 是解析后的绝对路径，以 "/<相对路径>" 结尾即命中。
-        for (int i = 0; i < static_cast<int>(s_Worlds.size()); ++i) {
-            const std::string& relative = s_Worlds[static_cast<std::size_t>(i)];
-            if (ctx.worldPath.size() > relative.size() &&
-                ctx.worldPath.compare(ctx.worldPath.size() - relative.size(), relative.size(),
-                                      relative) == 0 &&
-                (ctx.worldPath[ctx.worldPath.size() - relative.size() - 1] == '/' ||
-                 ctx.worldPath[ctx.worldPath.size() - relative.size() - 1] == '\\')) {
-                s_Selected = i;
-                break;
-            }
-        }
-        ImGui::OpenPopup(kOpenWorldTitle);
-    }
-    if (!ImGui::BeginPopupModal(kOpenWorldTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        return;
-    }
-    ctx.anyModalOpen = true;
-
-    ImGui::TextUnformatted("选择要打开的世界（assets/worlds/*/*.world）：");
-    ImGui::Spacing();
-    if (s_Worlds.empty()) {
-        ImGui::TextDisabled("（assets/worlds 下没有 .world 文件，可用 world.pack 打包当前场景）");
-    } else {
-        ImGui::BeginChild("##open_world_list", ImVec2(420.0f, 180.0f), true);
-        for (int i = 0; i < static_cast<int>(s_Worlds.size()); ++i) {
-            const bool selected = (s_Selected == i);
-            const std::string& relative = s_Worlds[static_cast<std::size_t>(i)];
-            if (ImGui::Selectable(relative.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick)) {
-                s_Selected = i;
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                    if (OpenWorldEditor(ctx, relative)) {
-                        ctx.statusError.clear();
-                        s_Error.clear();
-                        ImGui::CloseCurrentPopup();
-                    } else {
-                        s_Error = "打开失败（当前场景/世界保持不变，详见控制台日志）";
-                    }
-                }
-            }
-        }
-        ImGui::EndChild();
-    }
-    if (!s_Error.empty()) {
-        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "%s", s_Error.c_str());
-    }
-
-    ImGui::Spacing();
-    ImGui::BeginDisabled(s_Selected < 0);
-    const bool openClicked = ImGui::Button("打开", ImVec2(120.0f, 0.0f));
-    ImGui::EndDisabled();
-    if (openClicked && s_Selected >= 0) {
-        const std::string relative = s_Worlds[static_cast<std::size_t>(s_Selected)];
-        if (OpenWorldEditor(ctx, relative)) {
-            ctx.statusError.clear();
-            s_Error.clear();
-            ImGui::CloseCurrentPopup();
-        } else {
-            s_Error = "打开失败（当前场景/世界保持不变，详见控制台日志）";
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("取消", ImVec2(120.0f, 0.0f))) {
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-}
-
 } // namespace
 
 void EditorModals::Draw(EditorContext& ctx) {
     ctx.anyModalOpen = false;
+    if (ctx.requestOpenWorld) { // M16.5 旧入口兼容别名：统一走打开场景列表
+        ctx.requestOpenWorld = false;
+        ctx.requestOpenScene = true;
+    }
     DrawNewConfirm(ctx);
     DrawSaveAs(ctx);
     DrawOpenScene(ctx);
-    DrawOpenWorld(ctx);
 }
 
 } // namespace gs::editor

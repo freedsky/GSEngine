@@ -14,7 +14,7 @@ float SanitizeSkirtDepth(float depth) noexcept {
 }
 
 glm::vec3 CoarseVertexNormal(const TerrainTileData& tile, int col, int row, int n,
-                             int stride) noexcept {
+                             int stride, const TerrainEdgeHeights* edges) noexcept {
     auto heightAt = [&tile](int c, int r) noexcept -> float {
         return tile.heights[static_cast<usize>(r) * static_cast<usize>(kTerrainTileGrid) +
                             static_cast<usize>(c)];
@@ -23,19 +23,40 @@ glm::vec3 CoarseVertexNormal(const TerrainTileData& tile, int col, int row, int 
     const int gr = row * stride;
     const float spacing = static_cast<float>(stride) * kTerrainVertexPitch;
     const float h = heightAt(gc, gr);
+    const std::size_t lod = stride <= 1 ? 0u : (stride <= 2 ? 1u : 2u);
     float dhdx = 0.0f;
     if (col == 0) {
-        dhdx = (heightAt(gc + stride, gr) - h) / spacing;
+        if (edges != nullptr && edges->hasLeft) {
+            dhdx = (heightAt(gc + stride, gr) - edges->left[lod][static_cast<std::size_t>(gr)]) /
+                   (2.0f * spacing);
+        } else {
+            dhdx = (heightAt(gc + stride, gr) - h) / spacing;
+        }
     } else if (col == n - 1) {
-        dhdx = (h - heightAt(gc - stride, gr)) / spacing;
+        if (edges != nullptr && edges->hasRight) {
+            dhdx = (edges->right[lod][static_cast<std::size_t>(gr)] - heightAt(gc - stride, gr)) /
+                   (2.0f * spacing);
+        } else {
+            dhdx = (h - heightAt(gc - stride, gr)) / spacing;
+        }
     } else {
         dhdx = (heightAt(gc + stride, gr) - heightAt(gc - stride, gr)) / (2.0f * spacing);
     }
     float dhdz = 0.0f;
     if (row == 0) {
-        dhdz = (heightAt(gc, gr + stride) - h) / spacing;
+        if (edges != nullptr && edges->hasTop) {
+            dhdz = (heightAt(gc, gr + stride) - edges->top[lod][static_cast<std::size_t>(gc)]) /
+                   (2.0f * spacing);
+        } else {
+            dhdz = (heightAt(gc, gr + stride) - h) / spacing;
+        }
     } else if (row == n - 1) {
-        dhdz = (h - heightAt(gc, gr - stride)) / spacing;
+        if (edges != nullptr && edges->hasBottom) {
+            dhdz = (edges->bottom[lod][static_cast<std::size_t>(gc)] - heightAt(gc, gr - stride)) /
+                   (2.0f * spacing);
+        } else {
+            dhdz = (h - heightAt(gc, gr - stride)) / spacing;
+        }
     } else {
         dhdz = (heightAt(gc, gr + stride) - heightAt(gc, gr - stride)) / (2.0f * spacing);
     }
@@ -44,11 +65,12 @@ glm::vec3 CoarseVertexNormal(const TerrainTileData& tile, int col, int row, int 
     return length > 1.0e-6f ? normal / length : glm::vec3{0.0f, 1.0f, 0.0f};
 }
 
-MeshData BuildCoarseBase(const TerrainTileData& tile, int lodLevel) {
+MeshData BuildCoarseBase(const TerrainTileData& tile, int lodLevel, const CellCoord& gridOffset,
+                         const TerrainEdgeHeights* edges) {
     MeshData data;
     const int stride = TerrainLodStride(lodLevel);
     const int n = TerrainLodGridSize(lodLevel);
-    const glm::vec3 origin = CellOrigin(tile.cell);
+    const glm::vec3 origin = TileWorldOrigin(tile.cell, gridOffset);
     data.vertices.resize(static_cast<std::size_t>(n) * static_cast<std::size_t>(n));
     for (int row = 0; row < n; ++row) {
         for (int col = 0; col < n; ++col) {
@@ -65,7 +87,7 @@ MeshData BuildCoarseBase(const TerrainTileData& tile, int lodLevel) {
                 glm::vec3{origin.x + static_cast<float>(gc) * kTerrainVertexPitch,
                           tile.heights[heightIndex],
                           origin.z + static_cast<float>(gr) * kTerrainVertexPitch};
-            vertex.normal = CoarseVertexNormal(tile, col, row, n, stride);
+            vertex.normal = CoarseVertexNormal(tile, col, row, n, stride, edges);
             vertex.uv = glm::vec2{static_cast<float>(gc) / static_cast<float>(kTerrainCellQuads),
                                   static_cast<float>(gr) / static_cast<float>(kTerrainCellQuads)};
             vertex.weights = glm::u8vec4{
@@ -119,26 +141,23 @@ void AppendSkirt(const TerrainTileData& /*tile*/, int lodLevel, float skirtDepth
         default: return static_cast<u32>(i * n + (n - 1)); // col n-1 (+X)
         }
     };
-    const auto outwardFor = [](int side) noexcept -> glm::vec3 {
-        switch (side) {
-        case 0: return glm::vec3{0.0f, 0.0f, -1.0f};
-        case 1: return glm::vec3{0.0f, 0.0f, 1.0f};
-        case 2: return glm::vec3{-1.0f, 0.0f, 0.0f};
-        default: return glm::vec3{1.0f, 0.0f, 0.0f};
-        }
-    };
 
     for (int side = 0; side < 4; ++side) {
         if ((sides & (1u << side)) == 0u) {
             continue;
         }
         const u32 bottomBase = static_cast<u32>(data.vertices.size());
-        const glm::vec3 outward = outwardFor(side);
         for (int i = 0; i < n; ++i) {
             const MeshVertex& top = data.vertices[topIndexFor(side, i)];
             MeshVertex bottom = top;
             bottom.position.y = top.position.y - skirtDepth;
-            bottom.normal = outward;
+            // 裙边法线取上边缘表面法线的**反向**（朝下）+ 绕序改为**朝内**：
+            //   - 从地形内部/下方看（正面）：法线朝下 → 不吃太阳直射光 → 与底面同暗。
+            //     （旧实现绕序朝外 + 法线朝上/水平：相邻 tile 双裙边共面重叠 z-fighting，
+            //      且正面一侧不翻转、法线朝上正对太阳 → 亮黄虚线，随 LOD 级差跑动。）
+            //   - 从外侧看（反面）：翻转后法线朝上 → 与顶面同亮，遮挡裂缝处观感自然。
+            //   两侧 tile 的裙边两面着色一致后，共面重叠的 z-fighting 也不再可见。
+            bottom.normal = -top.normal;
             data.vertices.push_back(bottom);
         }
         const bool templateA = (side == 0 || side == 3);
@@ -148,19 +167,20 @@ void AppendSkirt(const TerrainTileData& /*tile*/, int lodLevel, float skirtDepth
             const u32 b0 = bottomBase + static_cast<u32>(i);
             const u32 b1 = bottomBase + static_cast<u32>(i + 1);
             if (templateA) {
+                // 朝内绕序（每个三角形相对旧实现逆序）。
+                data.indices.push_back(b0);
+                data.indices.push_back(t1);
                 data.indices.push_back(t0);
-                data.indices.push_back(t1);
                 data.indices.push_back(b0);
-                data.indices.push_back(t1);
                 data.indices.push_back(b1);
-                data.indices.push_back(b0);
+                data.indices.push_back(t1);
             } else {
+                data.indices.push_back(t1);
+                data.indices.push_back(b0);
                 data.indices.push_back(t0);
-                data.indices.push_back(b0);
-                data.indices.push_back(t1);
-                data.indices.push_back(t1);
-                data.indices.push_back(b0);
                 data.indices.push_back(b1);
+                data.indices.push_back(b0);
+                data.indices.push_back(t1);
             }
         }
     }
@@ -216,9 +236,16 @@ int TerrainLodForCamera(const CellCoord& cell, const glm::vec3& cameraPos,
     return TerrainLodForCell(cell, WorldToCell(cameraPos), config);
 }
 
-MeshData BuildTerrainMesh(const TerrainTileData& tile, const TerrainMeshOptions& options) {
+MeshData BuildTerrainMesh(const TerrainTileData& tile, const TerrainMeshOptions& options,
+                          const CellCoord& gridOffset) {
     const int lodLevel = std::clamp(options.lodLevel, 0, kTerrainLodLevelCount - 1);
-    MeshData data = lodLevel == 0 ? MakeTerrainTileMeshData(tile) : BuildCoarseBase(tile, lodLevel);
+    const TerrainEdgeHeights* edges =
+        (options.edges.hasLeft || options.edges.hasRight || options.edges.hasTop ||
+         options.edges.hasBottom)
+            ? &options.edges
+            : nullptr;
+    MeshData data = lodLevel == 0 ? MakeTerrainTileMeshData(tile, gridOffset, edges)
+                                  : BuildCoarseBase(tile, lodLevel, gridOffset, edges);
     if (options.includeSkirt) {
         AppendSkirt(tile, lodLevel, SanitizeSkirtDepth(options.skirtDepth), options.skirtSides,
                     data);
@@ -226,9 +253,10 @@ MeshData BuildTerrainMesh(const TerrainTileData& tile, const TerrainMeshOptions&
     return data;
 }
 
-TerrainCollisionMesh BuildTerrainCollisionMesh(const TerrainTileData& tile) {
+TerrainCollisionMesh BuildTerrainCollisionMesh(const TerrainTileData& tile,
+                                               const CellCoord& gridOffset) {
     TerrainCollisionMesh mesh;
-    const glm::vec3 origin = CellOrigin(tile.cell);
+    const glm::vec3 origin = TileWorldOrigin(tile.cell, gridOffset);
     mesh.vertices.resize(kTerrainTileVertices);
     for (int row = 0; row < kTerrainTileGrid; ++row) {
         for (int col = 0; col < kTerrainTileGrid; ++col) {

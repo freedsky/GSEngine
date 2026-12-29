@@ -9,6 +9,7 @@
 #include "framework/Entity.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/Terrain/Terrain.h"
 #include "framework/Transform.h"
 #include "framework/gui/UISystem.h"
 
@@ -209,6 +210,43 @@ void TransformCommand::Undo() {
 }
 
 void TransformCommand::Redo() {
+    Apply(m_After);
+}
+
+// ---- TerrainMoveCommand -----------------------------------------------------
+
+TerrainMoveCommand::TerrainMoveCommand(gs::Scene& scene, EntityId entity, CellCoord beforeOffset,
+                                       CellCoord afterOffset, std::string displayName)
+    : m_Scene(&scene),
+      m_EntityUid(ResolveCommandUid(scene, entity)),
+      m_Before(beforeOffset),
+      m_After(afterOffset),
+      m_Name(std::move(displayName)) {}
+
+void TerrainMoveCommand::Apply(const CellCoord& offset) {
+    if (m_Scene == nullptr) {
+        return;
+    }
+    gs::Entity* entity = m_Scene->FindByUid(m_EntityUid);
+    if (entity == nullptr) {
+        return;
+    }
+    gs::Terrain* terrain = entity->Get<gs::Terrain>();
+    if (terrain == nullptr) {
+        return;
+    }
+    terrain->gridOffset = offset;
+    entity->transform.SetLocalPosition(gs::TerrainPositionFromOffset(offset));
+    entity->transform.SetLocalRotation(glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+    entity->transform.SetLocalScale(glm::vec3{1.0f, 1.0f, 1.0f});
+    m_Scene->RefreshTransforms();
+}
+
+void TerrainMoveCommand::Undo() {
+    Apply(m_Before);
+}
+
+void TerrainMoveCommand::Redo() {
     Apply(m_After);
 }
 

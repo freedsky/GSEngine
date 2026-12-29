@@ -13,6 +13,7 @@
 
 #include "core/Log.h"
 #include "editor/core/UndoStack.h"
+#include "framework/Terrain/TerrainDataAsset.h"
 #include "framework/Terrain/TerrainSystem.h"
 #include "framework/World/WorldHost.h"
 
@@ -176,8 +177,14 @@ public:
     };
 
     TerrainBrushCommand(WorldHost* host, TerrainSystem* terrain, std::vector<TileChange> changes,
-                        std::string name)
-        : host_(host), terrain_(terrain), changes_(std::move(changes)), name_(std::move(name)) {}
+                        std::string name, EntityId terrainEntity = {})
+        : host_(host), terrain_(terrain), changes_(std::move(changes)), name_(std::move(name)),
+          terrainEntity_(terrainEntity) {
+        // 记录地形实体 uid：场景结构撤销/整场重载后实体 id 会重排，按 uid 解析回目标地形。
+        if (terrain_ != nullptr && !terrainEntity.IsNull()) {
+            terrainEntityUid_ = terrain_->TerrainEntityUid(terrainEntity);
+        }
+    }
 
     void Undo() override { Apply(true); }
     void Redo() override { Apply(false); }
@@ -185,6 +192,48 @@ public:
 
 private:
     void Apply(bool undo) {
+        if (host_ == nullptr && terrain_ != nullptr) {
+            // 结构重载后按 uid 解析回地形实体；解析不到时退回记录 id / 活动地形。
+            EntityId entity = terrainEntity_;
+            if (terrainEntityUid_ != 0) {
+                if (const EntityId byUid = terrain_->TerrainEntityByUid(terrainEntityUid_);
+                    !byUid.IsNull()) {
+                    entity = byUid;
+                }
+            }
+            if (entity.IsNull()) {
+                entity = terrain_->ActiveTerrainEntity();
+            }
+            // AssetOf 懒补建绑定（不依赖本帧 UpdateComponent 是否已扫描）；资产 Tile 懒读文件，
+            // 因此 tile 未被驻留缓存也能恢复。
+            TerrainDataAsset* asset = entity.IsNull() ? nullptr : terrain_->AssetOf(entity);
+            if (asset == nullptr) {
+                GS_LOG_WARN("地形编辑: {}时未找到地形资产（实体 {}），跳过 {} 个 tile 的恢复",
+                            undo ? "撤销" : "重做", entity.IsNull() ? "空" : std::to_string(entity.index),
+                            changes_.size());
+                return;
+            }
+            for (const TileChange& change : changes_) {
+                const TerrainTileData* current = asset->IsInRange(change.coord)
+                                                     ? asset->Tile(change.coord)
+                                                     : nullptr;
+                if (current == nullptr) {
+                    GS_LOG_WARN("地形编辑: {}时 cell ({},{}) 数据不可读，跳过该 tile 的恢复",
+                                undo ? "撤销" : "重做", change.coord.x, change.coord.y);
+                    continue;
+                }
+                TerrainTileData tile = *current;
+                tile.heights = undo ? change.before : change.after;
+                tile.weights = undo ? change.beforeWeights : change.afterWeights;
+                tile.layerCount = undo ? change.beforeLayerCount : change.afterLayerCount;
+                tile.layers = undo ? change.beforeLayers : change.afterLayers;
+                if (!terrain_->WriteTile(entity, change.coord, tile, true)) {
+                    GS_LOG_WARN("地形编辑: {}时 cell ({},{}) 写入失败", undo ? "撤销" : "重做",
+                                change.coord.x, change.coord.y);
+                }
+            }
+            return;
+        }
         if (host_ == nullptr) {
             return;
         }
@@ -209,6 +258,8 @@ private:
 
     WorldHost* host_ = nullptr;
     TerrainSystem* terrain_ = nullptr;
+    EntityId terrainEntity_{};
+    u64 terrainEntityUid_ = 0;
     std::vector<TileChange> changes_;
     std::string name_;
 };
@@ -243,6 +294,101 @@ struct TerrainEdit::Impl {
     float previewTimer = 0.0f;
     bool previewInvalidated = false;
 
+    // R2：当前笔刷上下文（curHost 非空 = 旧 WorldHost 通道；否则走 TerrainSystem 指定地形实体）
+    WorldHost* curHost = nullptr;
+    TerrainSystem* curSystem = nullptr;
+    EntityId curTerrainEntity{};     // 选区/活动地形（未显式指定实体时的回退）
+    EntityId strokeTerrainEntity{};  // 进行中 stroke 的目标地形实体（从按下到提交/取消不变）
+
+    [[nodiscard]] EntityId TargetOf(const TerrainRayHit& hit) const noexcept {
+        return hit.terrainEntity.IsNull() ? curTerrainEntity : hit.terrainEntity;
+    }
+
+    [[nodiscard]] const TerrainTileData* TileOf(EntityId terrain, const CellCoord& coord) const {
+        if (curHost != nullptr) {
+            return curHost->TerrainOf(coord);
+        }
+        return curSystem != nullptr ? curSystem->TileFor(terrain, coord) : nullptr;
+    }
+    bool SetTileData(EntityId terrain, const CellCoord& coord, TerrainTileData tile,
+                     bool markDirty) {
+        if (curHost != nullptr) {
+            return curHost->SetTerrainTileData(coord, std::move(tile), markDirty);
+        }
+        if (curSystem == nullptr) {
+            return false;
+        }
+        TerrainTileData* dst = curSystem->EditTileFor(terrain, coord);
+        if (dst == nullptr) {
+            return false;
+        }
+        *dst = std::move(tile);
+        if (markDirty) {
+            curSystem->MarkTileDirtyFor(terrain, coord);
+        }
+        return true;
+    }
+    void SetPins(const std::vector<CellCoord>& pins) {
+        if (curHost != nullptr) {
+            curHost->SetTerrainStrokePins(pins);
+        } else if (curSystem != nullptr) {
+            curSystem->SetStrokePins(pins);
+        }
+    }
+    void MarkDirty(EntityId terrain, const CellCoord& coord) {
+        if (curHost != nullptr) {
+            curHost->MarkTerrainDirty(coord);
+        } else if (curSystem != nullptr) {
+            curSystem->MarkTileDirtyFor(terrain, coord);
+        }
+    }
+    void Invalidate(EntityId terrain, const CellCoord& coord) {
+        if (curSystem == nullptr) {
+            return;
+        }
+        if (curHost != nullptr) {
+            curSystem->Invalidate(coord);
+            return;
+        }
+        const Terrain* component = curSystem->TerrainFor(terrain);
+        if (component != nullptr) {
+            curSystem->Invalidate(OffsetCell(coord, component->gridOffset));
+        }
+    }
+    bool Raycast(const glm::vec3& origin, const glm::vec3& dir, TerrainRayHit& out) const {
+        if (curHost != nullptr) {
+            return TerrainEdit::RaycastTerrain(*curHost, origin, dir, out);
+        }
+        out = TerrainRayHit{};
+        if (curSystem == nullptr) {
+            return false;
+        }
+        gs::TerrainRayHit raw;
+        if (!curSystem->Raycast(origin, dir, raw)) {
+            return false;
+        }
+        out.hit = raw.hit;
+        out.point = raw.point;
+        out.cell = raw.cell;
+        out.height = raw.height;
+        out.terrainEntity = raw.terrainEntity;
+        out.worldCell = raw.worldCell;
+        return true;
+    }
+    void Gather(EntityId terrain, float cx, float cz, float radius,
+                std::vector<CellCoord>& outCells, std::vector<CellCoord>& outMissing) const {
+        if (curHost != nullptr) {
+            TerrainEdit::GatherBrushCells(*curHost, cx, cz, radius, outCells, outMissing);
+            return;
+        }
+        if (curSystem == nullptr || terrain.IsNull()) {
+            outCells.clear();
+            outMissing.clear();
+            return;
+        }
+        curSystem->GatherBrushCellsFor(terrain, cx, cz, radius, outCells, outMissing);
+    }
+
     [[nodiscard]] StrokeCell* FindStrokeCell(const CellCoord& coord) noexcept {
         for (StrokeCell& sc : strokeCells) {
             if (sc.coord == coord) {
@@ -256,6 +402,7 @@ struct TerrainEdit::Impl {
         stroking = false;
         strokeCells.clear();
         strokePins.clear();
+        strokeTerrainEntity = EntityId{};
         previewTimer = 0.0f;
         previewInvalidated = false;
     }
@@ -389,6 +536,34 @@ void TerrainEdit::GatherBrushCells(const WorldHost& host, float centerX, float c
     std::sort(outMissing.begin(), outMissing.end());
 }
 
+bool TerrainEdit::RaycastTerrain(TerrainSystem& terrain, const glm::vec3& origin,
+                                 const glm::vec3& dir, TerrainRayHit& out) {
+    out = TerrainRayHit{};
+    gs::TerrainRayHit raw;
+    if (!terrain.Raycast(origin, dir, raw)) {
+        return false;
+    }
+    out.hit = raw.hit;
+    out.point = raw.point;
+    out.cell = raw.cell;
+    out.height = raw.height;
+    out.terrainEntity = raw.terrainEntity;
+    out.worldCell = raw.worldCell;
+    return true;
+}
+
+void TerrainEdit::GatherBrushCells(TerrainSystem& terrain, float centerX, float centerZ,
+                                   float radius, std::vector<CellCoord>& outCells,
+                                   std::vector<CellCoord>& outMissing) {
+    terrain.GatherBrushCells(centerX, centerZ, radius, outCells, outMissing);
+}
+
+void TerrainEdit::GatherBrushCells(TerrainSystem& terrain, EntityId terrainEntity, float centerX,
+                                   float centerZ, float radius, std::vector<CellCoord>& outCells,
+                                   std::vector<CellCoord>& outMissing) {
+    terrain.GatherBrushCellsFor(terrainEntity, centerX, centerZ, radius, outCells, outMissing);
+}
+
 void TerrainEdit::SetEnabled(bool enabled) noexcept {
     m_Impl->enabled = enabled;
     if (!enabled && !m_Impl->stroking) {
@@ -406,8 +581,24 @@ void TerrainEdit::SetConfig(const TerrainEditConfig& config) {
 }
 const TerrainEditConfig& TerrainEdit::Config() const noexcept { return m_Impl->config; }
 
-bool TerrainEdit::BeginStroke(WorldHost& host, TerrainSystem* /*terrain*/,
+bool TerrainEdit::BeginStroke(WorldHost& host, TerrainSystem* terrain,
                               const TerrainRayHit& hit) {
+    Impl& d = *m_Impl;
+    d.curHost = (terrain != nullptr && terrain->IsComponentMode()) ? nullptr : &host;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    return BeginStrokeInternal(hit);
+}
+
+bool TerrainEdit::BeginStroke(TerrainSystem* terrain, const TerrainRayHit& hit) {
+    Impl& d = *m_Impl;
+    d.curHost = nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    return BeginStrokeInternal(hit);
+}
+
+bool TerrainEdit::BeginStrokeInternal(const TerrainRayHit& hit) {
     Impl& d = *m_Impl;
     if (d.stroking || !hit.hit) {
         return false;
@@ -415,9 +606,15 @@ bool TerrainEdit::BeginStroke(WorldHost& host, TerrainSystem* /*terrain*/,
     if (!std::isfinite(hit.point.x) || !std::isfinite(hit.point.z)) {
         return false;
     }
+    const EntityId terrain = d.TargetOf(hit);
+    if (d.curHost == nullptr && terrain.IsNull()) {
+        d.available = false;
+        d.reason = "未找到可编辑地形";
+        return false;
+    }
     std::vector<CellCoord> coverage;
     std::vector<CellCoord> missing;
-    GatherBrushCells(host, hit.point.x, hit.point.z, d.config.radius, coverage, missing);
+    d.Gather(terrain, hit.point.x, hit.point.z, d.config.radius, coverage, missing);
     if (!missing.empty()) {
         d.coverage = std::move(coverage);
         d.missing = std::move(missing);
@@ -433,7 +630,7 @@ bool TerrainEdit::BeginStroke(WorldHost& host, TerrainSystem* /*terrain*/,
     std::vector<Impl::StrokeCell> snapshots;
     snapshots.reserve(coverage.size());
     for (const CellCoord& coord : coverage) {
-        const TerrainTileData* tile = host.TerrainOf(coord);
+        const TerrainTileData* tile = d.TileOf(terrain, coord);
         if (tile == nullptr) {
             d.available = false;
             d.reason = std::format("覆盖不足：cell ({}, {}) 未驻留", coord.x, coord.y);
@@ -447,6 +644,7 @@ bool TerrainEdit::BeginStroke(WorldHost& host, TerrainSystem* /*terrain*/,
         cell.beforeLayerCount = tile->layerCount;
         snapshots.push_back(cell);
     }
+    d.strokeTerrainEntity = terrain;
     d.stroking = true;
     d.strokeBrush = d.config.brush;
     d.strokeLayer = std::clamp(d.config.layerIndex, 0, 3);
@@ -469,15 +667,31 @@ bool TerrainEdit::BeginStroke(WorldHost& host, TerrainSystem* /*terrain*/,
     d.missing.clear();
     d.available = true;
     d.reason.clear();
-    host.SetTerrainStrokePins(d.strokePins);
+    d.SetPins(d.strokePins);
     GS_LOG_INFO("地形编辑: 开始{}笔刷（中心 ({:.2f},{:.2f}) 半径 {:.2f} 强度 {:.2f}，覆盖 {} cell）",
                 TerrainBrushTypeName(d.strokeBrush), hit.point.x, hit.point.z, d.strokeRadius,
                 d.strokeStrength, d.strokePins.size());
     return true;
 }
 
-bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const TerrainRayHit& hit,
-                              float dt) {
+bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain,
+                              const TerrainRayHit& hit, float dt) {
+    Impl& d = *m_Impl;
+    d.curHost = (terrain != nullptr && terrain->IsComponentMode()) ? nullptr : &host;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    return ApplyStrokeInternal(hit, dt);
+}
+
+bool TerrainEdit::ApplyStroke(TerrainSystem* terrain, const TerrainRayHit& hit, float dt) {
+    Impl& d = *m_Impl;
+    d.curHost = nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    return ApplyStrokeInternal(hit, dt);
+}
+
+bool TerrainEdit::ApplyStrokeInternal(const TerrainRayHit& hit, float dt) {
     Impl& d = *m_Impl;
     if (!d.stroking) {
         return false;
@@ -488,9 +702,10 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
     }
     const float centerX = hit.point.x;
     const float centerZ = hit.point.z;
+    const EntityId terrain = d.strokeTerrainEntity;
     std::vector<CellCoord> coverage;
     std::vector<CellCoord> missing;
-    GatherBrushCells(host, centerX, centerZ, d.strokeRadius, coverage, missing);
+    d.Gather(terrain, centerX, centerZ, d.strokeRadius, coverage, missing);
     if (!missing.empty()) {
         d.coverage = std::move(coverage);
         d.missing = std::move(missing);
@@ -508,7 +723,7 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
         if (d.FindStrokeCell(coord) != nullptr) {
             continue;
         }
-        const TerrainTileData* tile = host.TerrainOf(coord);
+        const TerrainTileData* tile = d.TileOf(terrain, coord);
         if (tile == nullptr) {
             d.available = false;
             d.reason = std::format("覆盖不足：cell ({}, {}) 未驻留", coord.x, coord.y);
@@ -532,7 +747,7 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
         for (const Impl::StrokeCell& sc : d.strokeCells) {
             d.strokePins.push_back(sc.coord);
         }
-        host.SetTerrainStrokePins(d.strokePins);
+        d.SetPins(d.strokePins);
     }
     d.coverage = coverage;
     d.missing.clear();
@@ -543,14 +758,14 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
     std::unordered_map<CellCoord, TerrainTileData, CellCoordHash> stepTiles;
     stepTiles.reserve(coverage.size() * 2u + 1u);
     for (const CellCoord& coord : coverage) {
-        const TerrainTileData* tile = host.TerrainOf(coord);
+        const TerrainTileData* tile = d.TileOf(terrain, coord);
         if (tile == nullptr) {
             return false;
         }
         stepTiles.emplace(coord, *tile);
     }
 
-    auto neighborHeight = [&host, &stepTiles](int gx, int gy, float fallback) -> float {
+    auto neighborHeight = [&d, &stepTiles, terrain](int gx, int gy, float fallback) -> float {
         const CellCoord cell{FloorDiv(gx, kTerrainCellQuads), FloorDiv(gy, kTerrainCellQuads)};
         const int col = gx - cell.x * kTerrainCellQuads;
         const int row = gy - cell.y * kTerrainCellQuads;
@@ -559,13 +774,22 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
         if (const auto it = stepTiles.find(cell); it != stepTiles.end()) {
             return it->second.heights[index];
         }
-        if (const TerrainTileData* tile = host.TerrainOf(cell)) {
+        if (const TerrainTileData* tile = d.TileOf(terrain, cell)) {
             return tile->heights[index];
         }
         return fallback;
     };
 
     const float radiusSq = d.strokeRadius * d.strokeRadius;
+    // 组件模式：资产网格顶点 (gx,gy) 对应世界网格 (gx+offGX, gy+offGY)；旧通道 offset 恒为 0。
+    int offGX = 0;
+    int offGY = 0;
+    if (d.curHost == nullptr && d.curSystem != nullptr) {
+        if (const Terrain* component = d.curSystem->TerrainFor(terrain); component != nullptr) {
+            offGX = component->gridOffset.x * kTerrainCellQuads;
+            offGY = component->gridOffset.y * kTerrainCellQuads;
+        }
+    }
     std::unordered_set<u64> seen;
     std::unordered_map<u64, float> newHeights;
     std::unordered_map<u64, std::array<u8, 4>> newWeights;
@@ -581,8 +805,8 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
                 if (!seen.insert(key).second) {
                     continue;
                 }
-                const float vx = static_cast<float>(gx) * kTerrainVertexPitch;
-                const float vz = static_cast<float>(gy) * kTerrainVertexPitch;
+                const float vx = static_cast<float>(gx + offGX) * kTerrainVertexPitch;
+                const float vz = static_cast<float>(gy + offGY) * kTerrainVertexPitch;
                 const float dx = vx - centerX;
                 const float dz = vz - centerZ;
                 if (!(dx * dx + dz * dz <= radiusSq)) {
@@ -721,14 +945,14 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
         if (!tileChanged) {
             continue;
         }
-        (void)host.SetTerrainTileData(coord, std::move(tile), false);
+        (void)d.SetTileData(terrain, coord, std::move(tile), false);
         changedAny = true;
     }
     if (changedAny) {
         d.previewTimer += dt;
-        if (terrain != nullptr && d.previewTimer >= kPreviewInvalidateInterval) {
+        if (d.curSystem != nullptr && d.previewTimer >= kPreviewInvalidateInterval) {
             for (const Impl::StrokeCell& sc : d.strokeCells) {
-                terrain->Invalidate(sc.coord);
+                d.Invalidate(terrain, sc.coord);
             }
             d.previewTimer = 0.0f;
             d.previewInvalidated = true;
@@ -739,13 +963,30 @@ bool TerrainEdit::ApplyStroke(WorldHost& host, TerrainSystem* terrain, const Ter
 
 bool TerrainEdit::EndStroke(WorldHost& host, TerrainSystem* terrain, UndoStack* undo) {
     Impl& d = *m_Impl;
+    d.curHost = (terrain != nullptr && terrain->IsComponentMode()) ? nullptr : &host;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    return EndStrokeInternal(undo);
+}
+
+bool TerrainEdit::EndStroke(TerrainSystem* terrain, UndoStack* undo) {
+    Impl& d = *m_Impl;
+    d.curHost = nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    return EndStrokeInternal(undo);
+}
+
+bool TerrainEdit::EndStrokeInternal(UndoStack* undo) {
+    Impl& d = *m_Impl;
     if (!d.stroking) {
         return false;
     }
     std::vector<TerrainBrushCommand::TileChange> changes;
     std::vector<CellCoord> changedCoords;
+    const EntityId terrain = d.strokeTerrainEntity;
     for (const Impl::StrokeCell& sc : d.strokeCells) {
-        const TerrainTileData* current = host.TerrainOf(sc.coord);
+        const TerrainTileData* current = d.TileOf(terrain, sc.coord);
         if (current == nullptr) {
             continue;
         }
@@ -773,27 +1014,28 @@ bool TerrainEdit::EndStroke(WorldHost& host, TerrainSystem* terrain, UndoStack* 
     if (!changes.empty()) {
         const std::string name = std::string("地形") + TerrainBrushTypeName(d.strokeBrush);
         if (undo != nullptr) {
-            undo->Push(std::make_unique<TerrainBrushCommand>(&host, terrain, std::move(changes), name));
+            undo->Push(std::make_unique<TerrainBrushCommand>(
+                d.curHost, d.curSystem, std::move(changes), name, terrain));
         }
         for (const CellCoord& coord : changedCoords) {
-            host.MarkTerrainDirty(coord);
+            d.MarkDirty(terrain, coord);
         }
         GS_LOG_INFO("地形编辑: 提交{}笔刷（{} cell{}）", name, changedCoords.size(),
                     undo != nullptr ? std::format("，撤销栈深度 {}", undo->UndoDepth()) : std::string{});
     }
-    if (terrain != nullptr) {
+    if (d.curSystem != nullptr) {
         if (d.previewInvalidated) {
             // 预览期可能已重建为中间态网格：即使净变化回退为 0，也要让全部预览 cell 重建。
             for (const Impl::StrokeCell& sc : d.strokeCells) {
-                terrain->Invalidate(sc.coord);
+                d.Invalidate(terrain, sc.coord);
             }
         } else {
             for (const CellCoord& coord : changedCoords) {
-                terrain->Invalidate(coord);
+                d.Invalidate(terrain, coord);
             }
         }
     }
-    host.SetTerrainStrokePins({});
+    d.SetPins({});
     const bool committed = !changedCoords.empty();
     d.ClearStrokeRuntime();
     return committed;
@@ -801,13 +1043,32 @@ bool TerrainEdit::EndStroke(WorldHost& host, TerrainSystem* terrain, UndoStack* 
 
 void TerrainEdit::CancelStroke(WorldHost* host, TerrainSystem* terrain) {
     Impl& d = *m_Impl;
+    d.curHost = (host != nullptr && (terrain == nullptr || !terrain->IsComponentMode()))
+                    ? host
+                    : nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    CancelStrokeInternal();
+}
+
+void TerrainEdit::CancelStroke(TerrainSystem* terrain) {
+    Impl& d = *m_Impl;
+    d.curHost = nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    CancelStrokeInternal();
+}
+
+void TerrainEdit::CancelStrokeInternal() {
+    Impl& d = *m_Impl;
     if (!d.stroking) {
         return;
     }
     std::vector<CellCoord> restored;
-    if (host != nullptr) {
+    const EntityId terrain = d.strokeTerrainEntity;
+    if (d.curHost != nullptr || d.curSystem != nullptr) {
         for (const Impl::StrokeCell& sc : d.strokeCells) {
-            const TerrainTileData* current = host->TerrainOf(sc.coord);
+            const TerrainTileData* current = d.TileOf(terrain, sc.coord);
             if (current == nullptr) {
                 continue;
             }
@@ -816,15 +1077,15 @@ void TerrainEdit::CancelStroke(WorldHost* host, TerrainSystem* terrain) {
             tile.weights = sc.beforeWeights;
             tile.layers = sc.beforeLayers;
             tile.layerCount = sc.beforeLayerCount;
-            (void)host->SetTerrainTileData(sc.coord, std::move(tile), false);
+            (void)d.SetTileData(terrain, sc.coord, std::move(tile), false);
             restored.push_back(sc.coord);
         }
-        if (terrain != nullptr && d.previewInvalidated) {
+        if (d.curSystem != nullptr && d.previewInvalidated) {
             for (const Impl::StrokeCell& sc : d.strokeCells) {
-                terrain->Invalidate(sc.coord);
+                d.Invalidate(terrain, sc.coord);
             }
         }
-        host->SetTerrainStrokePins({});
+        d.SetPins({});
     }
     GS_LOG_INFO("地形编辑: 取消{}笔刷（恢复 {} cell）", TerrainBrushTypeName(d.strokeBrush),
                 restored.size());
@@ -849,52 +1110,90 @@ void TerrainEdit::ResetRuntime() {
 void TerrainEdit::Update(WorldHost* host, TerrainSystem* terrain, UndoStack* undo,
                          const TerrainEditInput& input) {
     Impl& d = *m_Impl;
+    d.curHost = (host != nullptr && (terrain == nullptr || !terrain->IsComponentMode()))
+                    ? host
+                    : nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    UpdateInternal(undo, input);
+}
+
+void TerrainEdit::Update(TerrainSystem* terrain, UndoStack* undo, const TerrainEditInput& input) {
+    Impl& d = *m_Impl;
+    d.curHost = nullptr;
+    d.curSystem = terrain;
+    d.curTerrainEntity = terrain != nullptr ? terrain->ActiveTerrainEntity() : EntityId{};
+    UpdateInternal(undo, input);
+}
+
+void TerrainEdit::UpdateInternal(UndoStack* undo, const TerrainEditInput& input) {
+    Impl& d = *m_Impl;
     d.available = false;
     d.reason.clear();
     d.hover = TerrainRayHit{};
     d.coverage.clear();
     d.missing.clear();
 
+    const bool contextReady =
+        d.curHost != nullptr
+            ? d.curHost->IsOpen()
+            : (d.curSystem != nullptr &&
+               (d.curSystem->ActiveTerrain() != nullptr || d.curSystem->TerrainCount() > 0));
     if (!d.enabled) {
         if (d.stroking) {
-            CancelStroke(host, terrain);
+            CancelStrokeInternal();
         }
         return;
     }
-    if (!input.worldMode || host == nullptr || !host->IsOpen()) {
-        d.reason = "未进入世界模式";
+    if (!input.worldMode) {
+        d.reason = "请选中带 Terrain 组件的实体";
         if (d.stroking) {
-            CancelStroke(host, terrain);
+            CancelStrokeInternal();
+        }
+        return;
+    }
+    if (!contextReady) {
+        d.reason = "未绑定可编辑地形";
+        if (d.stroking) {
+            CancelStrokeInternal();
         }
         return;
     }
     if (!input.editable) {
         d.reason = "播放中不可雕刻";
         if (d.stroking) {
-            CancelStroke(host, terrain);
+            CancelStrokeInternal();
         }
         return;
     }
     if (!input.view3D) {
         d.reason = "地形雕刻需切换到 3D 视图";
         if (d.stroking) {
-            CancelStroke(host, terrain);
+            CancelStrokeInternal();
         }
         return;
     }
 
     if (input.pointerInView && input.hasRay) {
         TerrainRayHit hit;
-        if (RaycastTerrain(*host, input.rayOrigin, input.rayDir, hit)) {
-            d.hover = hit;
-            GatherBrushCells(*host, hit.point.x, hit.point.z, d.config.radius, d.coverage,
-                             d.missing);
-            if (!d.missing.empty()) {
-                d.reason = MissingReason(d.missing);
-            } else if (d.coverage.empty()) {
-                d.reason = "笔刷范围内无地形顶点";
+        if (d.Raycast(input.rayOrigin, input.rayDir, hit)) {
+            // 多地形并存：笔刷以射线命中的地形实体为目标（不依赖当前选区/活动地形）。
+            const EntityId target = d.TargetOf(hit);
+            if (d.curHost == nullptr && target.IsNull()) {
+                d.reason = "未找到可编辑地形";
             } else {
-                d.available = true;
+                if (d.curHost == nullptr && hit.terrainEntity.IsNull()) {
+                    hit.terrainEntity = target;
+                }
+                d.hover = hit;
+                d.Gather(target, hit.point.x, hit.point.z, d.config.radius, d.coverage, d.missing);
+                if (!d.missing.empty()) {
+                    d.reason = MissingReason(d.missing);
+                } else if (d.coverage.empty()) {
+                    d.reason = "笔刷范围内无地形顶点";
+                } else {
+                    d.available = true;
+                }
             }
         } else {
             d.reason = "指针未命中已驻留地形";
@@ -908,25 +1207,25 @@ void TerrainEdit::Update(WorldHost* host, TerrainSystem* terrain, UndoStack* und
                          : 0.0f;
     if (d.stroking) {
         if (input.altHeld) {
-            CancelStroke(host, terrain);
+            CancelStrokeInternal();
             return;
         }
         if (!input.primaryDown) {
-            (void)EndStroke(*host, terrain, undo);
+            (void)EndStrokeInternal(undo);
             return;
         }
         if (d.hover.hit && d.available && dt > 0.0f) {
-            (void)ApplyStroke(*host, terrain, d.hover, dt);
+            (void)ApplyStrokeInternal(d.hover, dt);
         }
         return;
     }
     if (input.primaryPressed && !input.altHeld && d.available) {
-        if (BeginStroke(*host, terrain, d.hover)) {
+        if (BeginStrokeInternal(d.hover)) {
             if (dt > 0.0f) {
-                (void)ApplyStroke(*host, terrain, d.hover, dt);
+                (void)ApplyStrokeInternal(d.hover, dt);
             }
             if (!input.primaryDown) {
-                (void)EndStroke(*host, terrain, undo);
+                (void)EndStrokeInternal(undo);
             }
         }
     }

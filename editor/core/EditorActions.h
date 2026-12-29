@@ -66,6 +66,8 @@ bool HandleEditorShortcut(EditorContext& ctx, Key key, bool ctrl, bool shift);
 // 播放被禁止（play.IsRunning()）时，所有编辑类动作直接返回失败，不做任何修改。
 
 // ---- 文件 ----
+// R2.4：确保当前场景绑定组件模式 TerrainSystem（编辑器默认关流送：全 tile 驻留）。
+void EnsureTerrainSystem(EditorContext& ctx);
 // 打开场景（相对 assets/ 或绝对路径）。成功：清选中、清撤销栈、标记存档点。
 bool OpenScene(EditorContext& ctx, const std::string& path);
 // 重新加载当前路径。成功后的清理与 OpenScene 相同。
@@ -98,6 +100,12 @@ bool RedoAction(EditorContext& ctx);
 // ---- 实体（全部经撤销栈，返回新实体 id 的动作失败时返回空句柄）----
 EntityId CreateEmptyEntity(EditorContext& ctx);
 EntityId CreateSpriteEntity(EditorContext& ctx);
+
+// R2.4：创建地形实体（资产 + 场景 Terrain 组件），走撤销栈并选中新实体。
+// name 用作资产目录名 assets/terrains/<name>（已存在则失败，不覆盖）；宽/高为 tile 数
+// （1..64），初始高度为平地填充米数。返回新实体 ID（失败为空并写 statusError）。
+EntityId CreateTerrainEntity(EditorContext& ctx, const std::string& name, int tilesX, int tilesY,
+                             float fillHeight = 0.0f);
 
 // 3D 图元类型（M8.2）：经 Hierarchy「3D 对象」菜单触发，走撤销栈。
 enum class MeshEntityKind {

@@ -1302,6 +1302,29 @@ void TestTerrainLod(TestContext& t) {
         TT_CHECK(t, prefixExact);
         TT_CHECK(t, std::equal(legacy.indices.begin(), legacy.indices.end(),
                                withSkirt.indices.begin()));
+
+        // R2 验收修复：裙边底顶点法线继承上边缘表面法线（不再水平向外），
+        // 双面光照下背面裙边与表面明暗一致，消除"高光亮条"。
+        const int n0 = TerrainLodGridSize(0);
+        bool skirtNormalsInherited = true;
+        for (int side = 0; side < 4; ++side) {
+            for (int i = 0; i < n0; ++i) {
+                u32 topIndex = 0;
+                switch (side) {
+                case 0: topIndex = static_cast<u32>(i); break;
+                case 1: topIndex = static_cast<u32>((n0 - 1) * n0 + i); break;
+                case 2: topIndex = static_cast<u32>(i * n0); break;
+                default: topIndex = static_cast<u32>(i * n0 + (n0 - 1)); break;
+                }
+                const MeshVertex& bottomV = withSkirt.vertices[kTerrainTileVertices +
+                    static_cast<std::size_t>(side) * static_cast<std::size_t>(n0) + i];
+                const MeshVertex& topV = withSkirt.vertices[topIndex];
+                skirtNormalsInherited =
+                    skirtNormalsInherited && bottomV.position.y < topV.position.y - 0.5f &&
+                    glm::all(glm::epsilonEqual(bottomV.normal, -topV.normal, 1.0e-6f));
+            }
+        }
+        TT_CHECK(t, skirtNormalsInherited);
     }
 
     // 3) LOD1/2 抽稀顶点位置/UV/法线 + 平铺高度法线 + 线性坡法线。
@@ -1377,6 +1400,11 @@ void TestTerrainLod(TestContext& t) {
 
     // 4) skirt：每侧 n 个底部顶点（top 复用 base 边界）、位置/法线/UV/绕序。
     const float skirtDepth = 2.5f;
+    const glm::vec2 tileCenter{
+        CellOrigin(fixture.cell).x + 0.5f * static_cast<float>(kTerrainCellQuads) *
+                                          kTerrainVertexPitch,
+        CellOrigin(fixture.cell).z + 0.5f * static_cast<float>(kTerrainCellQuads) *
+                                          kTerrainVertexPitch};
     for (int lod = 0; lod < kTerrainLodLevelCount; ++lod) {
         const int n = TerrainLodGridSize(lod);
         const std::size_t baseV = TerrainLodBaseVertexCount(lod);
@@ -1397,10 +1425,6 @@ void TestTerrainLod(TestContext& t) {
         TT_CHECK(t, baseIndicesOk);
         bool bottomsOk = true;
         for (int side = 0; side < 4; ++side) {
-            const glm::vec3 outward = side == 0   ? glm::vec3{0.0f, 0.0f, -1.0f}
-                                      : side == 1 ? glm::vec3{0.0f, 0.0f, 1.0f}
-                                      : side == 2 ? glm::vec3{-1.0f, 0.0f, 0.0f}
-                                                  : glm::vec3{1.0f, 0.0f, 0.0f};
             for (int i = 0; i < n; ++i) {
                 const std::size_t topIndex =
                     side == 0   ? static_cast<std::size_t>(i)
@@ -1410,11 +1434,13 @@ void TestTerrainLod(TestContext& t) {
                 const MeshVertex& top = mesh.vertices[topIndex];
                 const MeshVertex& bottom =
                     mesh.vertices[baseV + static_cast<std::size_t>(side * n + i)];
+                // R2 验收修复：裙边法线继承上边缘表面法线（不再水平向外），
+                // 双面光照下背面裙边与表面明暗一致。
                 bottomsOk = bottomsOk && bottom.position.x == top.position.x &&
                             bottom.position.z == top.position.z &&
                             bottom.position.y == top.position.y - skirtDepth &&
                             EqualVec2Exact(bottom.uv, top.uv) &&
-                            EqualVec3Exact(bottom.normal, outward);
+                            EqualVec3Exact(bottom.normal, -top.normal);
             }
         }
         TT_CHECK(t, bottomsOk);
@@ -1425,14 +1451,17 @@ void TestTerrainLod(TestContext& t) {
             const MeshVertex& c = mesh.vertices[mesh.indices[i + 2]];
             const glm::vec3 faceNormal = glm::cross(b.position - a.position, c.position - a.position);
             glm::vec3 outward{0.0f, 0.0f, 0.0f};
-            if (mesh.indices[i] >= baseV) {
-                outward = a.normal;
-            } else if (mesh.indices[i + 1] >= baseV) {
-                outward = b.normal;
-            } else if (mesh.indices[i + 2] >= baseV) {
-                outward = c.normal;
+            if (mesh.indices[i] >= baseV || mesh.indices[i + 1] >= baseV ||
+                mesh.indices[i + 2] >= baseV) {
+                // 裙边三角形的法线是表面法线（不再朝外），改用几何外向：质心相对 tile 中心的 XZ 方向。
+                const glm::vec3 centroid = (a.position + b.position + c.position) / 3.0f;
+                const glm::vec2 fromCenter = glm::vec2{centroid.x, centroid.z} - tileCenter;
+                const float len = glm::length(fromCenter);
+                outward = len > 1.0e-6f ? glm::vec3{fromCenter.x / len, 0.0f, fromCenter.y / len}
+                                        : glm::vec3{0.0f, 1.0f, 0.0f};
             }
-            windingOk = windingOk && glm::dot(faceNormal, outward) > 0.0f;
+            // R2 第三轮：裙边绕序改朝内（从地形内部看为正面），面法线与几何外向相反。
+            windingOk = windingOk && glm::dot(faceNormal, outward) < 0.0f;
         }
         TT_CHECK(t, windingOk);
     }
@@ -1451,11 +1480,11 @@ void TestTerrainLod(TestContext& t) {
         TT_CHECK(t, partial.indices.size() ==
                            TerrainLodBaseIndexCount(1) + 2u * 6u * static_cast<std::size_t>(n - 1));
         TT_CHECK(t, EqualVec3Exact(partial.vertices[TerrainLodBaseVertexCount(1)].normal,
-                                   glm::vec3{0.0f, 0.0f, -1.0f}));
+                                   -partial.vertices[0].normal));
         TT_CHECK(t, EqualVec3Exact(partial.vertices[TerrainLodBaseVertexCount(1) +
                                                          static_cast<std::size_t>(n)]
                                        .normal,
-                                   glm::vec3{-1.0f, 0.0f, 0.0f}));
+                                   -partial.vertices[0].normal));
         opts.skirtSides = 0u;
         const MeshData none = BuildTerrainMesh(fixture, opts);
         TT_CHECK(t, none.vertices.size() == TerrainLodBaseVertexCount(1));
@@ -1545,7 +1574,7 @@ void TestTerrainLod(TestContext& t) {
                 meshA.vertices[aBaseV + static_cast<std::size_t>(3 * nA + i)];
             aEdgeSkirt = aEdgeSkirt && bottom.position.x == top.position.x &&
                          bottom.position.y == top.position.y - coverDepth &&
-                         bottom.normal == glm::vec3{1.0f, 0.0f, 0.0f};
+                         bottom.normal == -top.normal;
         }
         TT_CHECK(t, aEdgeSkirt);
         bool bEdgeSkirt = meshB.vertices.size() ==
@@ -1558,7 +1587,7 @@ void TestTerrainLod(TestContext& t) {
                 meshB.vertices[bBaseV + static_cast<std::size_t>(2 * nB + i)];
             bEdgeSkirt = bEdgeSkirt && bottom.position.x == top.position.x &&
                          bottom.position.y == top.position.y - coverDepth &&
-                         bottom.normal == glm::vec3{-1.0f, 0.0f, 0.0f};
+                         bottom.normal == -top.normal;
         }
         TT_CHECK(t, bEdgeSkirt);
         TT_CHECK(t, maxDiff <= coverDepth);

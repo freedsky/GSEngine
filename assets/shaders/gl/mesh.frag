@@ -153,6 +153,11 @@ float ComputeSunShadow(vec3 n, float ndl) {
 
 vec3 ComputeLighting(int flags) {
     vec3 n = normalize(v_Normal);
+    // R2 验收修复：双面渲染（FaceCull::None）下从背面看时翻转法线，
+    // 避免地形/薄片背面用正面法线受光产生黑线/阴影自遮蔽。
+    if (!gl_FrontFacing) {
+        n = -n;
+    }
     vec3 sum;
     if ((flags & 8) != 0) {
         vec3 sky = mix(u_AmbientSky[1].rgb, u_AmbientSky[0].rgb, clamp(n.y, 0.0, 1.0));
@@ -243,6 +248,9 @@ void main() {
     // 兼容默认光：与 M14 mesh.frag 表达式逐项一致（无光照组件的旧场景逐位回归）。
     if ((flags & 1) == 0) {
         vec3 normal = normalize(v_Normal);
+        if (!gl_FrontFacing) {
+            normal = -normal;
+        }
         const vec3 lightDir = normalize(vec3(0.45, 0.8, 0.35));   // 指向光源的方向（世界空间）
         float ndl = max(dot(normal, lightDir), 0.0);
         float light = 0.28 + 0.72 * ndl;                          // 环境光 + 漫反射

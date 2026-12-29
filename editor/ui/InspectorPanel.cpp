@@ -22,6 +22,7 @@
 #include "framework/Component.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
+#include "framework/Terrain/Terrain.h"
 
 namespace gs::editor {
 
@@ -39,6 +40,9 @@ void InspectorPanel::CancelTracking() {
     m_TrackTransform = false;
     m_TransformDeactivated = false;
     m_TrackTransformEntity = EntityId{};
+    m_TrackTransformTerrain = false;
+    m_TrackTransformBeforeOffset = CellCoord{};
+    m_TrackTransformLastOffset = CellCoord{};
 }
 
 void InspectorPanel::FlushComponentTracking(EditorContext& ctx) {
@@ -77,11 +81,25 @@ void InspectorPanel::FlushTransformTracking(EditorContext& ctx) {
     const EntityId entityId = m_TrackTransformEntity;
     const TransformValues before = m_TrackTransformBefore;
     const TransformValues after = m_TrackTransformLast;
+    const bool terrain = m_TrackTransformTerrain;
+    const CellCoord beforeOffset = m_TrackTransformBeforeOffset;
+    const CellCoord lastOffset = m_TrackTransformLastOffset;
     m_TrackTransform = false;
     m_TransformDeactivated = false;
     m_TrackTransformEntity = EntityId{};
+    m_TrackTransformTerrain = false;
+    m_TrackTransformBeforeOffset = CellCoord{};
+    m_TrackTransformLastOffset = CellCoord{};
 
     if (before == after || ctx.scene == nullptr || ctx.scene->Find(entityId) == nullptr) {
+        return;
+    }
+    if (terrain) {
+        if (beforeOffset != lastOffset) {
+            // gridOffset 变化由 TerrainSystem::Update 的绑定扫描自动检测（重建 chunk），无需手动失效。
+            ctx.undo.Push(std::make_unique<TerrainMoveCommand>(*ctx.scene, entityId, beforeOffset,
+                                                               lastOffset, "移动地形"));
+        }
         return;
     }
     ctx.undo.Push(std::make_unique<TransformCommand>(*ctx.scene, entityId, before, after));
@@ -152,6 +170,10 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
     }
 
     gs::Transform& transform = entity.transform;
+    gs::Terrain* terrainComp = entity.Get<gs::Terrain>();
+    const bool isTerrain = terrainComp != nullptr;
+    const CellCoord beforeOffset =
+        isTerrain ? terrainComp->gridOffset : CellCoord{};
     ImGui::SeparatorText("Transform");
 
     const TransformValues pre = TransformValues::Capture(transform);
@@ -164,14 +186,32 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
     float position[3] = {transform.GetLocalPosition().x, transform.GetLocalPosition().y,
                          transform.GetLocalPosition().z};
     if (widgets::DragFloat3Row("位置", position, 1.0f, 0.0f, 0.0f, "%.1f") && editable) {
-        transform.SetLocalPosition(glm::vec3{position[0], position[1], position[2]});
+        if (isTerrain) {
+            // R2-H：地形只允许 16 m 网格平移 → gridOffset；Y 恒 0、旋转/缩放锁定。
+            const CellCoord snapped =
+                gs::TerrainOffsetFromPosition(glm::vec3{position[0], 0.0f, position[2]});
+            terrainComp->gridOffset = snapped;
+            const glm::vec3 snappedPos = gs::TerrainPositionFromOffset(snapped);
+            transform.SetLocalPosition(snappedPos);
+            transform.SetLocalRotation(glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+            transform.SetLocalScale(glm::vec3{1.0f, 1.0f, 1.0f});
+        } else {
+            transform.SetLocalPosition(glm::vec3{position[0], position[1], position[2]});
+        }
     }
     if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
         m_TransformDeactivated = true;
     }
+    if (isTerrain) {
+        ImGui::TextDisabled("地形位置吸附 16 m 网格；gridOffset (%d, %d)",
+                            terrainComp->gridOffset.x, terrainComp->gridOffset.y);
+    }
 
     // 旋转：内部存四元数（快照/撤销走欧拉角弧度），界面三轴按角度显示与输入
     // （全编辑器统一 rad 存储、deg 显示，转换只在这里做一次；M8.3）。
+    if (isTerrain) {
+        ImGui::BeginDisabled();
+    }
     const glm::vec3 localEuler = transform.GetLocalEuler();
     float rotationDegrees[3] = {glm::degrees(localEuler.x), glm::degrees(localEuler.y),
                                 glm::degrees(localEuler.z)};
@@ -194,6 +234,10 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
     if (editable && ImGui::IsItemDeactivatedAfterEdit()) {
         m_TransformDeactivated = true;
     }
+    if (isTerrain) {
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("地形实体旋转/缩放已锁定（同 Unity）");
+    }
 
     if (!editable) {
         ImGui::EndDisabled();
@@ -215,6 +259,10 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
             m_TrackTransformEntity = entity.id;
             m_TrackTransformBefore = pre;
             m_TrackTransformLast = post;
+            m_TrackTransformTerrain = isTerrain;
+            m_TrackTransformBeforeOffset = beforeOffset;
+            m_TrackTransformLastOffset =
+                isTerrain ? terrainComp->gridOffset : CellCoord{};
         }
         return; // 手势起始帧先不提交，等松手 / 下一帧兜底
     }
@@ -222,15 +270,32 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
         return;
     }
     m_TrackTransformLast = post;
+    if (isTerrain && m_TrackTransformTerrain) {
+        m_TrackTransformLastOffset = terrainComp->gridOffset;
+    }
     if (m_TransformDeactivated || !ImGui::IsAnyItemActive()) {
         if (m_TrackTransformBefore != m_TrackTransformLast) {
-            ctx.undo.Push(std::make_unique<TransformCommand>(
-                *ctx.scene, m_TrackTransformEntity, m_TrackTransformBefore,
-                m_TrackTransformLast));
+            if (m_TrackTransformTerrain) {
+                if (m_TrackTransformBeforeOffset != m_TrackTransformLastOffset) {
+                    // gridOffset 变化由 TerrainSystem::Update 自动检测并重建 chunk。
+                    ctx.undo.Push(std::make_unique<TerrainMoveCommand>(
+                        *ctx.scene, m_TrackTransformEntity, m_TrackTransformBeforeOffset,
+                        m_TrackTransformLastOffset, "移动地形"));
+                    GS_LOG_INFO("编辑器: 地形平移 '{}' gridOffset=({}, {})", entity.name,
+                                m_TrackTransformLastOffset.x, m_TrackTransformLastOffset.y);
+                }
+            } else {
+                ctx.undo.Push(std::make_unique<TransformCommand>(
+                    *ctx.scene, m_TrackTransformEntity, m_TrackTransformBefore,
+                    m_TrackTransformLast));
+            }
         }
         m_TrackTransform = false;
         m_TransformDeactivated = false;
         m_TrackTransformEntity = EntityId{};
+        m_TrackTransformTerrain = false;
+        m_TrackTransformBeforeOffset = CellCoord{};
+        m_TrackTransformLastOffset = CellCoord{};
     }
 }
 

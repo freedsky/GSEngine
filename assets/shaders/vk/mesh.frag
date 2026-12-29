@@ -150,6 +150,10 @@ float ComputeSunShadow(vec3 n, float ndl) {
 
 vec3 ComputeLighting(int flags) {
     vec3 n = normalize(v_Normal);
+    // R2 验收修复：双面渲染下从背面看时翻转法线（与 gl/mesh.frag 同口径）。
+    if (!gl_FrontFacing) {
+        n = -n;
+    }
     vec3 sum;
     if ((flags & 8) != 0) {
         vec3 sky = mix(u_AmbientSky[1].rgb, u_AmbientSky[0].rgb, clamp(n.y, 0.0, 1.0));
@@ -239,6 +243,9 @@ void main() {
 
     if ((flags & 1) == 0) {
         vec3 normal = normalize(v_Normal);
+        if (!gl_FrontFacing) {
+            normal = -normal;
+        }
         const vec3 lightDir = normalize(vec3(0.45, 0.8, 0.35));
         float ndl = max(dot(normal, lightDir), 0.0);
         float light = 0.28 + 0.72 * ndl;

@@ -283,6 +283,44 @@ void DrawStatsSection(const SceneViewPanel& sceneView) {
     StatRow("UBO 上传", std::format("{} B", stats.uboUploadBytes));
 }
 
+// ---- R2 验收修复：场景视图相机段（FOV / 近远裁剪面 / 轨道最远距离）----
+void DrawSceneCameraSection(SceneViewPanel& sceneView) {
+    ImGui::SeparatorText("场景视图相机");
+    SceneCameraSettings cam = sceneView.GetSceneCameraSettings();
+    bool changed = false;
+
+    ImGui::SetNextItemWidth(150.0f);
+    changed |= ImGui::SliderFloat("视场角 FOV##sceneCam", &cam.fovDegrees, 20.0f, 120.0f,
+                                  "%.0f°");
+    Tooltip("编辑器 3D 轨道视图的垂直视场角（不影响场景里的 Camera 组件）");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f);
+    changed |= ImGui::SliderFloat("近裁剪面##sceneCam", &cam.nearPlane, 0.01f, 5.0f, "%.2f m");
+    Tooltip("离相机近于该距离的几何被裁剪；太小会降低深度精度");
+
+    ImGui::SetNextItemWidth(150.0f);
+    changed |= ImGui::SliderFloat("远裁剪面##sceneCam", &cam.farPlane, 50.0f, 5000.0f, "%.0f m",
+                                  ImGuiSliderFlags_Logarithmic);
+    Tooltip("离相机远于该距离的几何被裁剪；大尺寸地形（16×16 tile = 256 m）请调大到 600~1500");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f);
+    changed |= ImGui::SliderFloat("轨道最远距离##sceneCam", &cam.orbitMaxDistance, 10.0f, 2000.0f,
+                                  "%.0f m", ImGuiSliderFlags_Logarithmic);
+    Tooltip("滚轮拉远的上限；要完整看到 256 m 见方的大地形需 ≥ 350 m");
+
+    if (ImGui::SmallButton("恢复默认相机参数")) {
+        cam = SceneCameraSettings{};
+        changed = true;
+    }
+    Tooltip("恢复 60° / 0.1 m / 100 m / 200 m（与历史默认一致）");
+    if (changed) {
+        sceneView.SetSceneCameraSettings(cam);
+        GS_LOG_INFO("场景视图相机: FOV={:.0f}° near={:.2f} far={:.0f} 轨道最远={:.0f}",
+                    cam.fovDegrees, cam.nearPlane, cam.farPlane, cam.orbitMaxDistance);
+    }
+    ImGui::TextDisabled("仅影响编辑器场景视图（轨道相机/兜底视角），不影响场景 Camera 组件");
+}
+
 } // namespace
 
 void RenderSettingsPanel::Draw(EditorContext& ctx, SceneViewPanel& sceneView) {
@@ -309,6 +347,7 @@ void RenderSettingsPanel::Draw(EditorContext& ctx, SceneViewPanel& sceneView) {
     DrawDebugViewSection(sceneView);
     DrawShadowSection(sceneView);
     DrawPostSection(sceneView);
+    DrawSceneCameraSection(sceneView);
     DrawStatsSection(sceneView);
 
     ImGui::End();

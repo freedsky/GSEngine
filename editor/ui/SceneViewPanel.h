@@ -34,6 +34,15 @@ namespace gs::editor {
 
 struct EditorContext;
 
+// R2 验收修复：编辑器场景视图相机参数（「设置 → 渲染设置 → 场景视图相机」可调，
+// 随 editor.settings.json 持久化；只影响轨道/兜底 3D 视图，不影响场景里的 Camera 组件）。
+struct SceneCameraSettings {
+    float fovDegrees = 60.0f;          // 垂直视场角（20..120°）
+    float nearPlane = 0.1f;            // 近裁剪面（0.01..5 m）
+    float farPlane = 100.0f;           // 远裁剪面（50..5000 m；默认 100 保持原基线）
+    float orbitMaxDistance = 200.0f;   // 轨道缩放最远距离（10..2000 m）
+};
+
 // 场景视图面板（M2 离屏渲染 + 相机；M3 拾取 / 拖动 / 选中框 / 播放控制）。
 //
 // 每帧时序（方案书 §2.3 / §M2.5）：
@@ -156,6 +165,12 @@ public:
     // 3D 视图当前实际渲染相机位置（世界编辑模式流送锚点；轨道/场景/自由相机均已反映）。
     [[nodiscard]] glm::vec3 ViewCameraPosition3D() const noexcept { return m_Camera3D.Position(); }
 
+    // ---- R2 验收修复：场景视图相机参数（FOV/裁剪面/轨道最远距离）----
+    void SetSceneCameraSettings(const SceneCameraSettings& settings);
+    [[nodiscard]] const SceneCameraSettings& GetSceneCameraSettings() const noexcept {
+        return m_SceneCameraSettings;
+    }
+
 private:
     bool EnsureFramebuffer(EditorContext& ctx, int width, int height);
     void DrawGrid();
@@ -186,6 +201,8 @@ private:
     float m_OrbitPitch = 0.3948f; // asin(2.5 / 6.5)：与 M8.2 兜底视角 (0, 2.5, 6) 重合
     bool m_OrbitDragging = false;
     bool m_ThreeDPanning = false;
+    // R2 验收修复：场景视图相机参数（默认 60°/0.1/100/200 与历史基线一致）。
+    SceneCameraSettings m_SceneCameraSettings{};
     // Unity 式场景相机（M14）：右键环视 + WASD/QE 飞行（速度滚轮可调）、中键平移。
     bool m_LookDragging = false;
     float m_FlySpeed = 6.0f;

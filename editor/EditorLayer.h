@@ -88,7 +88,7 @@ private:
     bool m_RenderCameraOverride = false;
     glm::vec3 m_RenderCameraPos{26.0f, 16.0f, 26.0f};
     glm::vec3 m_RenderCameraTarget{0.0f, 0.0f, 0.0f};
-    bool m_WorldMode = false;
+    // 非世界 rendercheck：场景含 Terrain 组件时的驻留等待状态（复用 m_WorldSettled）。
     // M16.4 编辑器世界编辑模式（world.open）：视角/重挂状态跟踪
     bool m_EditorWorldActive = false;
     // 进入世界编辑后：等场景相机实体挂载，一次性把轨道相机对齐到其位姿（超时放弃）。

@@ -83,6 +83,21 @@ EditorSettings EditorSettings::Load(const std::string& path) {
         settings.showTerrain = ReadBool(panels, "terrain", false);
     }
 
+    if (const auto it = root.find("sceneCamera"); it != root.end() && it->is_object()) {
+        const nlohmann::json& cam = *it;
+        settings.sceneCameraFov =
+            std::clamp(ReadFloat(cam, "fov", 60.0f), 20.0f, 120.0f);
+        settings.sceneCameraNear =
+            std::clamp(ReadFloat(cam, "near", 0.1f), 0.01f, 5.0f);
+        settings.sceneCameraFar =
+            std::clamp(ReadFloat(cam, "far", 100.0f), 50.0f, 5000.0f);
+        if (settings.sceneCameraFar <= settings.sceneCameraNear + 1.0f) {
+            settings.sceneCameraFar = settings.sceneCameraNear + 1.0f;
+        }
+        settings.sceneCameraOrbitMaxDistance =
+            std::clamp(ReadFloat(cam, "orbitMaxDistance", 200.0f), 10.0f, 2000.0f);
+    }
+
     if (const auto it = root.find("terrain"); it != root.end() && it->is_object()) {
         const nlohmann::json& terrain = *it;
         const float brush = ReadFloat(terrain, "brush", 0.0f);
@@ -240,6 +255,13 @@ bool EditorSettings::Save(const std::string& path) const {
     nlohmann::json render = nlohmann::json::object();
     render["debugView"] = renderDebugView;
     root["render"] = std::move(render);
+
+    nlohmann::json sceneCamera = nlohmann::json::object();
+    sceneCamera["fov"] = sceneCameraFov;
+    sceneCamera["near"] = sceneCameraNear;
+    sceneCamera["far"] = sceneCameraFar;
+    sceneCamera["orbitMaxDistance"] = sceneCameraOrbitMaxDistance;
+    root["sceneCamera"] = std::move(sceneCamera);
 
     nlohmann::json terrain = nlohmann::json::object();
     terrain["brush"] = terrainBrush;

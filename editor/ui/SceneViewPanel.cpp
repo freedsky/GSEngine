@@ -535,7 +535,8 @@ void SceneViewPanel::UpdateCamera3D(EditorContext& ctx) {
             m_Camera3D.SetTarget({0.0f, 0.0f, 0.0f});
         }
         m_Camera3D.SetUp({0.0f, 1.0f, 0.0f});
-        m_Camera3D.SetPerspective(60.0f, 0.1f, 100.0f);
+        m_Camera3D.SetPerspective(m_SceneCameraSettings.fovDegrees, m_SceneCameraSettings.nearPlane,
+                                  m_SceneCameraSettings.farPlane);
     }
     m_Camera3D.SetViewport(gs::Extent2D{m_FramebufferWidth, m_FramebufferHeight});
 }
@@ -640,6 +641,24 @@ void SceneViewPanel::SetFreeCamera(const glm::vec3& position, const glm::vec3& t
 }
 
 void SceneViewPanel::ClearFreeCamera() noexcept { m_FreeCameraActive = false; }
+
+void SceneViewPanel::SetSceneCameraSettings(const SceneCameraSettings& settings) {
+    SceneCameraSettings next = settings;
+    next.fovDegrees = std::isfinite(next.fovDegrees)
+                          ? std::clamp(next.fovDegrees, 20.0f, 120.0f)
+                          : 60.0f;
+    next.nearPlane = std::isfinite(next.nearPlane) ? std::clamp(next.nearPlane, 0.01f, 5.0f) : 0.1f;
+    next.farPlane = std::isfinite(next.farPlane) ? std::clamp(next.farPlane, 50.0f, 5000.0f) : 100.0f;
+    if (next.farPlane <= next.nearPlane + 1.0f) {
+        next.farPlane = next.nearPlane + 1.0f;
+    }
+    next.orbitMaxDistance = std::isfinite(next.orbitMaxDistance)
+                                ? std::clamp(next.orbitMaxDistance, 10.0f, 2000.0f)
+                                : 200.0f;
+    m_SceneCameraSettings = next;
+    // 收小最远距离时同步收拢当前轨道距离，避免「滚轮推不回去」。
+    m_OrbitDistance = std::clamp(m_OrbitDistance, 0.4f, m_SceneCameraSettings.orbitMaxDistance);
+}
 
 void SceneViewPanel::SetOrbitPoseFromDirection(const glm::vec3& cameraPosition,
                                                const glm::vec3& forward,
@@ -1181,8 +1200,8 @@ void SceneViewPanel::DrawPhysicsDebug3D(EditorContext& ctx) {
         }
         const gs::Collider3D* collider = entity.Get<gs::Collider3D>();
         if (collider == nullptr || entity.Has<gs::gui::UILayout>() ||
-            entity.tag == "world_terrain") {
-            // M17.5：内部地形实体的全分辨率 concave_mesh 不做调试线框绘制（开销过大且遮挡地形）。
+            entity.tag == "terrain_chunk" || entity.tag == "world_terrain") {
+            // M17.5/R2.4：内部地形渲染 chunk 的全分辨率 concave_mesh 不做调试线框（开销过大且遮挡地形）。
             return;
         }
         const gs::Rigidbody3D* body = entity.Get<gs::Rigidbody3D>();
@@ -1903,27 +1922,44 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
 
     // ---- 变换手柄工具行（M14，Unity 场景视图工具栏口径）----
     {
+        gs::Entity* toolSel =
+            ctx.scene != nullptr ? ctx.scene->Find(ctx.selection.Primary()) : nullptr;
+        const bool terrainSelected = toolSel != nullptr && toolSel->Get<gs::Terrain>() != nullptr;
         const auto toolButton = [&](const char* label, SceneGizmo::Operation operation,
-                                    const char* tip) {
-            const bool active = m_Gizmo.GetOperation() == operation;
+                                    const char* tip, bool disabledByTerrain = false) {
+            const SceneGizmo::Operation shownOp =
+                terrainSelected ? SceneGizmo::Operation::Translate : m_Gizmo.GetOperation();
+            const bool active = shownOp == operation;
             if (active) {
                 ImGui::PushStyleColor(ImGuiCol_Button, activeModeColor);
+            }
+            if (disabledByTerrain && terrainSelected) {
+                ImGui::BeginDisabled();
             }
             if (ImGui::SmallButton(label)) {
                 m_Gizmo.SetOperation(operation);
             }
+            if (disabledByTerrain && terrainSelected) {
+                ImGui::EndDisabled();
+            }
             if (active) {
                 ImGui::PopStyleColor();
             }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", tip);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (disabledByTerrain && terrainSelected) {
+                    ImGui::SetTooltip("地形实体仅支持平移（吸附 16 m 网格），旋转/缩放已锁定");
+                } else {
+                    ImGui::SetTooltip("%s", tip);
+                }
             }
             ImGui::SameLine();
         };
         toolButton("移动 (W)", SceneGizmo::Operation::Translate,
                    "移动手柄：拖轴 / 平面移动选中实体");
-        toolButton("旋转 (E)", SceneGizmo::Operation::Rotate, "旋转手柄：拖圆环旋转选中实体");
-        toolButton("缩放 (R)", SceneGizmo::Operation::Scale, "缩放手柄：拖轴 / 中心缩放选中实体");
+        toolButton("旋转 (E)", SceneGizmo::Operation::Rotate, "旋转手柄：拖圆环旋转选中实体",
+                   true);
+        toolButton("缩放 (R)", SceneGizmo::Operation::Scale, "缩放手柄：拖轴 / 中心缩放选中实体",
+                   true);
         const bool localSpace = m_Gizmo.IsLocalSpace();
         if (localSpace) {
             ImGui::PushStyleColor(ImGuiCol_Button, activeModeColor);
@@ -1943,8 +1979,10 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             m_Gizmo.SetSnapEnabled(snap);
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip(is3D ? "吸附步进：移动 0.25 / 旋转 15° / 缩放 0.1"
-                                   : "吸附步进：移动 16 / 旋转 15° / 缩放 0.1");
+            ImGui::SetTooltip(terrainSelected
+                                  ? "地形实体强制吸附 16 m 网格（gridOffset）"
+                                  : (is3D ? "吸附步进：移动 0.25 / 旋转 15° / 缩放 0.1"
+                                          : "吸附步进：移动 16 / 旋转 15° / 缩放 0.1"));
         }
         ImGui::SameLine();
         ImGui::TextDisabled("选中实体后拖动手柄 · W/E/R 切换 · 一次拖拽 = 一步撤销");
@@ -2009,14 +2047,18 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
 
     // ---- 变换手柄快捷键（M14，Unity 口径 W/E/R；仅编辑态且鼠标在图像上时生效）----
     const bool editable = ctx.IsEditable();
-    // ---- M17.3 地形编辑笔刷（3D 世界模式）：更新 hover/覆盖/状态机，按下左键开始一笔 ----
-    const bool terrainEditActive =
-        editable && ctx.worldHost != nullptr && ctx.terrainEdit.IsEnabled();
+    gs::Entity* selectedTool =
+        ctx.scene != nullptr ? ctx.scene->Find(ctx.selection.Primary()) : nullptr;
+    const bool terrainSelected = selectedTool != nullptr && selectedTool->Get<gs::Terrain>() != nullptr;
+    // ---- M17.3/R2.4 地形编辑笔刷（3D 组件模式）：更新 hover/覆盖/状态机，按下左键开始一笔 ----
+    const bool componentTerrain =
+        ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode();
+    const bool terrainEditActive = editable && componentTerrain && ctx.terrainEdit.IsEnabled();
     const bool terrainBrushMode = terrainEditActive && is3D;
     if (ctx.terrainEdit.IsEnabled() || ctx.terrainEdit.IsStroking()) {
         TerrainEditInput terrainInput;
         terrainInput.dt = io.DeltaTime;
-        terrainInput.worldMode = ctx.worldHost != nullptr;
+        terrainInput.worldMode = componentTerrain;
         terrainInput.editable = editable;
         terrainInput.view3D = is3D;
         terrainInput.pointerInView = hovered;
@@ -2037,10 +2079,18 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         }
         if (ctx.terrainEdit.IsEnabled() && is3D &&
             ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-            ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+            if (componentTerrain) {
+                ctx.terrainEdit.CancelStroke(ctx.terrainSystem.get());
+            } else {
+                ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+            }
         }
-        ctx.terrainEdit.Update(ctx.worldHost.get(), ctx.terrainSystem.get(), &ctx.undo,
-                               terrainInput);
+        if (componentTerrain) {
+            ctx.terrainEdit.Update(ctx.terrainSystem.get(), &ctx.undo, terrainInput);
+        } else {
+            ctx.terrainEdit.Update(ctx.worldHost.get(), ctx.terrainSystem.get(), &ctx.undo,
+                                   terrainInput);
+        }
     }
     // 右键飞行中 W/E/Q/A/S/D 属于飞行按键，不能再抢去切换手柄工具（Unity 同样口径）。
     if (editable && hovered && !terrainBrushMode && !m_LookDragging && !io.WantTextInput &&
@@ -2048,10 +2098,10 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
         if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
             m_Gizmo.SetOperation(SceneGizmo::Operation::Translate);
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
+        if (!terrainSelected && ImGui::IsKeyPressed(ImGuiKey_E, false)) {
             m_Gizmo.SetOperation(SceneGizmo::Operation::Rotate);
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
+        if (!terrainSelected && ImGui::IsKeyPressed(ImGuiKey_R, false)) {
             m_Gizmo.SetOperation(SceneGizmo::Operation::Scale);
         }
     }
@@ -2073,6 +2123,7 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             frame.twoD = !is3D;
             frame.orthographic = !is3D;
             frame.snapEnabled = m_Gizmo.IsSnapEnabled();
+            frame.terrainTranslateOnly = gizmoTarget->Get<gs::Terrain>() != nullptr;
             frame.allowInput = !terrainBrushMode && !io.KeyAlt && !m_LookDragging && !m_Panning &&
                                !m_OrbitDragging && !m_ThreeDPanning;
             if (is3D) {
@@ -2085,16 +2136,25 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             }
             gizmoResult = m_Gizmo.Update(gizmoTarget, editable, frame);
             if (gizmoResult.dragEnded) {
-                ctx.undo.Push(std::make_unique<TransformCommand>(
-                    *ctx.scene, gizmoResult.entity, gizmoResult.before, gizmoResult.after,
-                    gizmoResult.commandName));
-                const glm::vec3 position = gizmoTarget->transform.GetLocalPosition();
-                GS_LOG_INFO("编辑器: 手柄{} '{}' 位置=({:.2f}, {:.2f}, {:.2f})",
-                            gizmoResult.commandName, gizmoTarget->name, position.x, position.y,
-                            position.z);
+                if (gizmoResult.terrainMove) {
+                    // gridOffset 变化由 TerrainSystem::Update 自动检测并重建 chunk。
+                    ctx.undo.Push(std::make_unique<TerrainMoveCommand>(
+                        *ctx.scene, gizmoResult.entity, gizmoResult.beforeOffset,
+                        gizmoResult.afterOffset, "移动地形"));
+                    GS_LOG_INFO("编辑器: 地形平移 '{}' gridOffset=({}, {})", gizmoTarget->name,
+                                gizmoResult.afterOffset.x, gizmoResult.afterOffset.y);
+                } else {
+                    ctx.undo.Push(std::make_unique<TransformCommand>(
+                        *ctx.scene, gizmoResult.entity, gizmoResult.before, gizmoResult.after,
+                        gizmoResult.commandName));
+                    const glm::vec3 position = gizmoTarget->transform.GetLocalPosition();
+                    GS_LOG_INFO("编辑器: 手柄{} '{}' 位置=({:.2f}, {:.2f}, {:.2f})",
+                                gizmoResult.commandName, gizmoTarget->name, position.x,
+                                position.y, position.z);
+                }
             }
         } else {
-            m_Gizmo.CancelDrag(); // 选中失效 / 切到 UI 实体 / 开始播放：放弃未完成拖动
+            m_Gizmo.CancelDrag(ctx.scene); // 选中失效 / 切到 UI 实体 / 开始播放：放弃未完成拖动
         }
     }
     const bool gizmoBusy = gizmoResult.hovered || gizmoResult.usingNow;
@@ -2221,9 +2281,10 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
             const glm::vec3 right =
                 glm::normalize(glm::cross(forward, glm::vec3{0.0f, 1.0f, 0.0f}));
             const glm::vec3 up = glm::cross(right, forward);
-            // 透视 fov 60°：目标深度 D 处屏幕 1 像素 ≈ 2·D·tan(30°) / 视口高 世界单位。
+            // 透视投影：目标深度 D 处屏幕 1 像素 ≈ 2·D·tan(fov/2) / 视口高 世界单位。
             const float worldPerPixel =
-                2.0f * m_OrbitDistance * std::tan(glm::radians(30.0f)) /
+                2.0f * m_OrbitDistance *
+                std::tan(glm::radians(m_SceneCameraSettings.fovDegrees * 0.5f)) /
                 std::max(1.0f, avail.y);
             const float dx = io.MouseDelta.x * scaleX * worldPerPixel;
             const float dy = io.MouseDelta.y * scaleY * worldPerPixel;
@@ -2234,7 +2295,8 @@ void SceneViewPanel::Draw(EditorContext& ctx) {
 
         if (hovered && io.MouseWheel != 0.0f && !uiOwnsWheel && !m_LookDragging) {
             m_OrbitDistance =
-                std::clamp(m_OrbitDistance * std::pow(0.9f, io.MouseWheel), 0.4f, 200.0f);
+                std::clamp(m_OrbitDistance * std::pow(0.9f, io.MouseWheel), 0.4f,
+                           m_SceneCameraSettings.orbitMaxDistance);
             m_FollowOrigin = false;
         }
     }

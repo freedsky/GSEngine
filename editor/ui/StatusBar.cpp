@@ -59,7 +59,10 @@ void StatusBar::Draw(const EditorContext& ctx) {
             left += std::format("  |  世界 挂载 {}/{} 加载 {} 卸载 {} 脏 {}", mounted, ws.cellCount,
                                 loading, unloading,
                                 static_cast<int>(ctx.worldHost->DirtyCells().size()));
-            const auto terrainDirty = ctx.worldHost->TerrainDirtyCells().size();
+            const auto terrainDirty =
+                (ctx.terrainSystem != nullptr && ctx.terrainSystem->IsComponentMode())
+                    ? ctx.terrainSystem->DirtyTileCount()
+                    : 0;
             if (terrainDirty > 0u || ctx.terrainEdit.IsEnabled()) {
                 left += std::format(" 地形脏 {}", terrainDirty);
             }

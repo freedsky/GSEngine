@@ -62,6 +62,14 @@ private:
     EntityId m_PendingRename{};
     EntityId m_PendingReparentChild{};
     EntityId m_PendingReparentParent{}; // 空句柄 = 设为根
+
+    // R2.4：创建地形（宽/高 tile 数 + 初始高度参数弹窗）
+    bool m_PendingCreateTerrain = false;
+    bool m_OpenCreateTerrain = false;
+    char m_TerrainName[64] = "terrain";
+    int m_TerrainWidth = 4;
+    int m_TerrainHeight = 4;
+    float m_TerrainFillHeight = 0.0f;
 };
 
 } // namespace gs::editor

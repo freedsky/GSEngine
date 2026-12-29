@@ -2,8 +2,8 @@
 //
 // 参数：
 //   --api=gl|vulkan|auto   图形后端（默认 opengl；auto 由引擎按可用性选择）
-//   --open=<path>  启动后打开的场景路径（相对 assets/ 或绝对路径）
-//   --world=<path> M16.4 启动后直接进入世界编辑模式（.world 清单；优先于 --open）
+//   --open=<path>  启动后打开的场景/世界路径（相对 assets/ 或绝对路径；按扩展名识别 .scene/.world，R2.4 统一入口）
+//   --world=<path> M16.4/R2.4 兼容别名：同 --open=<.world>（优先于 --open）
 //   --project=<dir> 项目模式（M4）：资源根=<dir>/assets（进程内 GS_ASSETS），
 //                  editor.settings.json 与 imgui.ini 落 <dir>/.editor，场景保存全在项目内
 //   --fixeddt=<秒> 覆盖固定步长（默认 1/60）
@@ -26,6 +26,8 @@
 //                  --gen-source=<scene> 源场景，默认 scenes/demo_lighting.scene）后退出
 //   --pack-world=<scene>  M16.4 把场景打包为世界（默认输出 assets/worlds/<name>，
 //                  --pack-out=<dir> 指定目录、--pack-name=<name> 指定世界名）后退出
+//   --extract-terrain=<world>  R2.3 旧世界包 TERRAIN 段抽取为地形资产（默认
+//                  assets/terrains/<世界名>；--extract-name / --extract-out 可选）后退出
 //   --import-heightmap=<png>  M17.4 16bit 灰度高度图导入为世界（默认输出
 //                  assets/worlds/<name>；--import-name / --import-out / --import-layer0 /
 //                  --import-layer1 / --import-height-scale 可选）后退出
@@ -34,7 +36,8 @@
 //   --selftest=terrain  M16.3 地形 patch 切分/TERRAIN 段编解码/世界生成无头自测
 //   --selftest=stream   M16.2 流送核心无头自测（StreamScheduler / CellIO / WorldHost）
 //   --selftest=edit     M16.4 世界编辑无头自测（打包 / 脏 cell 回写 / 重建重挂 / pin）
-//   --selftest=all      依次跑 world / terrain / stream / edit 四组自测
+//   --selftest=r2       R2 地形组件化无头自测（Terrain 组件/资产层/组件模式系统/打包/迁移/平移）
+//   --selftest=all      依次跑 world / terrain / stream / edit / r2 五组自测
 //                  自测均不建窗，打印结果后以 0/1 退出
 //   --version      打印 "GSEngineEditor <commit7>" 后退出（不建窗、不初始化日志；供管理器版本检测）
 //
@@ -75,6 +78,8 @@
 #include "editor/core/RenderCheck.h"
 #include "editor/core/StreamSelfTest.h"
 #include "editor/core/TerrainSelfTest.h"
+#include "editor/core/TerrainR2SelfTest.h"
+#include "editor/core/TerrainSceneTools.h"
 #include "editor/core/WorldEditSelfTest.h"
 #include "editor/core/WorldFileService.h"
 #include "editor/core/WorldGen.h"
@@ -160,6 +165,10 @@ int main(int argc, char** argv) {
     std::string packWorldScene;
     std::string packWorldOut;
     std::string packWorldName;
+    // R2.3 旧世界包地形资产抽取（--extract-terrain）
+    std::string extractTerrainWorld;
+    std::string extractTerrainOut;
+    std::string extractTerrainName;
     // M17.4 高度图导入为世界（--import-heightmap）
     std::string importHeightmap;
     std::string importWorldName;
@@ -191,6 +200,9 @@ int main(int argc, char** argv) {
         constexpr std::string_view kPackWorldPrefix = "--pack-world=";
         constexpr std::string_view kPackOutPrefix = "--pack-out=";
         constexpr std::string_view kPackNamePrefix = "--pack-name=";
+        constexpr std::string_view kExtractTerrainPrefix = "--extract-terrain=";
+        constexpr std::string_view kExtractNamePrefix = "--extract-name=";
+        constexpr std::string_view kExtractOutPrefix = "--extract-out=";
         constexpr std::string_view kImportHeightmapPrefix = "--import-heightmap=";
         constexpr std::string_view kImportNamePrefix = "--import-name=";
         constexpr std::string_view kImportOutPrefix = "--import-out=";
@@ -330,6 +342,12 @@ int main(int argc, char** argv) {
             packWorldOut = std::string{arg.substr(kPackOutPrefix.size())};
         } else if (arg.starts_with(kPackNamePrefix)) {
             packWorldName = std::string{arg.substr(kPackNamePrefix.size())};
+        } else if (arg.starts_with(kExtractTerrainPrefix)) {
+            extractTerrainWorld = std::string{arg.substr(kExtractTerrainPrefix.size())};
+        } else if (arg.starts_with(kExtractNamePrefix)) {
+            extractTerrainName = std::string{arg.substr(kExtractNamePrefix.size())};
+        } else if (arg.starts_with(kExtractOutPrefix)) {
+            extractTerrainOut = std::string{arg.substr(kExtractOutPrefix.size())};
         } else if (arg.starts_with(kImportHeightmapPrefix)) {
             importHeightmap = std::string{arg.substr(kImportHeightmapPrefix.size())};
         } else if (arg.starts_with(kImportNamePrefix)) {
@@ -371,6 +389,39 @@ int main(int argc, char** argv) {
         std::string error;
         const bool ok = gs::editor::PackSceneFileToWorld(packWorldScene, worldName, outDir, &stats,
                                                          &error, /*requireTerrain=*/false);
+        gs::Log::Shutdown();
+        return ok ? 0 : 1;
+    }
+
+    // R2.3 旧世界包地形抽取：无头写盘后退出。
+    if (!extractTerrainWorld.empty()) {
+        std::string resolveError;
+        const std::string worldPath =
+            gs::editor::ResolveWorldPath(extractTerrainWorld, &resolveError);
+        if (worldPath.empty()) {
+            GS_LOG_ERROR("地形抽取失败: {}", resolveError.empty() ? extractTerrainWorld
+                                                                   : resolveError);
+            gs::Log::Shutdown();
+            return 1;
+        }
+        std::string name = extractTerrainName.empty()
+                               ? gs::editor::DefaultWorldNameFromScene(worldPath)
+                               : extractTerrainName;
+        const std::string outDir =
+            extractTerrainOut.empty() ? ("terrains/" + name) : extractTerrainOut;
+        gs::editor::TerrainMigrationResult migration;
+        std::string error;
+        const bool ok = gs::editor::ExtractWorldTerrainAsset(worldPath, name, outDir, &migration,
+                                                             &error);
+        if (ok) {
+            GS_LOG_INFO("地形抽取完成: {} → {}（{} tile，{}）", worldPath, outDir,
+                        migration.tiles,
+                        migration.assetExisted ? std::string{"复用已有资产"}
+                                               : (migration.tiles > 0 ? std::string{"新写入"}
+                                                                      : std::string{"无 TERRAIN 段"}));
+        } else {
+            GS_LOG_ERROR("地形抽取失败: {}", error);
+        }
         gs::Log::Shutdown();
         return ok ? 0 : 1;
     }
@@ -432,8 +483,8 @@ int main(int argc, char** argv) {
     if (!selfTestGroup.empty()) {
         if (selfTestGroup != "world" && selfTestGroup != "terrain" &&
             selfTestGroup != "stream" && selfTestGroup != "edit" &&
-            selfTestGroup != "all") {
-            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / all）",
+            selfTestGroup != "r2" && selfTestGroup != "all") {
+            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / r2 / all）",
                          selfTestGroup);
             gs::Log::Shutdown();
             return 1;
@@ -450,6 +501,9 @@ int main(int argc, char** argv) {
         }
         if (selfTestGroup == "edit" || selfTestGroup == "all") {
             failures += gs::editor::RunWorldEditSelfTest();
+        }
+        if (selfTestGroup == "r2" || selfTestGroup == "all") {
+            failures += gs::editor::RunTerrainR2SelfTest();
         }
         gs::Log::Shutdown();
         return failures == 0 ? 0 : 1;

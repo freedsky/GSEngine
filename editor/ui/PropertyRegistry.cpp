@@ -18,6 +18,7 @@
 #include "framework/Entity.h"
 #include "framework/MeshRenderer.h"
 #include "framework/Rotator.h"
+#include "framework/Terrain/Terrain.h"
 #include "render/Model.h"
 
 namespace gs::editor {
@@ -27,9 +28,11 @@ using gs::Animator;
 using gs::BoxCollider;
 using gs::Camera;
 using gs::CameraTarget;
+using gs::CellCoord;
 using gs::MeshRenderer;
 using gs::Rotator;
 using gs::SpriteRenderer;
+using gs::Terrain;
 
 // ---- 内置组件绘制器 ----------------------------------------------------------
 // 约定：
@@ -371,6 +374,47 @@ void DrawRotator(Rotator& rotator, PropertyMode mode, PropertyDrawContext& ctx) 
     widgets::HintText("旋转写入 Transform 本地四元数；停止播放时由播放快照还原");
 }
 
+void DrawTerrain(Terrain& terrain, PropertyMode mode, PropertyDrawContext& ctx) {
+    // 资产路径只读展示：换资产 = 换地形，走「删实体 + 新建」流程，避免编辑途中资产悬空。
+    ImGui::Text("资产: %s", terrain.assetPath.empty() ? "（未设置）" : terrain.assetPath.c_str());
+    ImGui::TextDisabled("覆盖 %d x %d tile（%.0f x %.0f 米）", terrain.TilesX(), terrain.TilesY(),
+                        static_cast<double>(terrain.TilesX()) * 16.0,
+                        static_cast<double>(terrain.TilesY()) * 16.0);
+
+    // tile 矩形可中途修改：扩容由 TerrainSystem 即时补资产（填平 0），缩小即时移除多余瓦片。
+    int minV[2] = {terrain.tileMin.x, terrain.tileMin.y};
+    int maxV[2] = {terrain.tileMax.x, terrain.tileMax.y};
+    bool changed = false;
+    changed |= ImGui::InputInt2("范围最小格", minV);
+    changed |= ImGui::InputInt2("范围最大格", maxV);
+    if (changed && mode == PropertyMode::Edit) {
+        // 与 TerrainDataAsset / Terrain::FromJson 同口径：单轴跨度最多 kTerrainMaxTilesPerAxis 个 tile。
+        constexpr int kPadLimit = 4096;
+        minV[0] = std::clamp(minV[0], -kPadLimit, kPadLimit);
+        minV[1] = std::clamp(minV[1], -kPadLimit, kPadLimit);
+        maxV[0] = std::clamp(maxV[0], -kPadLimit, kPadLimit);
+        maxV[1] = std::clamp(maxV[1], -kPadLimit, kPadLimit);
+        if (maxV[0] < minV[0]) {
+            maxV[0] = minV[0];
+        }
+        if (maxV[1] < minV[1]) {
+            maxV[1] = minV[1];
+        }
+        const int maxSpanX = std::min(kPadLimit, minV[0] + kTerrainMaxTilesPerAxis - 1);
+        const int maxSpanY = std::min(kPadLimit, minV[1] + kTerrainMaxTilesPerAxis - 1);
+        maxV[0] = std::min(maxV[0], maxSpanX);
+        maxV[1] = std::min(maxV[1], maxSpanY);
+        terrain.tileMin = CellCoord{minV[0], minV[1]};
+        terrain.tileMax = CellCoord{maxV[0], maxV[1]};
+    }
+    if (changed) {
+        widgets::TrackEdit(ctx.edit);
+    }
+    ImGui::TextDisabled("gridOffset (%d, %d)（拖 Transform 位置平移，吸附 16 m 网格）",
+                        terrain.gridOffset.x, terrain.gridOffset.y);
+    widgets::HintText("扩大范围：资产新增填平 0 的 tile，保存场景时写盘；缩小：立即移除多余瓦片（资产数据保留）");
+}
+
 } // namespace
 
 PropertyRegistry& PropertyRegistry::Get() {
@@ -431,6 +475,7 @@ void PropertyRegistry::RegisterBuiltinDrawers() {
         const std::string sceneCameraName{Camera{}.TypeName()};
         const std::string animatorName{Animator{}.TypeName()};
         const std::string rotatorName{Rotator{}.TypeName()};
+        const std::string terrainName{Terrain{}.TypeName()};
 
         registry.RegisterDrawer<SpriteRenderer>(spriteName, &DrawSpriteRenderer);
         registry.RegisterDrawer<MeshRenderer>(meshName, &DrawMeshRenderer);
@@ -439,6 +484,8 @@ void PropertyRegistry::RegisterBuiltinDrawers() {
         registry.RegisterDrawer<Camera>(sceneCameraName, &DrawCamera);
         registry.RegisterDrawer<Animator>(animatorName, &DrawAnimator);
         registry.RegisterDrawer<Rotator>(rotatorName, &DrawRotator);
+        // Terrain 不注册移除桥：移除地形走「删除实体」流程（会同步清理 chunk/绑定）。
+        registry.RegisterDrawer<Terrain>(terrainName, &DrawTerrain);
 
         // 类型擦除的移除桥（编辑器自备，不改 Entity.h）。
         registry.RegisterRemove<SpriteRenderer>(spriteName);

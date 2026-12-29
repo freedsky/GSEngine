@@ -10,6 +10,8 @@
 #include "ImGuizmo.h"
 
 #include "framework/Entity.h"
+#include "framework/Scene.h"
+#include "framework/Terrain/Terrain.h"
 #include "framework/Transform.h"
 
 namespace gs::editor {
@@ -99,22 +101,55 @@ void SceneGizmo::Build2DMatrices(const glm::vec2& center, float zoom, int width,
                                center.y - halfH, -1000.0f, 1000.0f);
 }
 
+void SceneGizmo::CancelDrag(gs::Scene* scene) noexcept {
+    if (m_Dragging && m_DragTerrain && scene != nullptr) {
+        if (gs::Entity* entity = scene->Find(m_DragEntity)) {
+            if (gs::Terrain* terrain = entity->Get<gs::Terrain>()) {
+                terrain->gridOffset = m_DragTerrainBeforeOffset;
+            }
+            entity->transform.SetLocalPosition(
+                gs::TerrainPositionFromOffset(m_DragTerrainBeforeOffset));
+            entity->transform.SetLocalRotation(glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+            entity->transform.SetLocalScale(glm::vec3{1.0f, 1.0f, 1.0f});
+        }
+    }
+    m_Dragging = false;
+    m_DragEntity = EntityId{};
+    m_DragTerrain = false;
+}
+
 SceneGizmo::Result SceneGizmo::Update(gs::Entity* entity, bool editable, const Frame& frame) {
     Result result;
     if (!editable || entity == nullptr || frame.rectSize.x < 8.0f || frame.rectSize.y < 8.0f) {
         // 播放/取消选中/目标被删：放弃未完成的拖动，不提交撤销。
+        if (m_Dragging && m_DragTerrain && entity != nullptr && entity->id == m_DragEntity) {
+            if (gs::Terrain* terrain = entity->Get<gs::Terrain>()) {
+                terrain->gridOffset = m_DragTerrainBeforeOffset;
+            }
+            entity->transform.SetLocalPosition(
+                gs::TerrainPositionFromOffset(m_DragTerrainBeforeOffset));
+            entity->transform.SetLocalRotation(glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+            entity->transform.SetLocalScale(glm::vec3{1.0f, 1.0f, 1.0f});
+        }
         m_Dragging = false;
         m_DragEntity = EntityId{};
+        m_DragTerrain = false;
         return result;
     }
     if (m_Dragging && entity->id != m_DragEntity) {
         // 拖动中途换了选中目标：按中断处理（ImGuizmo 的 editingID 也会自然失配）。
         m_Dragging = false;
+        m_DragTerrain = false;
     }
+    const bool terrainMode =
+        frame.terrainTranslateOnly && entity->Get<gs::Terrain>() != nullptr;
     if (!m_Dragging) {
         // 每帧空闲时刷新 before 快照：按下把手的第一帧 Manipulate 就会改写矩阵，
         // 所以 before 必须取"上一帧/本帧调用前"的原始局部值。
         m_Before = TransformValues::Capture(entity->transform);
+        if (terrainMode) {
+            m_DragTerrainBeforeOffset = entity->Get<gs::Terrain>()->gridOffset;
+        }
     }
 
     glm::mat4 world = entity->transform.WorldMatrix();
@@ -123,16 +158,22 @@ SceneGizmo::Result SceneGizmo::Update(gs::Entity* entity, bool editable, const F
     float delta[16];
     std::memset(delta, 0, sizeof(delta));
 
-    const ImGuizmo::OPERATION operation = ToImGuizmoOperation(m_Operation, frame.twoD);
-    const ImGuizmo::MODE mode = m_LocalSpace ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+    const ImGuizmo::OPERATION operation =
+        terrainMode
+            ? (frame.twoD
+                   ? static_cast<ImGuizmo::OPERATION>(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y)
+                   : ImGuizmo::TRANSLATE)
+            : ToImGuizmoOperation(m_Operation, frame.twoD);
+    const ImGuizmo::MODE mode =
+        (terrainMode || !m_LocalSpace) ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
 
     float snapTranslation[3] = {0.0f, 0.0f, 0.0f};
     float snapScalar = 0.0f;
     const float* snap = nullptr;
-    if (frame.snapEnabled) {
-        switch (m_Operation) {
+    if (frame.snapEnabled || terrainMode) {
+        switch (terrainMode ? Operation::Translate : m_Operation) {
             case Operation::Translate: {
-                const float step = frame.twoD ? 16.0f : 0.25f;
+                const float step = terrainMode ? 16.0f : (frame.twoD ? 16.0f : 0.25f);
                 snapTranslation[0] = snapTranslation[1] = snapTranslation[2] = step;
                 snap = snapTranslation;
                 break;
@@ -154,8 +195,10 @@ SceneGizmo::Result SceneGizmo::Update(gs::Entity* entity, bool editable, const F
     // 2D：平移/缩放隐藏 Z 轴（参数 true = 隐藏）；但旋转用的是 ROTATE_SCREEN（屏幕空间外环），
     // ImGuizmo 只在 mAxisMask == 0 时绘制这个外环，所以 2D 旋转不能掩码 Z。
     // 且 2D 不做轴翻转（正交俯视下 Y 轴始终朝世界 +Y）。
-    const bool maskZ = frame.twoD && m_Operation != Operation::Rotate;
-    ImGuizmo::SetAxisMask(false, false, maskZ);
+    // R2-H：地形平移只保留 XZ 平面轴（3D 视图隐藏 Y 轴）。
+    const bool maskY = terrainMode && !frame.twoD;
+    const bool maskZ = frame.twoD && (terrainMode || m_Operation != Operation::Rotate);
+    ImGuizmo::SetAxisMask(false, maskY, maskZ);
     ImGuizmo::AllowAxisFlip(!frame.twoD);
     // 按住 Alt（相机环绕/平移修饰键）时只画不响应，把鼠标让给相机。
     ImGuizmo::Enable(frame.allowInput);
@@ -172,26 +215,64 @@ SceneGizmo::Result SceneGizmo::Update(gs::Entity* entity, bool editable, const F
     if (usingNow && !m_Dragging) {
         m_Dragging = true;
         m_DragEntity = entity->id;
-        m_DragCommand = CommandName(m_Operation);
+        m_DragCommand = terrainMode ? "移动地形" : CommandName(m_Operation);
+        m_DragTerrain = terrainMode;
     }
     if (m_Dragging && changed) {
-        glm::mat4 modified;
-        std::memcpy(&modified[0][0], matrix, sizeof(matrix));
-        ApplyWorldMatrix(entity->transform, modified, frame.twoD, m_Before);
+        if (terrainMode) {
+            // R2-H：世界平移吸附 16 m 网格 → gridOffset；Transform 位置/旋转/缩放同步锁定。
+            const CellCoord offset = gs::TerrainOffsetFromPosition(
+                glm::vec3{matrix[12], matrix[13], matrix[14]});
+            if (gs::Terrain* terrain = entity->Get<gs::Terrain>()) {
+                terrain->gridOffset = offset;
+            }
+            const glm::vec3 targetWorld = gs::TerrainPositionFromOffset(offset);
+            glm::vec3 localPos = targetWorld;
+            if (gs::Transform* parent = entity->transform.GetParent(); parent != nullptr) {
+                const glm::vec4 local =
+                    glm::inverse(parent->WorldMatrix()) * glm::vec4{targetWorld, 1.0f};
+                localPos = glm::vec3{local.x, local.y, local.z};
+            }
+            entity->transform.SetLocalPosition(localPos);
+            entity->transform.SetLocalRotation(glm::quat{1.0f, 0.0f, 0.0f, 0.0f});
+            entity->transform.SetLocalScale(glm::vec3{1.0f, 1.0f, 1.0f});
+        } else {
+            glm::mat4 modified;
+            std::memcpy(&modified[0][0], matrix, sizeof(matrix));
+            ApplyWorldMatrix(entity->transform, modified, frame.twoD, m_Before);
+        }
     }
 
     result.hovered = overHandle || usingNow;
     result.usingNow = usingNow;
     if (m_Dragging && !usingNow) {
+        const bool wasTerrain = m_DragTerrain;
         m_Dragging = false;
         m_DragEntity = EntityId{};
-        const TransformValues after = TransformValues::Capture(entity->transform);
-        if (after != m_Before) {
-            result.dragEnded = true;
-            result.entity = entity->id;
-            result.before = m_Before;
-            result.after = after;
-            result.commandName = m_DragCommand;
+        m_DragTerrain = false;
+        if (terrainMode || wasTerrain) {
+            const gs::Terrain* terrain = entity->Get<gs::Terrain>();
+            const CellCoord afterOffset =
+                terrain != nullptr ? terrain->gridOffset : m_DragTerrainBeforeOffset;
+            if (afterOffset != m_DragTerrainBeforeOffset) {
+                result.dragEnded = true;
+                result.entity = entity->id;
+                result.terrainMove = true;
+                result.beforeOffset = m_DragTerrainBeforeOffset;
+                result.afterOffset = afterOffset;
+                result.before = m_Before;
+                result.after = TransformValues::Capture(entity->transform);
+                result.commandName = "移动地形";
+            }
+        } else {
+            const TransformValues after = TransformValues::Capture(entity->transform);
+            if (after != m_Before) {
+                result.dragEnded = true;
+                result.entity = entity->id;
+                result.before = m_Before;
+                result.after = after;
+                result.commandName = m_DragCommand;
+            }
         }
     }
     return result;

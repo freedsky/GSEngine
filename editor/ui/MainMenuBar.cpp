@@ -38,7 +38,6 @@ void MainMenuBar::Draw(EditorContext& ctx) {
     if (ImGui::BeginMenu("文件")) {
         ActionMenuItem(ctx, EditorActionId::NewScene);
         ActionMenuItem(ctx, EditorActionId::OpenScene);
-        ActionMenuItem(ctx, EditorActionId::OpenWorld); // M16.5：打开世界…
         if (ImGui::MenuItem("重新加载当前场景", nullptr, false, editable && ctx.files.HasPath())) {
             ReloadScene(ctx);
         }
@@ -88,10 +87,15 @@ void MainMenuBar::Draw(EditorContext& ctx) {
         ImGui::MenuItem(kSceneViewWindow, nullptr, &ctx.showSceneView);
         ImGui::MenuItem(kProjectWindow, nullptr, &ctx.showProject);
         ImGui::MenuItem(kConsoleWindow, nullptr, &ctx.showConsole);
-        ImGui::MenuItem(kWorldWindow, nullptr, &ctx.showWorld); // M16.5：世界面板
-        ImGui::MenuItem(kTerrainWindow, nullptr, &ctx.showTerrain); // M17.3：地形面板
+        ImGui::MenuItem(kTerrainWindow, nullptr, &ctx.showTerrain); // M17.3/R2.4：地形面板
         ImGui::Separator();
         ActionMenuItem(ctx, EditorActionId::Focus);
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("调试")) {
+        // R2.4：世界面板降级为默认隐藏的流送调试浮窗（不随打开世界自动弹出）。
+        ImGui::MenuItem("流送", nullptr, &ctx.showWorld);
         ImGui::EndMenu();
     }
 

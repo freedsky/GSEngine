@@ -69,7 +69,9 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
         if (mesh->texturePath.empty()) {
             mesh->texture = nullptr; // 无纹理：渲染层用 1×1 白纹理 × color（模型则由材质贴图决定）
         } else {
-            const gs::ITexture* texture = resources.LoadTexture(mesh->texturePath);
+            const gs::ITexture* texture = mesh->layered
+                                              ? resources.LoadTiledTexture(mesh->texturePath)
+                                              : resources.LoadTexture(mesh->texturePath);
             if (texture == nullptr) {
                 GS_LOG_WARN("3D 纹理回填失败: 实体 '{}' 的 texturePath '{}' 无法加载，将按纯色显示",
                             entity.name, mesh->texturePath);
@@ -83,7 +85,7 @@ void SceneTextureBinder::BindEntity(gs::Entity& entity, gs::ResourceManager& res
                     mesh->layerTextures[i] = nullptr;
                     continue;
                 }
-                const gs::ITexture* layerTexture = resources.LoadTexture(path);
+                const gs::ITexture* layerTexture = resources.LoadTiledTexture(path);
                 if (layerTexture == nullptr) {
                     GS_LOG_WARN("3D 层纹理回填失败: 实体 '{}' 的第 {} 层 '{}' 无法加载，将用白色回退",
                                 entity.name, i + 2, path);

@@ -11,7 +11,8 @@ bool SameFloat(float a, float b) noexcept {
     return std::bit_cast<u32>(a) == std::bit_cast<u32>(b);
 }
 
-glm::vec3 TileVertexNormal(const TerrainTileData& tile, int col, int row) noexcept {
+glm::vec3 TileVertexNormal(const TerrainTileData& tile, int col, int row,
+                           const TerrainEdgeHeights* edges) noexcept {
     auto heightAt = [&tile](int c, int r) noexcept -> float {
         return tile.heights[static_cast<usize>(r) * static_cast<usize>(kTerrainTileGrid) +
                             static_cast<usize>(c)];
@@ -19,17 +20,37 @@ glm::vec3 TileVertexNormal(const TerrainTileData& tile, int col, int row) noexce
     const float h = heightAt(col, row);
     float dhdx = 0.0f;
     if (col == 0) {
-        dhdx = (heightAt(1, row) - h) / kTerrainVertexPitch;
+        if (edges != nullptr && edges->hasLeft) {
+            dhdx = (heightAt(1, row) - edges->left[0][static_cast<std::size_t>(row)]) /
+                   (2.0f * kTerrainVertexPitch);
+        } else {
+            dhdx = (heightAt(1, row) - h) / kTerrainVertexPitch;
+        }
     } else if (col == kTerrainCellQuads) {
-        dhdx = (h - heightAt(col - 1, row)) / kTerrainVertexPitch;
+        if (edges != nullptr && edges->hasRight) {
+            dhdx = (edges->right[0][static_cast<std::size_t>(row)] - heightAt(col - 1, row)) /
+                   (2.0f * kTerrainVertexPitch);
+        } else {
+            dhdx = (h - heightAt(col - 1, row)) / kTerrainVertexPitch;
+        }
     } else {
         dhdx = (heightAt(col + 1, row) - heightAt(col - 1, row)) / (2.0f * kTerrainVertexPitch);
     }
     float dhdz = 0.0f;
     if (row == 0) {
-        dhdz = (heightAt(col, 1) - h) / kTerrainVertexPitch;
+        if (edges != nullptr && edges->hasTop) {
+            dhdz = (heightAt(col, 1) - edges->top[0][static_cast<std::size_t>(col)]) /
+                   (2.0f * kTerrainVertexPitch);
+        } else {
+            dhdz = (heightAt(col, 1) - h) / kTerrainVertexPitch;
+        }
     } else if (row == kTerrainCellQuads) {
-        dhdz = (h - heightAt(col, row - 1)) / kTerrainVertexPitch;
+        if (edges != nullptr && edges->hasBottom) {
+            dhdz = (edges->bottom[0][static_cast<std::size_t>(col)] - heightAt(col, row - 1)) /
+                   (2.0f * kTerrainVertexPitch);
+        } else {
+            dhdz = (h - heightAt(col, row - 1)) / kTerrainVertexPitch;
+        }
     } else {
         dhdz = (heightAt(col, row + 1) - heightAt(col, row - 1)) / (2.0f * kTerrainVertexPitch);
     }
@@ -125,8 +146,9 @@ bool TerrainTileData::operator==(const TerrainTileData& other) const noexcept {
     return true;
 }
 
-bool TerrainTileData::SampleHeight(float worldX, float worldZ, float& outHeight) const noexcept {
-    const glm::vec3 origin = CellOrigin(cell);
+bool TerrainTileData::SampleHeight(float worldX, float worldZ, float& outHeight,
+                                   const CellCoord& gridOffset) const noexcept {
+    const glm::vec3 origin = TileWorldOrigin(cell, gridOffset);
     const float maxX = origin.x + kWorldCellSize;
     const float maxZ = origin.z + kWorldCellSize;
     // NaN 也会因比较为 false 被拒绝；inf 同样落在闭域外。
@@ -158,18 +180,18 @@ bool TerrainTileData::SampleHeight(float worldX, float worldZ, float& outHeight)
 }
 
 void TerrainTileData::ApplyBrush(BrushType type, float cx, float cz, float radius, float strength,
-                                 float dt) noexcept {
+                                 float dt, const CellCoord& gridOffset) noexcept {
     if (!std::isfinite(cx) || !std::isfinite(cz) || !std::isfinite(radius) ||
         !(radius > 0.0f) || !std::isfinite(strength) || !(strength > 0.0f) ||
         !std::isfinite(dt) || !(dt > 0.0f)) {
         return;
     }
-    const glm::vec3 origin = CellOrigin(cell);
+    const glm::vec3 origin = TileWorldOrigin(cell, gridOffset);
     float flattenTarget = 0.0f;
     if (type == BrushType::Flatten) {
         const float sampleX = std::clamp(cx, origin.x, origin.x + kWorldCellSize);
         const float sampleZ = std::clamp(cz, origin.z, origin.z + kWorldCellSize);
-        if (!SampleHeight(sampleX, sampleZ, flattenTarget)) {
+        if (!SampleHeight(sampleX, sampleZ, flattenTarget, gridOffset)) {
             return;
         }
     }
@@ -218,16 +240,17 @@ void TerrainTileData::ApplyBrush(BrushType type, float cx, float cz, float radiu
     }
 }
 
-void TerrainTileData::FlattenTo(float worldX, float worldZ, float radius) noexcept {
+void TerrainTileData::FlattenTo(float worldX, float worldZ, float radius,
+                                const CellCoord& gridOffset) noexcept {
     if (!std::isfinite(worldX) || !std::isfinite(worldZ) || !std::isfinite(radius) ||
         !(radius > 0.0f)) {
         return;
     }
-    const glm::vec3 origin = CellOrigin(cell);
+    const glm::vec3 origin = TileWorldOrigin(cell, gridOffset);
     const float sampleX = std::clamp(worldX, origin.x, origin.x + kWorldCellSize);
     const float sampleZ = std::clamp(worldZ, origin.z, origin.z + kWorldCellSize);
     float target = 0.0f;
-    if (!SampleHeight(sampleX, sampleZ, target)) {
+    if (!SampleHeight(sampleX, sampleZ, target, gridOffset)) {
         return;
     }
     const auto original = heights;
@@ -252,9 +275,10 @@ void TerrainTileData::FlattenTo(float worldX, float worldZ, float radius) noexce
     }
 }
 
-MeshData MakeTerrainTileMeshData(const TerrainTileData& tile) {
+MeshData MakeTerrainTileMeshData(const TerrainTileData& tile, const CellCoord& gridOffset,
+                                 const TerrainEdgeHeights* edges) {
     MeshData data;
-    const glm::vec3 origin = CellOrigin(tile.cell);
+    const glm::vec3 origin = TileWorldOrigin(tile.cell, gridOffset);
     data.vertices.resize(kTerrainTileVertices);
     for (int row = 0; row < kTerrainTileGrid; ++row) {
         for (int col = 0; col < kTerrainTileGrid; ++col) {
@@ -265,7 +289,7 @@ MeshData MakeTerrainTileMeshData(const TerrainTileData& tile) {
             const float z = origin.z + static_cast<float>(row) * kTerrainVertexPitch;
             MeshVertex& vertex = data.vertices[index];
             vertex.position = glm::vec3{x, tile.heights[index], z};
-            vertex.normal = TileVertexNormal(tile, col, row);
+            vertex.normal = TileVertexNormal(tile, col, row, edges);
             vertex.uv = glm::vec2{static_cast<float>(col) / static_cast<float>(kTerrainCellQuads),
                                   static_cast<float>(row) / static_cast<float>(kTerrainCellQuads)};
             vertex.weights = glm::u8vec4{

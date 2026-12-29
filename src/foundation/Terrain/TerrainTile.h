@@ -32,6 +32,10 @@ inline constexpr int kTerrainTileGrid = kTerrainGrid; // 17
 inline constexpr int kTerrainTileCells = kTerrainCellQuads; // 16
 inline constexpr std::size_t kTerrainTileHeightCount = kTerrainTileVertices; // 289
 inline constexpr std::size_t kTerrainTileWeightCount = 4u * kTerrainTileVertices; // 1156
+// R2 验收修复：单片地形 / 组件范围 / 资产范围单轴 tile 数上限（创建弹窗与检视面板同一口径，
+// 资产加载与扩容校验同值）。防误输入超大范围导致 EnsureRange 海量填平与驻留调度卡死；
+// 64×64 = 4096 tile（1 km²）已远超验收世界（最大 16×16 tile）。
+inline constexpr int kTerrainMaxTilesPerAxis = 64;
 
 // ---- M17.3 地形笔刷 ----
 enum class BrushType : u8 {
@@ -86,21 +90,44 @@ struct TerrainTileData {
 
     // 双线性插值：仅 [cellOrigin, cellOrigin+16]² 闭域内返回 true 并写 outHeight；
     // 域外（含 NaN）返回 false 且不改写 outHeight。
-    [[nodiscard]] bool SampleHeight(float worldX, float worldZ, float& outHeight) const noexcept;
+    [[nodiscard]] bool SampleHeight(float worldX, float worldZ, float& outHeight,
+                                   const CellCoord& gridOffset = {}) const noexcept;
 
     // 在本 tile 上应用一笔笔刷（单 tile 语义，供无头单测与单 tile 工具用）：
     // 仅写入距 (cx,cz) 不超过 radius 的顶点；半径外及无效参数逐位不变。
     // Smooth 的邻居取本 tile 内 4 邻（边界缺失方向回落自身），基于应用前快照避免顺序依赖；
     // Flatten 目标高度取 (cx,cz) 钳制到本 tile 闭域的采样值。
-    void ApplyBrush(BrushType type, float cx, float cz, float radius, float strength, float dt) noexcept;
+    void ApplyBrush(BrushType type, float cx, float cz, float radius, float strength, float dt,
+                    const CellCoord& gridOffset = {}) noexcept;
 
     // 将 (worldX,worldZ) 钳制到本 tile 闭域采样出的高度作为目标，按半径衰减（全权重）压平本 tile。
-    void FlattenTo(float worldX, float worldZ, float radius) noexcept;
+    void FlattenTo(float worldX, float worldZ, float radius,
+                   const CellCoord& gridOffset = {}) noexcept;
+};
+
+// R2 验收修复：相邻 tile 边界内侧高度采样（跨 tile 连续法线用；索引为 17 顶点网格的边坐标）。
+// 每个边方向按 3 个 LOD 级（stride 1/2/4 m）各存一组：邻居越过共享边界向内的采样
+//   left  = 邻居 cell.x-1 的 col 16-stride；right = 邻居 cell.x+1 的 col stride；
+//   top   = 邻居 cell.y-1 的 row 16-stride；bottom = 邻居 cell.y+1 的 row stride。
+// 共享边界顶点本身与两侧高度相同，中心差分必须取两侧各自的内点才连续。
+// 未提供邻居（has*=false）时该边退回本 tile 单侧差分（与历史行为一致）。
+inline constexpr int kTerrainEdgeLodLevels = 3;
+struct TerrainEdgeHeights {
+    bool hasLeft = false;   // cell.x-1 邻居
+    bool hasRight = false;  // cell.x+1 邻居
+    bool hasTop = false;    // cell.y-1 邻居
+    bool hasBottom = false; // cell.y+1 邻居
+    std::array<std::array<float, kTerrainTileGrid>, kTerrainEdgeLodLevels> left{};
+    std::array<std::array<float, kTerrainTileGrid>, kTerrainEdgeLodLevels> right{};
+    std::array<std::array<float, kTerrainTileGrid>, kTerrainEdgeLodLevels> top{};
+    std::array<std::array<float, kTerrainTileGrid>, kTerrainEdgeLodLevels> bottom{};
 };
 
 // tile → CPU 网格（世界坐标顶点 + 局部索引；逆时针绕序，+Y 向上）。
 // 顶点位置/高度恒等位于 CellOrigin + (col,row)*pitch；UV 为 tile 局部 0..1；
-// 法线由本 tile 高度场差分得到（内部中心差分，边界单侧差分）。
-[[nodiscard]] MeshData MakeTerrainTileMeshData(const TerrainTileData& tile);
+// 法线由高度场差分得到（内部中心差分；边界优先用邻居边界高度做中心差分，缺邻居时单侧差分）。
+[[nodiscard]] MeshData MakeTerrainTileMeshData(const TerrainTileData& tile,
+                                                const CellCoord& gridOffset = {},
+                                                const TerrainEdgeHeights* edges = nullptr);
 
 } // namespace gs

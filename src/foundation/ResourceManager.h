@@ -53,6 +53,10 @@ public:
     // （磁盘上后放的文件、或先设置 GS_ASSETS 再重试，都能生效）。
     [[nodiscard]] const ITexture* LoadTexture(std::string_view relativePath);
 
+    // 平铺采样纹理（地形层贴图）：Linear + Repeat + mipmap，按纹理自然瓦片重复。
+    // 缓存键为 "<relativePath>#tiled"，与 LoadTexture（Nearest/ClampToEdge）互不干扰。
+    [[nodiscard]] const ITexture* LoadTiledTexture(std::string_view relativePath);
+
     // 从 CPU 侧 Image 直接上传并缓存纹理（glTF 内嵌贴图 / data URI）。
     // cacheKey 是缓存键（与文件路径共用一张表，约定以 "embedded://" 开头避免撞键）；
     // 同一 key 重复调用返回同一指针；失败不缓存并记录日志。

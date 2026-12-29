@@ -21,6 +21,7 @@
 #include "core/Types.h"
 #include "foundation/Terrain/TerrainTile.h"
 #include "foundation/World/WorldLayout.h"
+#include "framework/Entity.h"
 
 namespace gs {
 class TerrainSystem;
@@ -48,7 +49,7 @@ struct TerrainEditConfig {
 
 struct TerrainEditInput {
     float dt = 0.0f;
-    bool worldMode = false;
+    bool worldMode = false; // R2.4：组件模式可编辑上下文就绪（选中/绑定带 Terrain 组件的实体）
     bool editable = true;
     bool view3D = false;
     bool pointerInView = false;
@@ -65,6 +66,9 @@ struct TerrainRayHit {
     glm::vec3 point{0.0f};
     CellCoord cell{};
     float height = 0.0f;
+    // R2 验收修复：命中的地形实体（多地形并存时笔刷按命中实体定位）。
+    EntityId terrainEntity{};
+    CellCoord worldCell{};
 };
 
 class TerrainEdit {
@@ -78,10 +82,21 @@ public:
     // 与驻留地形网格三角形求最近交点（未命中返回 false 且 out.hit=false）。
     [[nodiscard]] static bool RaycastTerrain(const WorldHost& host, const glm::vec3& origin,
                                              const glm::vec3& dir, TerrainRayHit& out);
+    // R2 组件模式：命中 TerrainSystem 的活动地形（out.cell 为资产格号）。
+    [[nodiscard]] static bool RaycastTerrain(TerrainSystem& terrain, const glm::vec3& origin,
+                                             const glm::vec3& dir, TerrainRayHit& out);
     // 收集笔刷半径内「有顶点落入」的所有世界 cell：已驻留完整地形放 outCells，
     // 其余（未驻留/无地形/无地形实体）放 outMissing；两者均按 (y,x) 排序。
     static void GatherBrushCells(const WorldHost& host, float centerX, float centerZ, float radius,
                                  std::vector<CellCoord>& outCells,
+                                 std::vector<CellCoord>& outMissing);
+    // R2 组件模式：按活动 Terrain 组件 + 资产范围收集。
+    static void GatherBrushCells(TerrainSystem& terrain, float centerX, float centerZ,
+                                 float radius, std::vector<CellCoord>& outCells,
+                                 std::vector<CellCoord>& outMissing);
+    // R2 组件模式：按指定地形实体 + 其组件范围收集（多地形并存笔刷用）。
+    static void GatherBrushCells(TerrainSystem& terrain, EntityId terrainEntity, float centerX,
+                                 float centerZ, float radius, std::vector<CellCoord>& outCells,
                                  std::vector<CellCoord>& outMissing);
 
     void SetEnabled(bool enabled) noexcept;
@@ -105,6 +120,13 @@ public:
     // 仅清本对象运行态（不碰宿主数据；宿主关闭/销毁前调用）。
     void ResetRuntime();
 
+    // ---- R2 组件模式重载（不依赖 WorldHost；数据来自 TerrainSystem 的活动地形/资产）----
+    void Update(TerrainSystem* terrain, UndoStack* undo, const TerrainEditInput& input);
+    [[nodiscard]] bool BeginStroke(TerrainSystem* terrain, const TerrainRayHit& hit);
+    [[nodiscard]] bool ApplyStroke(TerrainSystem* terrain, const TerrainRayHit& hit, float dt);
+    [[nodiscard]] bool EndStroke(TerrainSystem* terrain, UndoStack* undo);
+    void CancelStroke(TerrainSystem* terrain);
+
     [[nodiscard]] bool IsStroking() const noexcept;
     [[nodiscard]] const TerrainRayHit& HoverHit() const noexcept;
     [[nodiscard]] bool IsAvailable() const noexcept;
@@ -116,6 +138,11 @@ public:
 
 private:
     struct Impl;
+    void UpdateInternal(UndoStack* undo, const TerrainEditInput& input);
+    [[nodiscard]] bool BeginStrokeInternal(const TerrainRayHit& hit);
+    [[nodiscard]] bool ApplyStrokeInternal(const TerrainRayHit& hit, float dt);
+    [[nodiscard]] bool EndStrokeInternal(UndoStack* undo);
+    void CancelStrokeInternal();
     std::unique_ptr<Impl> m_Impl;
 };
 

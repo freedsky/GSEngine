@@ -77,7 +77,8 @@ LoadReport BindEntityResources(Entity& entity, ResourceManager& resources,
         if (mesh->texture == nullptr) {
             const std::string path = ResolvePath(manifest, mesh->textureRef, mesh->texturePath);
             if (!path.empty()) {
-                const ITexture* texture = resources.LoadTexture(path);
+                const ITexture* texture = mesh->layered ? resources.LoadTiledTexture(path)
+                                                        : resources.LoadTexture(path);
                 if (texture == nullptr) {
                     mesh->texture = resources.GetMissingTexturePlaceholder();
                     report.issues.push_back(BindingIssue{entity.id, entity.name, "MeshRenderer",
@@ -97,7 +98,7 @@ LoadReport BindEntityResources(Entity& entity, ResourceManager& resources,
                 if (mesh->layerTextures[i] != nullptr) {
                     continue;
                 }
-                mesh->layerTextures[i] = resources.LoadTexture(layerPath);
+                mesh->layerTextures[i] = resources.LoadTiledTexture(layerPath);
                 if (mesh->layerTextures[i] == nullptr) {
                     report.issues.push_back(BindingIssue{
                         entity.id, entity.name, "MeshRenderer",

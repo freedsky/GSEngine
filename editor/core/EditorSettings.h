@@ -65,6 +65,13 @@ struct EditorSettings {
     // M15.6 渲染调试视图档位（RenderDebugView 整数值 0..5，越界回落 0=Lit；JSON 段 "render"）
     int renderDebugView = 0;
 
+    // R2 验收修复：编辑器场景视图相机参数（「设置 → 渲染设置 → 场景视图相机」可调；
+    // JSON 段 "sceneCamera"；默认值 60/0.1/100/200 与历史一致）。
+    float sceneCameraFov = 60.0f;            // 20..120°
+    float sceneCameraNear = 0.1f;            // 0.01..5 m
+    float sceneCameraFar = 100.0f;           // 50..5000 m
+    float sceneCameraOrbitMaxDistance = 200.0f; // 10..2000 m
+
     // M17.6 地形笔刷参数（地形面板可调；JSON 段 "terrain"；默认值与 TerrainEditConfig 一致）
     int terrainBrush = 0;                 // BrushType 0..4（Raise/Lower/Smooth/Flatten/PaintLayer）
     float terrainRadius = 4.0f;           // 0.25..32 m

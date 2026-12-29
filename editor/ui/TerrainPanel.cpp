@@ -5,6 +5,7 @@
 #include <cstring>
 #include <format>
 #include <string>
+#include <vector>
 
 #include "imgui.h"
 
@@ -12,8 +13,10 @@
 #include "editor/core/EditorContext.h"
 #include "editor/core/HeightmapImport.h"
 #include "editor/ui/EditorLayout.h"
+#include "framework/Scene.h"
+#include "framework/Terrain/Terrain.h"
+#include "framework/Terrain/TerrainDataAsset.h"
 #include "framework/Terrain/TerrainSystem.h"
-#include "framework/World/WorldHost.h"
 #include "platform/FileSystem.h"
 
 namespace gs::editor {
@@ -60,23 +63,43 @@ void TerrainPanel::Draw(EditorContext& ctx) {
     ImGui::SetNextWindowPos(ImVec2(x, viewport->WorkPos.y + 48.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_FirstUseEver);
     if (ImGui::Begin(kTerrainWindow, &ctx.showTerrain)) {
-        if (ctx.worldHost == nullptr) {
-            ImGui::TextDisabled("未进入世界模式");
-            ImGui::TextWrapped("通过 文件 → 打开世界… 或控制台 world.open 进入世界编辑模式后，"
+        gs::TerrainSystem* sys = ctx.terrainSystem.get();
+        gs::Entity* selected =
+            ctx.scene != nullptr ? ctx.scene->Find(ctx.selection.Primary()) : nullptr;
+        gs::Terrain* terrainComp = selected != nullptr ? selected->Get<gs::Terrain>() : nullptr;
+        if (sys == nullptr || !sys->IsComponentMode() || selected == nullptr ||
+            terrainComp == nullptr) {
+            ImGui::TextDisabled("未选中带 Terrain 组件的实体");
+            ImGui::TextWrapped("在 层级 面板选中一个地形实体，或用「＋ 地形」创建地形后，"
                                "可在此启用 3D 地形雕刻。");
             ImGui::End();
             return;
         }
+        // 笔刷目标即当前选中的地形实体（切换选中时先取消进行中的 stroke，避免写入错目标）。
+        if (sys->ActiveTerrainEntity() != selected->id) {
+            if (ctx.terrainEdit.IsStroking()) {
+                ctx.terrainEdit.CancelStroke(sys);
+            }
+            sys->SetActiveTerrain(selected->id);
+        }
+        gs::TerrainDataAsset* asset = sys->AssetOf(selected->id);
+        if (asset == nullptr || !asset->IsLoaded()) {
+            ImGui::TextDisabled("地形资产尚未就绪或加载失败");
+            ImGui::TextWrapped("资产路径: %s", terrainComp->assetPath.c_str());
+            ImGui::End();
+            return;
+        }
 
-        if (m_SyncedHost != ctx.worldHost.get()) {
-            m_SyncedHost = ctx.worldHost.get();
+        if (m_SyncedTerrain != selected->id || m_SyncedAsset != asset) {
+            m_SyncedTerrain = selected->id;
+            m_SyncedAsset = asset;
             m_LayerSynced = false;
             m_LayerStatus.clear();
             m_ImportStatus.clear();
         }
-        if (!m_LayerSynced && !ctx.worldHost->TerrainCells().empty()) {
-            const TerrainTileData* first =
-                ctx.worldHost->TerrainOf(ctx.worldHost->TerrainCells().front());
+        if (!m_LayerSynced) {
+            const gs::TerrainAssetMeta& meta = asset->Meta();
+            const TerrainTileData* first = asset->Tile(meta.tileMin);
             if (first != nullptr) {
                 for (std::size_t i = 0; i < 4; ++i) {
                     if (i < first->layerCount) {
@@ -97,7 +120,7 @@ void TerrainPanel::Draw(EditorContext& ctx) {
         if (ImGui::Checkbox("启用地形编辑（3D 视图左键拖动雕刻）", &enabled)) {
             ctx.terrainEdit.SetEnabled(enabled);
             if (!enabled) {
-                ctx.terrainEdit.CancelStroke(ctx.worldHost.get(), ctx.terrainSystem.get());
+                ctx.terrainEdit.CancelStroke(sys);
             }
         }
         ImGui::TextDisabled("Alt+左键仍用于旋转视角；松开左键提交一笔，Ctrl+Z 可撤销");
@@ -177,7 +200,7 @@ void TerrainPanel::Draw(EditorContext& ctx) {
             ImGui::PopID();
         }
         ImGui::BeginDisabled(ctx.terrainEdit.IsStroking());
-        const bool applyLayersPressed = ImGui::Button("应用材质层到驻留 tile");
+        const bool applyLayersPressed = ImGui::Button("应用材质层到地形资产（全部 tile）");
         ImGui::EndDisabled();
         if (applyLayersPressed) {
             int configured = 1;
@@ -186,10 +209,12 @@ void TerrainPanel::Draw(EditorContext& ctx) {
                     configured = std::max(configured, i + 1);
                 }
             }
+            sys->SetActiveTerrain(selected->id);
             int changedTiles = 0;
             int failedTiles = 0;
-            for (const CellCoord& coord : ctx.worldHost->TerrainCells()) {
-                const TerrainTileData* tile = ctx.worldHost->TerrainOf(coord);
+            const std::vector<CellCoord> allTiles = asset->AllTiles();
+            for (const CellCoord& coord : allTiles) {
+                const TerrainTileData* tile = asset->Tile(coord);
                 if (tile == nullptr) {
                     continue;
                 }
@@ -213,10 +238,8 @@ void TerrainPanel::Draw(EditorContext& ctx) {
                 if (updated == *tile) {
                     continue;
                 }
-                if (ctx.worldHost->SetTerrainTileData(coord, std::move(updated), true)) {
-                    if (ctx.terrainSystem != nullptr) {
-                        ctx.terrainSystem->Invalidate(coord);
-                    }
+                if (asset->SetTile(coord, std::move(updated))) {
+                    sys->NotifyActiveTileReplaced(coord);
                     ++changedTiles;
                 } else {
                     ++failedTiles;
@@ -277,16 +300,20 @@ void TerrainPanel::Draw(EditorContext& ctx) {
         }
 
         ImGui::SeparatorText("状态");
-        const std::size_t terrainDirty = ctx.worldHost->TerrainDirtyCells().size();
-        ImGui::Text("驻留地形 cell %zu | 地形脏 %zu", ctx.worldHost->TerrainCells().size(),
-                    terrainDirty);
+        const gs::TerrainSystem::TerrainStats& ts = sys->Stats();
+        ImGui::Text("驻留地形 tile %d/%d | 地形脏 %d", ts.residentTiles, ts.totalTiles,
+                    sys->DirtyTileCount());
+        ImGui::TextDisabled("资产: %s | 网格偏移 (%d, %d)", terrainComp->assetPath.c_str(),
+                            terrainComp->gridOffset.x, terrainComp->gridOffset.y);
         ImGui::SameLine();
         ImGui::TextDisabled("(Ctrl+S 保存)");
 
         const TerrainRayHit& hover = ctx.terrainEdit.HoverHit();
         if (hover.hit) {
-            ImGui::Text("命中 cell (%d, %d)  坐标 (%.2f, %.2f)  高度 %.2f", hover.cell.x,
-                        hover.cell.y, hover.point.x, hover.point.z, hover.height);
+            const CellCoord worldCell = OffsetCell(hover.cell, terrainComp->gridOffset);
+            ImGui::Text("命中 tile (%d, %d) 世界格 (%d, %d)  坐标 (%.2f, %.2f)  高度 %.2f",
+                        hover.cell.x, hover.cell.y, worldCell.x, worldCell.y, hover.point.x,
+                        hover.point.z, hover.height);
         } else {
             ImGui::TextDisabled("指针未命中已驻留地形");
         }

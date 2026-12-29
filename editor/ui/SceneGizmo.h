@@ -25,6 +25,7 @@
 
 namespace gs {
 class Entity;
+class Scene;
 }
 
 namespace gs::editor {
@@ -43,6 +44,8 @@ public:
         bool orthographic = false;     // ImGuizmo 正交口径（2D 视图为 true）
         bool snapEnabled = false;
         bool allowInput = true;        // false（如按住 Alt 让位给相机）时只画不响应
+        // R2-H：地形实体仅平移轴可用（rot/scale 置灰），强制 16 m 吸附并换算 gridOffset。
+        bool terrainTranslateOnly = false;
     };
 
     struct Result {
@@ -53,6 +56,10 @@ public:
         TransformValues before;
         TransformValues after;
         const char* commandName = ""; // "移动实体" / "旋转实体" / "缩放实体"
+        // R2-H：terrainMove=true 时提交 TerrainMoveCommand（beforeOffset/afterOffset）。
+        bool terrainMove = false;
+        CellCoord beforeOffset{};
+        CellCoord afterOffset{};
     };
 
     // 每帧调用一次（在 ImGui::Image 之后、拾取与相机交互之前）。entity 为空或
@@ -67,7 +74,8 @@ public:
     [[nodiscard]] bool IsSnapEnabled() const noexcept { return m_SnapEnabled; }
 
     // 中断当前拖动（切换场景/开始播放/删除实体）：丢弃本次改动，不再提交撤销。
-    void CancelDrag() noexcept { m_Dragging = false; }
+    // scene 非空且正在拖地形时把 gridOffset/位置还原到拖动前（不产生撤销记录）。
+    void CancelDrag(gs::Scene* scene = nullptr) noexcept;
 
     // 2D 相机（Camera2D）的 view / projection 拆解：与 Camera2D::GetViewProjection
     // 逐元素等价（世界 y 向下 → NDC y 向上），满足 ImGuizmo 需要独立矩阵的接口。
@@ -83,6 +91,9 @@ private:
     EntityId m_DragEntity{};
     TransformValues m_Before;
     const char* m_DragCommand = "";
+    // R2-H 地形平移拖动状态
+    bool m_DragTerrain = false;
+    CellCoord m_DragTerrainBeforeOffset{};
 };
 
 } // namespace gs::editor

@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/SlotMap.h"
+#include "foundation/World/WorldLayout.h"
 #include "framework/Entity.h"
 #include "editor/core/UndoStack.h"
 
@@ -87,6 +88,8 @@ public:
     void Undo() override;
     void Redo() override;
     [[nodiscard]] const char* Name() const override { return m_Name.c_str(); }
+    // 整场文本重载：实体 id 全部重排、chunk 内部实体不在文本里，必须重建运行态。
+    [[nodiscard]] bool NeedsSceneRebuild() const noexcept override { return true; }
 
     // 最近一次 Undo/Redo 的应用是否成功（文本解析失败时为 false，场景保持原样）。
     [[nodiscard]] bool LastApplySucceeded() const noexcept { return m_LastApplyOk; }
@@ -166,6 +169,29 @@ private:
     u64 m_EntityUid = 0;
     TransformValues m_Before;
     TransformValues m_After;
+    std::string m_Name;
+};
+
+// ---- TerrainMoveCommand -----------------------------------------------------
+// R2.4/R2-H 地形平移命令：Transform position 同步 = TerrainPositionFromOffset(offset)
+// （吸附 16 m 网格、Y=0、旋转/缩放恒等），组件 gridOffset 为平移真相；
+// 撤销/重做只改实体与组件，chunk 重建由 TerrainSystem 下一帧按 offset 变化自动完成。
+class TerrainMoveCommand final : public Command {
+public:
+    TerrainMoveCommand(gs::Scene& scene, EntityId entity, CellCoord beforeOffset,
+                       CellCoord afterOffset, std::string displayName = "移动地形");
+
+    void Undo() override;
+    void Redo() override;
+    [[nodiscard]] const char* Name() const override { return m_Name.c_str(); }
+
+private:
+    void Apply(const CellCoord& offset);
+
+    gs::Scene* m_Scene = nullptr;
+    u64 m_EntityUid = 0;
+    CellCoord m_Before{};
+    CellCoord m_After{};
     std::string m_Name;
 };
 

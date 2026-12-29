@@ -316,10 +316,10 @@ void WorldPanel::Draw(EditorContext& ctx) {
     }
 
     if (ctx.worldHost == nullptr) {
-        ImGui::TextDisabled("未进入世界模式");
+        ImGui::TextDisabled("当前场景不是分片世界（.world）");
         ImGui::Spacing();
-        ImGui::TextWrapped("用「文件 → 打开世界…」或控制台 world.open <世界名|路径> 进入世界编辑模式；"
-                           "打开后这里显示 cell 状态网格与流送参数。");
+        ImGui::TextWrapped("打开 .world 场景后，这里显示 cell 状态网格与流送参数"
+                           "（默认隐藏调试浮窗，可在「调试 → 流送」开关）。");
         ImGui::End();
         return;
     }

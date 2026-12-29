@@ -117,6 +117,12 @@
     <ClCompile Include="editor\core\TerrainSelfTest.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
+    <ClCompile Include="editor\core\TerrainR2SelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\TerrainSceneTools.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
     <ClCompile Include="editor\core\WorldGen.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
@@ -240,6 +246,12 @@
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\TerrainSelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\TerrainR2SelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\TerrainSceneTools.h">
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\WorldGen.h">

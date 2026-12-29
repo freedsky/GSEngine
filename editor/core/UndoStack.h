@@ -28,6 +28,11 @@ public:
     // 菜单显示"撤销 XXX"用；返回静态串或命令内部持久的串（命令活着期间有效）。
     [[nodiscard]] virtual const char* Name() const = 0;
 
+    // 撤销/重做后是否需要调用方重建场景运行态（如 TerrainSystem::OnSceneRebuilt）。
+    // 只有整场重载场景文本的结构命令（SceneStructureCommand）需要；字段级/地形笔刷/
+    // 地形平移等局部命令默认 false，避免每次撤销都销毁重建全部地形 chunk。
+    [[nodiscard]] virtual bool NeedsSceneRebuild() const noexcept { return false; }
+
     // 返回 true 表示已吸收 other（同类型、连续的合并，如连续拖同一滑条），other 被丢弃。
     // 首版靠"一次拖拽 = 一条命令"（控件停用才提交）天然不产生连续同字段命令，默认不合并。
     virtual bool MergeWith(const Command& other) {
@@ -66,6 +71,9 @@ public:
     [[nodiscard]] bool CanRedo() const noexcept { return !m_Redo.empty(); }
     [[nodiscard]] const char* UndoName() const noexcept;
     [[nodiscard]] const char* RedoName() const noexcept;
+    // 下一条将被撤销/重做的命令是否需要场景运行态重建（空栈返回 false）。
+    [[nodiscard]] bool UndoNeedsSceneRebuild() const noexcept;
+    [[nodiscard]] bool RedoNeedsSceneRebuild() const noexcept;
 
     // 清空撤销/重做历史（打开/新建场景、停止播放后调用）。不重置 Revision 与存档点。
     void Clear();

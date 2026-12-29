@@ -42,6 +42,8 @@ REQUIRED_PUBLIC_HEADERS = (
     "foundation/Terrain/TerrainCodec.h",
     "foundation/Terrain/TerrainLod.h",
     "framework/Terrain/TerrainSystem.h",
+    "framework/Terrain/Terrain.h",
+    "framework/Terrain/TerrainDataAsset.h",
 )
 # third_party dirs/headers that must NEVER be reachable from public headers
 FORBIDDEN_PREFIXES = ("box2d/", "Jolt/", "vulkan/", "KHR/", "glad/", "vma/", "volk.h")

@@ -1690,8 +1690,9 @@ void TestTerrainSystemLod(TestContext& t) {
         ET_CHECK(t, s.pendingRebuilds == 14);
         ET_CHECK(t, s.inFlightRebuilds == 14);
         const std::size_t restVertices = s.totalVertices - 14u * 289u;
-        // 已替换的两块可能为 LOD1(81/90) 或 LOD0(289/306，含级差边 skirt)，取决于后台完成顺序。
-        const std::size_t appliedSets[] = {81u, 90u, 289u, 306u};
+        // 已替换的两块可能为 LOD1(81 或 90，较粗方带级差边 skirt) 或 LOD0(289，较细方无 skirt)，
+        // 取决于后台完成顺序。
+        const std::size_t appliedSets[] = {81u, 90u, 289u};
         bool restOk = false;
         for (const std::size_t a : appliedSets) {
             for (const std::size_t b : appliedSets) {
@@ -1711,10 +1712,11 @@ void TestTerrainSystemLod(TestContext& t) {
         ET_CHECK(t, s.ringTileCounts.size() == 4 && s.ringTileCounts.at(0) == 1 &&
                        s.ringTileCounts.at(1) == 3 && s.ringTileCounts.at(2) == 5 &&
                        s.ringTileCounts.at(3) == 7);
-        // 仅级差边带 skirt：LOD0 4 条级差边(×17)、LOD1 4 条级差边(×9)。
-        ET_CHECK(t, s.totalVertices == 4u * 289u + 4u * 17u + 12u * 81u + 4u * 9u);
-        ET_CHECK(t, s.totalIndices == 4u * 1536u + 4u * 96u + 12u * 384u + 4u * 48u);
-        ET_CHECK(t, s.totalVertices == 2232u && s.totalIndices == 11328u);
+        // 仅级差边带 skirt，且只由较粗一方（LOD1）生成：4 条 LOD1 级差边(×9)；
+        // LOD0 作为较细一方不生成裙边（避免相邻 tile 共面双裙边 overdraw/z-fighting）。
+        ET_CHECK(t, s.totalVertices == 4u * 289u + 12u * 81u + 4u * 9u);
+        ET_CHECK(t, s.totalIndices == 4u * 1536u + 12u * 384u + 4u * 48u);
+        ET_CHECK(t, s.totalVertices == 2164u && s.totalIndices == 10944u);
         ET_CHECK(t, s.completedRebuilds == 16u && s.submittedRebuilds == 16u);
         ET_CHECK(t, s.pendingRebuilds == 0 && s.inFlightRebuilds == 0 && s.staleDrops == 0u);
         ET_CHECK(t, s.anchorCell == CellCoord{1, 1});
@@ -1737,22 +1739,23 @@ void TestTerrainSystemLod(TestContext& t) {
         const std::vector<std::string> report = FormatWorldStreamReport(host, &terrain);
         ET_CHECK(t, report.size() == 5u);
         ET_CHECK(t, ContainsText(report,
-                                 "地形LOD: 网格 16 | LOD 4|12|0 | 顶点 2232 索引 11328 | "
+                                 "地形LOD: 网格 16 | LOD 4|12|0 | 顶点 2164 索引 10944 | "
                                  "在途重建 0 待重建 0 | 累计替换 16 丢弃 0 | 锚点 (1,1)"));
     }
 
-    // 3) 运行时强制 LOD0（--lod0）：全 tile 同级无级差边 → 15 块重建回无 skirt LOD0。
+    // 3) 运行时强制 LOD0（--lod0）：全 tile 同级无级差边 → 12 块 LOD1 重建回无 skirt LOD0；
+    //    4 块 LOD0 原本就无裙边（较细方），不重建。
     terrain.SetForceLod0(true);
     ET_CHECK(t, terrain.Config().forceLod0);
     terrain.Update(1.0f / 60.0f, cornerPos);
-    ET_CHECK(t, terrain.Stats().submittedRebuilds == 31u); // (1,1) 已是 LOD0 无 skirt 不重建
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == 28u); // (1,1) 已是 LOD0 无 skirt 不重建
     ET_CHECK(t, terrain.Stats().completedRebuilds == 16u && !terrain.IsSettled());
     ET_CHECK(t, SettleTerrain(terrain, cornerPos));
     {
         const TerrainSystem::TerrainStats& s = terrain.Stats();
         ET_CHECK(t, s.lodCounts[0] == 16 && s.lodCounts[1] == 0 && s.lodCounts[2] == 0);
         ET_CHECK(t, s.totalVertices == 4624u && s.totalIndices == 16u * 1536u);
-        ET_CHECK(t, s.completedRebuilds == 31u);
+        ET_CHECK(t, s.completedRebuilds == 28u);
     }
 
     // 4) 关闭强制 + 切回默认阈值：锚点 corner → 4 LOD0 + 12 LOD1；锚点原点 → 全 LOD0。
@@ -1760,14 +1763,14 @@ void TestTerrainSystemLod(TestContext& t) {
     terrain.Update(1.0f / 60.0f, cornerPos);
     ET_CHECK(t, SettleTerrain(terrain, cornerPos));
     ET_CHECK(t, terrain.Stats().lodCounts[0] == 4 && terrain.Stats().lodCounts[1] == 12);
-    ET_CHECK(t, terrain.Stats().completedRebuilds == 46u);
+    ET_CHECK(t, terrain.Stats().completedRebuilds == 40u);
     terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
     ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
     ET_CHECK(t, terrain.Stats().lodCounts[0] == 16 && terrain.Stats().lodCounts[1] == 0 &&
                    terrain.Stats().lodCounts[2] == 0);
     ET_CHECK(t, terrain.Stats().totalVertices == 4624u);
     ET_CHECK(t, terrain.Stats().anchorCell == CellCoord{0, 0});
-    ET_CHECK(t, terrain.Stats().completedRebuilds == 61u);
+    ET_CHECK(t, terrain.Stats().completedRebuilds == 52u);
 
     // 5) 运行时阈值调整：lod0MaxRing=0 lod1MaxRing=0 → 仅锚点所在 chunk(0,0) LOD0，
     //    其余 3 chunk 共 12 tile 落 LOD2（覆盖 LOD2 等级与更大幅度顶点下降）。
@@ -1777,15 +1780,16 @@ void TestTerrainSystemLod(TestContext& t) {
     narrow.maxUploadsPerFrame = 2;
     terrain.SetConfig(narrow);
     terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
-    ET_CHECK(t, terrain.Stats().submittedRebuilds == 76u);
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == 64u);
     ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
     {
         const TerrainSystem::TerrainStats& s = terrain.Stats();
         ET_CHECK(t, s.lodCounts[0] == 4 && s.lodCounts[1] == 0 && s.lodCounts[2] == 12);
-        ET_CHECK(t, s.totalVertices == 4u * 289u + 4u * 17u + 12u * 25u + 4u * 5u);
-        ET_CHECK(t, s.totalIndices == 4u * 1536u + 4u * 96u + 12u * 96u + 4u * 24u);
-        ET_CHECK(t, s.totalVertices == 1544u && s.totalIndices == 7776u);
-        ET_CHECK(t, s.completedRebuilds == 76u);
+        // 级差边只由较粗一方（LOD2）生成裙边：4 条 LOD2 级差边(×5)；LOD0 不生成。
+        ET_CHECK(t, s.totalVertices == 4u * 289u + 12u * 25u + 4u * 5u);
+        ET_CHECK(t, s.totalIndices == 4u * 1536u + 12u * 96u + 4u * 24u);
+        ET_CHECK(t, s.totalVertices == 1476u && s.totalIndices == 7392u);
+        ET_CHECK(t, s.completedRebuilds == 64u);
         ET_CHECK(t, s.totalVertices * 2u <= 4624u);
     }
 
@@ -1806,24 +1810,24 @@ void TestTerrainSystemLod(TestContext& t) {
         ET_CHECK(t, s.staleDrops == baseStale + 5u);
         ET_CHECK(t, s.completedRebuilds == baseCompleted + 5u);
         ET_CHECK(t, s.submittedRebuilds == baseSubmitted + 10u);
-        ET_CHECK(t, s.pendingRebuilds == 0 && s.totalVertices == 1544u);
+        ET_CHECK(t, s.pendingRebuilds == 0 && s.totalVertices == 1476u);
     }
 
     // 7) 目标级在途变化：LOD2 结果尚未收割时切回（desired 变更）→ 结果按过期丢弃，不替换。
     const std::size_t staleBeforeLevel = terrain.Stats().staleDrops;
     const std::size_t completedBeforeLevel = terrain.Stats().completedRebuilds;
     const std::size_t submittedBeforeLevel = terrain.Stats().submittedRebuilds;
-    terrain.SetConfig(cfg); // 锚点原点：全部 desired LOD0（15 块需重建：12 LOD2 + 3 带边 LOD0）
+    terrain.SetConfig(cfg); // 锚点原点：全部 desired LOD0（12 块需重建：12 LOD2；4 LOD0 无裙边不重建）
     terrain.Update(1.0f / 60.0f, glm::vec3{0.0f, 0.0f, 0.0f});
-    ET_CHECK(t, terrain.Stats().submittedRebuilds == submittedBeforeLevel + 15u);
+    ET_CHECK(t, terrain.Stats().submittedRebuilds == submittedBeforeLevel + 12u);
     terrain.SetConfig(narrow); // 立刻切回 desired LOD2（applied 已是 LOD2）
     ET_CHECK(t, SettleTerrain(terrain, glm::vec3{0.0f, 0.0f, 0.0f}));
     {
         const TerrainSystem::TerrainStats& s = terrain.Stats();
-        ET_CHECK(t, s.staleDrops == staleBeforeLevel + 15u);
+        ET_CHECK(t, s.staleDrops == staleBeforeLevel + 12u);
         ET_CHECK(t, s.completedRebuilds == completedBeforeLevel);
-        ET_CHECK(t, s.submittedRebuilds == submittedBeforeLevel + 15u);
-        ET_CHECK(t, s.lodCounts[2] == 12 && s.totalVertices == 1544u);
+        ET_CHECK(t, s.submittedRebuilds == submittedBeforeLevel + 12u);
+        ET_CHECK(t, s.lodCounts[2] == 12 && s.totalVertices == 1476u);
     }
     // 预算钳制：maxUploadsPerFrame=0 → 1。
     {
@@ -2494,7 +2498,7 @@ void TestTerrainEditStreamingCoverage(TestContext& t) {
         in.worldMode = false;
         edit.Update(&host, &terrain, &undo, in);
         ET_CHECK(t, !edit.IsAvailable());
-        ET_CHECK(t, edit.UnavailableReason() == "未进入世界模式");
+        ET_CHECK(t, edit.UnavailableReason() == "请选中带 Terrain 组件的实体");
         in = base;
         in.editable = false;
         edit.Update(&host, &terrain, &undo, in);
