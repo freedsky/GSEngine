@@ -102,6 +102,11 @@ struct EditorContext {
     // 文件系统变动计数（另存为成功后 +1）：ProjectPanel 看到变化就清缓存刷新。
     unsigned long long projectRefreshSerial = 0;
 
+    // ---- S4.5 脚本热重载（EditorLayer 每帧回写；菜单/状态栏读）----
+    bool scriptHotReloadImmediate = false; // false=停播后重载（默认），true=播放中立即重载
+    std::string scriptHotReloadStatus = "未配置脚本工程";
+    bool scriptHotReloadFailed = false;
+
     // 播放期间「允许看、禁止改」：Hierarchy/Inspector/SceneView 拖动/菜单编辑项据此禁用。
     [[nodiscard]] bool IsEditable() const noexcept { return !play.IsRunning(); }
 

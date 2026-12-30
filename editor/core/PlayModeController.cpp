@@ -10,6 +10,7 @@
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
 #include "framework/gui/UISystem.h"
+#include "scripting/ScriptSystem.h"
 
 namespace gs::editor {
 
@@ -22,6 +23,10 @@ bool PlayModeController::Play(gs::Scene& scene, Selection& selection, UndoStack&
     // 快照必须与"此刻看到的场景"一致：先把排队中的延迟销毁兑现掉，
     // 否则已被删除但未落地的实体会被一起存进快照、Stop 时"复活"。
     scene.FlushPendingDestroy();
+
+    // S3.7：进播放前导出脚本字段快照并重置脚本运行态（时间归零、清残留实例）。
+    gs::ScriptSystem::Instance().FlushSnapshots(scene);
+    gs::ScriptSystem::Instance().ResetSceneState();
 
     // M16.4：快照带 "_uid"——播放往返后实体身份不变（世界模式下 WorldHost 按 uid 认领
     // 流送实体，与结构撤销同一口径）；普通场景只是额外保留 uid，行为不变。
@@ -68,6 +73,10 @@ bool PlayModeController::Stop(gs::Scene& scene, gs::ResourceManager* resources,
     if (m_State == PlayState::Stopped) {
         return true;
     }
+
+    // S3.7：停播先销毁脚本实例（OnDisable/OnDestroy）并重置脚本时间，
+    // 再按播放前快照还原场景——播放期改动的字段随快照回滚。
+    gs::ScriptSystem::Instance().ResetSceneState();
 
     std::string error;
     if (!gs::SceneSerializer::LoadFromString(scene, m_Snapshot, &error)) {

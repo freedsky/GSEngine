@@ -11,6 +11,7 @@
 #include "editor/core/EditorSettings.h"
 #include "editor/core/ProjectMode.h"
 #include "editor/core/RenderCheck.h"
+#include "editor/core/ScriptHotReload.h"
 #include "editor/ui/ConsolePanel.h"
 #include "editor/ui/HierarchyPanel.h"
 #include "editor/ui/ImGuiBackend.h"
@@ -142,6 +143,7 @@ private:
     RenderSettingsPanel m_RenderSettingsPanel; // M15.6 修订：渲染设置浮窗（设置 → 渲染设置）
     WorldPanel m_WorldPanel;                   // M16.5：世界面板（视图 → 世界）
     TerrainPanel m_TerrainPanel;               // M17.3：地形面板（视图 → 地形）
+    ScriptHotReload m_ScriptHotReload;         // S4.5：脚本文件监视 + 构建 + 热重载
 };
 
 } // namespace gs::editor

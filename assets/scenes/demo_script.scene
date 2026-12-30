@@ -1,0 +1,33 @@
+{
+  "entities": [
+    {
+      "active": true,
+      "components": [
+        {
+          "enabled": true,
+          "fields": {},
+          "script": "HelloScript",
+          "type": "HelloScript"
+        }
+      ],
+      "id": 1,
+      "name": "HelloScriptEntity",
+      "tag": "",
+      "transform": {
+        "parent": 0,
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": 0.0,
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 2
+}

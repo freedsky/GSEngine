@@ -6,17 +6,37 @@
 //   - 换 SDK 版本：改 vcxproj 里的 GSSDK_DIR，删 build/ 与 .vs/ 后重编。
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "app/Application.h"
 #include "app/ConsoleLayer.h"
 #include "core/Log.h"
 #include "platform/Console.h"
+#include "scripting/IScriptHost.h"
+#include "scripting/ScriptComponent.h"
+#include "scripting/ScriptHostFactory.h"
+#include "scripting/ScriptSystem.h"
 
 #include "GameLayer.h"
 
 int main() {
     gs::EnableUtf8Console(); // 必须早于任何日志输出
     gs::Log::Init();
+
+    // S4.2：脚本宿主初始化（自动装载 exe 同目录 Scripts.dll；失败只降级为无脚本运行）。
+    std::unique_ptr<gs::IScriptHost> scriptHost = gs::CreateDefaultScriptHost();
+    if (scriptHost != nullptr && scriptHost->Initialize()) {
+        const std::vector<std::string> types = scriptHost->ScanTypes();
+        for (const std::string& typeName : types) {
+            (void)gs::ScriptComponent::RegisterSerializationType(typeName);
+        }
+        gs::ScriptSystem::Instance().SetHost(scriptHost.get());
+        GS_LOG_INFO("脚本宿主已接线（{} 个脚本类）", types.size());
+    } else {
+        GS_LOG_ERROR("脚本宿主初始化失败，游戏以无脚本模式运行");
+        scriptHost.reset();
+    }
 
     gs::AppConfig config{
         .width = 1280,
@@ -38,6 +58,11 @@ int main() {
         }
     }
 
+    gs::ScriptSystem::Instance().SetHost(nullptr);
+    if (scriptHost != nullptr) {
+        scriptHost->Shutdown();
+        scriptHost.reset();
+    }
     gs::Log::Shutdown();
     return exitCode;
 }

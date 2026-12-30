@@ -155,6 +155,7 @@ function Invoke-Main {
         $sdkRef = 'local://engine-sdk'
         $gsSdkDir = '$(ProjectDir)engine-sdk\'
         $gsSdkDirTests = '$(ProjectDir)..\engine-sdk\'
+        $gsSdkDirScripts = '$(ProjectDir)..\engine-sdk\'
     } else {
         $sdkRef = "gs-sdk://$SdkVersion"
         $rel = Get-RelativeOrAbsolute $projectDir $snapshotDir
@@ -163,6 +164,10 @@ function Invoke-Main {
         $testsProjectDir = Join-Path $projectDir 'tests'
         $relTests = Get-RelativeOrAbsolute $testsProjectDir $snapshotDir
         $gsSdkDirTests = ($relTests.TrimEnd('\')) + '\'
+        # S4.2：脚本工程（scripts/Scripts.csproj）的 ProjectDir 在 scripts\ 下
+        $scriptsProjectDir = Join-Path $projectDir 'scripts'
+        $relScripts = Get-RelativeOrAbsolute $scriptsProjectDir $snapshotDir
+        $gsSdkDirScripts = ($relScripts.TrimEnd('\')) + '\'
     }
 
     $placeholders = @{
@@ -171,6 +176,8 @@ function Invoke-Main {
         '{{TESTS_GUID}}'       = ([guid]::NewGuid().ToString().ToUpper())
         '{{GSSDK_DIR}}'        = $gsSdkDir
         '{{GSSDK_DIR_TESTS}}'  = $gsSdkDirTests
+        '{{GSSDK_DIR_SCRIPTS}}' = $gsSdkDirScripts
+        '{{SCRIPTS_GUID}}'     = ([guid]::NewGuid().ToString().ToUpper())
         '{{SDK_REF}}'          = $sdkRef
         '{{SDK_VERSION}}'      = $SdkVersion
         '{{TEMPLATE_ID}}'      = $templateId

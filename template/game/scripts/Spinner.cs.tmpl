@@ -1,0 +1,20 @@
+using System;
+using GsScripting;
+
+namespace GameScripts;
+
+// 模板示例脚本：每帧绕 Z 轴旋转挂载实体（Inspector 可调 speed / clockwise）。
+public sealed class Spinner : Script
+{
+    [SerializeField] private float speed = 90f;
+    [SerializeField] private bool clockwise = true;
+
+    private float angle;
+
+    public override void Update(float deltaTime)
+    {
+        angle += (clockwise ? -speed : speed) * deltaTime;
+        float half = angle * MathF.PI / 180f * 0.5f;
+        Transform.LocalRotation = new Quaternion(0f, 0f, MathF.Sin(half), MathF.Cos(half));
+    }
+}

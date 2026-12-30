@@ -83,6 +83,9 @@ public:
     // 已注册的类型名列表（按字典序）。包含通过 Register<T>() 追加的插件组件。
     [[nodiscard]] static std::vector<std::string> ComponentTypeNames();
 
+    // 某个类型名是否已在注册表中（S4.3 动态注册脚本类时做内置名冲突检测）。
+    [[nodiscard]] static bool HasComponentType(std::string_view typeName);
+
     // ---- 存 / 读 ----
 
     // 保存到文件。打不开文件 → false（日志里有原因）。

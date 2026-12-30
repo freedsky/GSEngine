@@ -38,7 +38,8 @@
 //   --selftest=edit     M16.4 世界编辑无头自测（打包 / 脏 cell 回写 / 重建重挂 / pin）
 //   --selftest=r2       R2 地形组件化无头自测（Terrain 组件/资产层/组件模式系统/打包/迁移/平移）
 //   --selftest=ui       P3 UI 改进无头自测（相机射线/统一命中/世界 UI 交互/SS-Camera/创建入口）
-//   --selftest=all      依次跑 world / terrain / stream / edit / r2 / ui 六组自测
+//   --selftest=script   S1 脚本系统接缝无头自测（ScriptComponent 序列化 / ScriptSystem 空宿主 / 函数表骨架）
+//   --selftest=all      依次跑 world / terrain / stream / edit / r2 / ui / script 七组自测
 //                  自测均不建窗，打印结果后以 0/1 退出
 //   --version      打印 "GSEngineEditor <commit7>" 后退出（不建窗、不初始化日志；供管理器版本检测）
 //
@@ -77,6 +78,7 @@
 #include "editor/core/HeightmapImport.h"
 #include "editor/core/ProjectMode.h"
 #include "editor/core/RenderCheck.h"
+#include "editor/core/ScriptSelfTest.h"
 #include "editor/core/StreamSelfTest.h"
 #include "editor/core/TerrainSelfTest.h"
 #include "editor/core/TerrainR2SelfTest.h"
@@ -88,7 +90,11 @@
 #include "editor/core/WorldSelfTest.h"
 #include "editor/ui/ConsolePanel.h"
 #include "platform/Console.h"
+#include "platform/FileSystem.h"
 #include "render/GraphicsApi.h"
+#include "scripting/ScriptComponent.h"
+#include "scripting/ScriptHostFactory.h"
+#include "scripting/ScriptSystem.h"
 
 // 编辑器自报版本：构建时由 export_sdk.ps1 注入 GS_ENGINE_COMMIT=<commit7>（MSBuild 走
 // /p:GsEngineCommit=，script 通道走 --define）；未注入时回落 dev。宏值是裸 token（如 8ab86e5），
@@ -485,8 +491,9 @@ int main(int argc, char** argv) {
     if (!selfTestGroup.empty()) {
         if (selfTestGroup != "world" && selfTestGroup != "terrain" &&
             selfTestGroup != "stream" && selfTestGroup != "edit" &&
-            selfTestGroup != "r2" && selfTestGroup != "ui" && selfTestGroup != "all") {
-            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / r2 / ui / all）",
+            selfTestGroup != "r2" && selfTestGroup != "ui" &&
+            selfTestGroup != "script" && selfTestGroup != "all") {
+            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / r2 / ui / script / all）",
                          selfTestGroup);
             gs::Log::Shutdown();
             return 1;
@@ -509,6 +516,9 @@ int main(int argc, char** argv) {
         }
         if (selfTestGroup == "ui" || selfTestGroup == "all") {
             failures += gs::editor::RunUiSelfTest();
+        }
+        if (selfTestGroup == "script" || selfTestGroup == "all") {
+            failures += gs::editor::RunScriptSelfTest();
         }
         gs::Log::Shutdown();
         return failures == 0 ? 0 : 1;
@@ -533,6 +543,75 @@ int main(int argc, char** argv) {
                         projectMode.projectDir, projectMode.assetsDir,
                         projectMode.stateDir.empty() ? std::string{"(exe 同目录)"}
                                                      : projectMode.stateDir);
+        }
+    }
+
+    // S2：脚本宿主（进程内 .NET 运行时）。初始化失败只记 ERROR 并禁用脚本模块，不拖死编辑器。
+    // rendercheck/worldwalk 等无头渲染回归不加载宿主，避免影响帧哈希与耗时。
+    std::unique_ptr<gs::IScriptHost> scriptHost;
+    const bool scriptHostEnabled = renderCheck.scenePath.empty() && renderCheck.worldPath.empty() &&
+                                   renderCheck.walkSeconds <= 0.0f;
+    if (scriptHostEnabled) {
+        scriptHost = gs::CreateDefaultScriptHost();
+        if (scriptHost != nullptr && scriptHost->Initialize()) {
+            // S4.2：项目模式下优先装载项目脚本构建产物（<project>/build/<Config>/Scripts.dll）。
+            if (projectMode.active) {
+#if defined(_DEBUG)
+                const char* cfg = "Debug";
+#else
+                const char* cfg = "Release";
+#endif
+                const std::vector<std::string> candidates = {
+                    projectMode.projectDir + "/build/" + cfg + "/Scripts.dll",
+                    projectMode.projectDir + "/build/Release/Scripts.dll",
+                    projectMode.projectDir + "/build/Debug/Scripts.dll",
+                };
+                // 装载独立副本（<project>/.editor/ScriptsLoaded.dll）：避免编辑器锁住
+                // build/<Config>/Scripts.dll 导致后续 dotnet build 复制产物失败（MSB3027）。
+                auto toWide = [](const std::string& utf8) {
+                    std::wstring wide;
+                    if (utf8.empty()) {
+                        return wide;
+                    }
+                    const int length = MultiByteToWideChar(
+                        CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+                    if (length <= 0) {
+                        return wide;
+                    }
+                    wide.resize(static_cast<std::size_t>(length));
+                    MultiByteToWideChar(CP_UTF8, 0, utf8.data(),
+                                        static_cast<int>(utf8.size()), wide.data(), length);
+                    return wide;
+                };
+                const std::string stageDir =
+                    projectMode.stateDir.empty() ? projectMode.projectDir + "/.editor"
+                                                 : projectMode.stateDir;
+                for (const std::string& candidate : candidates) {
+                    if (!gs::FileSystem::Exists(candidate)) {
+                        continue;
+                    }
+                    std::string loadPath = candidate;
+                    const std::string staged = stageDir + "/ScriptsLoaded.dll";
+                    if (CopyFileW(toWide(candidate).c_str(), toWide(staged).c_str(), FALSE) != 0) {
+                        loadPath = staged;
+                    }
+                    if (scriptHost->LoadScriptAssembly(loadPath)) {
+                        GS_LOG_INFO("编辑器: 已装载项目脚本程序集 {}（独立副本 {}）", candidate,
+                                    loadPath);
+                    }
+                    break;
+                }
+            }
+            const std::vector<std::string> types = scriptHost->ScanTypes();
+            for (const std::string& typeName : types) {
+                (void)gs::ScriptComponent::RegisterSerializationType(typeName);
+            }
+            gs::ScriptSystem::Instance().SetHost(scriptHost.get());
+            if (!types.empty()) {
+                GS_LOG_INFO("编辑器: 脚本宿主已接线，已注册 {} 个脚本类", types.size());
+            }
+        } else {
+            scriptHost.reset();
         }
     }
 
@@ -564,6 +643,12 @@ int main(int argc, char** argv) {
                 std::move(worldToOpen)));
             app.Run();
         }
+    }
+
+    gs::ScriptSystem::Instance().SetHost(nullptr);
+    if (scriptHost != nullptr) {
+        scriptHost->Shutdown();
+        scriptHost.reset();
     }
 
     gs::Log::Shutdown();

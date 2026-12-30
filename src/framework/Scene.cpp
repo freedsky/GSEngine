@@ -14,6 +14,7 @@
 #include "framework/SceneDrawVisitor.h"
 #include "framework/gui/UILayout.h"
 #include "framework/physics/IPhysicsSystem.h"
+#include "scripting/ScriptSystem.h"
 #include "render/Sprite.h"
 #include "render/Texture.h"
 
@@ -131,6 +132,11 @@ void Scene::Update(float deltaSeconds) {
     m_Entities.ForEach([deltaSeconds](std::unique_ptr<Entity>& entity) {
         entity->Update(deltaSeconds);
     });
+
+    // 2.5) 脚本相位（ScriptSystem 钩子）：LateUpdate 批 + 安全点结算。
+    //      宿主未接线时内部直接返回（零开销零行为差）；放在销毁兑现之前，
+    //      让脚本在安全点请求的销毁能在本帧统一兑现。
+    ScriptSystem::Instance().OnSceneUpdate(*this, deltaSeconds);
 
     // 3) 本帧的销毁请求统一兑现。
     FlushDestroyQueue();

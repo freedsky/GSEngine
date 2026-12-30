@@ -123,6 +123,12 @@
     <ClCompile Include="editor\core\UiSelfTest.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
+    <ClCompile Include="editor\core\ScriptHotReload.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
+    <ClCompile Include="editor\core\ScriptSelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
     <ClCompile Include="editor\core\TerrainSceneTools.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
@@ -258,6 +264,12 @@
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\UiSelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\ScriptHotReload.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\ScriptSelfTest.h">
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\TerrainSceneTools.h">

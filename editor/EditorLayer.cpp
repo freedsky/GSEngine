@@ -50,6 +50,7 @@
 #include "framework/physics/CharacterController2D.h"
 #include "framework/physics/CharacterController3D.h"
 #include "platform/FileSystem.h"
+#include "scripting/ScriptSystem.h"
 #include "platform/Input.h"
 #include "platform/Window.h"
 #include "render/Device.h"
@@ -232,6 +233,8 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
 
     // ② 服务集合（必须晚于 ImGui 初始化：字体失败时已有日志可用）
     m_Editor = std::make_unique<EditorContext>(ctx);
+    // S3：脚本输入查询上下文（gs_input_* 经 ScriptSystem 读当前输入模块）。
+    gs::ScriptSystem::Instance().SetInput(&ctx.input);
 
     // ③ 控制台命令：引擎内置 help/clear 已有；prof 复用（M15.6 注入 prof render 报告回调）；
     //    编辑器命令（edit.open 等）
@@ -543,6 +546,34 @@ void EditorLayer::OnAttach(EngineContext& ctx) {
 
     // ⑧ 原始事件旁路：SDL 原始事件先送给 ImGui，再转成引擎 Event 分发
     ctx.window.SetRawEventListener(&ImGuiBackend::OnRawEvent, nullptr);
+
+    // S4.5：脚本热重载（项目模式自动监视 <project>/scripts/Scripts.csproj）。
+    {
+#if defined(_DEBUG)
+        const std::string buildConfig = "Debug";
+#else
+        const std::string buildConfig = "Release";
+#endif
+        std::string scriptsDir;
+        std::string csproj;
+        std::string builtDll;
+        if (m_ProjectMode.active) {
+            scriptsDir = m_ProjectMode.projectDir + "/scripts";
+            csproj = scriptsDir + "/Scripts.csproj";
+            builtDll = m_ProjectMode.projectDir + "/build/" + buildConfig + "/Scripts.dll";
+        }
+        if (!csproj.empty() && FileSystem::Exists(csproj)) {
+            const std::string staged = ImGuiBackend::ExeDirectory() + "/ScriptsHot.dll";
+            m_ScriptHotReload.Configure(scriptsDir, csproj, buildConfig, builtDll, staged);
+            m_Editor->scriptHotReloadStatus = m_ScriptHotReload.Status();
+            GS_LOG_INFO("编辑器: 脚本热重载已监视 '{}'（{} 配置，默认停播后重载）", scriptsDir,
+                        buildConfig);
+        } else {
+            m_Editor->scriptHotReloadStatus =
+                csproj.empty() ? "未配置脚本工程（项目模式自动启用 scripts/Scripts.csproj）"
+                               : "未找到 scripts/Scripts.csproj";
+        }
+    }
 
     m_Ready = true;
     GS_LOG_INFO("编辑器就绪 | 后端 {} | 窗口 {}x{} | 设置 {} | 项目 {}",
@@ -1183,6 +1214,19 @@ void EditorLayer::OnUpdate(float dt) {
         return;
     }
     EditorContext& ctx = *m_Editor;
+
+    // S4.5：脚本热重载（文件监视 → debounce → dotnet build → 立即/停播后安全点重载）。
+    if (m_ScriptHotReload.IsConfigured()) {
+        const ScriptHotReload::Timing desired =
+            ctx.scriptHotReloadImmediate ? ScriptHotReload::Timing::Immediate
+                                         : ScriptHotReload::Timing::OnStop;
+        if (m_ScriptHotReload.GetTiming() != desired) {
+            m_ScriptHotReload.SetTiming(desired);
+        }
+        (void)m_ScriptHotReload.Update(dt, ctx.play.IsRunning(), ctx.scene);
+        ctx.scriptHotReloadStatus = m_ScriptHotReload.Status();
+        ctx.scriptHotReloadFailed = m_ScriptHotReload.LastBuildFailed();
+    }
 
     // M17.3/R2.4：地形面板关闭/无组件地形上下文/播放/隐藏场景视图时收起地形笔刷（取消并还原）。
     const bool terrainContext =

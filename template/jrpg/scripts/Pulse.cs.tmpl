@@ -1,0 +1,21 @@
+using GsScripting;
+
+namespace JrpgScripts;
+
+// JRPG 模板示例脚本：每帧累加计时并周期性写日志（可替换为战斗/事件脚本）。
+public sealed class Pulse : Script
+{
+    [SerializeField] private float interval = 1f;
+
+    private float elapsed;
+
+    public override void Update(float deltaTime)
+    {
+        elapsed += deltaTime;
+        if (elapsed >= interval)
+        {
+            elapsed -= interval;
+            Debug.Log("Pulse: tick");
+        }
+    }
+}

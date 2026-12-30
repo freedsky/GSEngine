@@ -132,6 +132,8 @@
     <ClCompile Include="editor\core\TerrainSelfTest.cpp" />
     <ClCompile Include="editor\core\TerrainR2SelfTest.cpp" />
     <ClCompile Include="editor\core\UiSelfTest.cpp" />
+    <ClCompile Include="editor\core\ScriptHotReload.cpp" />
+    <ClCompile Include="editor\core\ScriptSelfTest.cpp" />
     <ClCompile Include="editor\core\TerrainSceneTools.cpp" />
     <ClCompile Include="editor\core\WorldGen.cpp" />
     <ClCompile Include="editor\core\WorldFileService.cpp" />
@@ -180,6 +182,8 @@
     <ClInclude Include="editor\core\TerrainSelfTest.h" />
     <ClInclude Include="editor\core\TerrainR2SelfTest.h" />
     <ClInclude Include="editor\core\UiSelfTest.h" />
+    <ClInclude Include="editor\core\ScriptHotReload.h" />
+    <ClInclude Include="editor\core\ScriptSelfTest.h" />
     <ClInclude Include="editor\core\TerrainSceneTools.h" />
     <ClInclude Include="editor\core\WorldGen.h" />
     <ClInclude Include="editor\core\WorldFileService.h" />

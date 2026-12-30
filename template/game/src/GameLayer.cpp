@@ -1,8 +1,10 @@
 #include "GameLayer.h"
 
 #include <cmath>
+#include <memory>
 
 #include "app/EngineContext.h"
+#include "scripting/ScriptComponent.h"
 #include "core/Log.h"
 #include "foundation/Renderer2DFactory.h"
 #include "foundation/ResourceManager.h"
@@ -42,6 +44,10 @@ void GameLayer::OnAttach(EngineContext& ctx) {
     sprite.size = {96.0f, 96.0f};
     sprite.layer = 1;
     sprite.color = {1.0f, 0.9f, 0.75f, 1.0f};
+    // S4.2：挂模板示例脚本 Spinner（脚本工程 scripts/Spinner.cs 编译进 Scripts.dll）。
+    auto spinner = std::make_unique<ScriptComponent>("Spinner");
+    spinner->SetFields({{"speed", 90.0}, {"clockwise", true}});
+    (void)player.Add(std::move(spinner));
     m_Player = &player;
 
     m_Scenes->Push(std::move(scene));
@@ -75,7 +81,7 @@ void GameLayer::OnUpdate(float dt) {
     if (m_Player != nullptr) {
         const float offset = std::sin(m_Elapsed * 1.5f) * 180.0f;
         m_Player->transform.SetLocalPosition(glm::vec2{m_Home.x + offset, m_Home.y});
-        m_Player->transform.SetLocalRotation(std::sin(m_Elapsed * 1.5f) * 0.25f);
+        // 旋转交由 Spinner 脚本（ScriptComponent）驱动。
     }
     if (m_Scenes != nullptr) {
         m_Scenes->Update(dt);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,9 @@
 #include "editor/ui/PropertyRegistry.h"
 #include "editor/ui/Widgets.h"
 #include "framework/Component.h"
+#include "scripting/IScriptHost.h"
+#include "scripting/ScriptComponent.h"
+#include "scripting/ScriptSystem.h"
 #include "framework/Scene.h"
 #include "framework/SceneSerializer.h"
 #include "framework/Terrain/Terrain.h"
@@ -299,6 +303,218 @@ void InspectorPanel::DrawTransform(EditorContext& ctx, gs::Entity& entity, bool 
     }
 }
 
+// ---- 脚本卡片（S4.4）--------------------------------------------------------
+
+void InspectorPanel::DrawScriptJsonFallback(EditorContext& ctx, gs::ScriptComponent& scriptComponent) {
+    if (m_ScriptFieldsComponent != &scriptComponent) {
+        m_ScriptFieldsComponent = &scriptComponent;
+        m_ScriptFieldsBuffer = scriptComponent.Fields().dump(2);
+        m_ScriptFieldsEditing = false;
+    }
+    if (!m_ScriptFieldsEditing) {
+        const std::string current = scriptComponent.Fields().dump(2);
+        if (current != m_ScriptFieldsBuffer) {
+            m_ScriptFieldsBuffer = current;
+        }
+    }
+    char buffer[4096] = {};
+    const std::size_t copyLength =
+        std::min(m_ScriptFieldsBuffer.size(), sizeof(buffer) - 1);
+    std::memcpy(buffer, m_ScriptFieldsBuffer.data(), copyLength);
+    buffer[copyLength] = '\0';
+    bool invalid = false;
+    if (ImGui::InputTextMultiline("##script_fields_json", buffer, sizeof(buffer),
+                                  ImVec2(-1.0f, 120.0f))) {
+        m_ScriptFieldsBuffer = buffer;
+        try {
+            nlohmann::json parsed = nlohmann::json::parse(m_ScriptFieldsBuffer);
+            if (parsed.is_object()) {
+                scriptComponent.SetFields(parsed);
+                // Play 中：同步写入运行实例（实时生效；停止后由快照回滚）。
+                if (!ctx.IsEditable()) {
+                    auto* host = gs::ScriptSystem::Instance().Host();
+                    if (host != nullptr && scriptComponent.InstanceHandle() != 0) {
+                        (void)host->SetFields(scriptComponent.InstanceHandle(),
+                                              parsed.dump());
+                    }
+                }
+            } else {
+                invalid = true;
+            }
+        } catch (const std::exception&) {
+            invalid = true;
+        }
+    }
+    m_ScriptFieldsEditing = ImGui::IsItemActive();
+    if (invalid) {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "字段 JSON 无效（需为对象）");
+    }
+}
+
+void InspectorPanel::DrawScriptCard(EditorContext& ctx, gs::ScriptComponent& scriptComponent) {
+    auto* host = gs::ScriptSystem::Instance().Host();
+    const std::string scriptName = scriptComponent.ScriptName();
+    const ImVec4 warnColor(1.0f, 0.4f, 0.4f, 1.0f);
+    const bool runtimePlay = !ctx.IsEditable();
+
+    bool unknownClass = false;
+    if (host != nullptr && !scriptName.empty()) {
+        const std::vector<std::string> types = host->ScanTypes();
+        unknownClass = std::find(types.begin(), types.end(), scriptName) == types.end();
+    }
+    if (gs::ScriptComponent::IsScriptRejected(scriptName)) {
+        ImGui::TextColored(warnColor, "脚本类名与内置组件类型冲突，已拒绝加载（字段数据保留）");
+    } else if (unknownClass) {
+        ImGui::TextColored(warnColor, "脚本类 '%s' 未找到（可能已删除/改名），字段数据已保留",
+                           scriptName.c_str());
+    } else if (runtimePlay && scriptComponent.ClassMissing()) {
+        ImGui::TextColored(warnColor, "脚本实例创建失败（详见日志），字段数据已保留");
+    }
+
+    if (runtimePlay) {
+        ImGui::TextDisabled("播放中：修改实时生效，停止播放后回滚");
+    }
+
+    if (host == nullptr || scriptName.empty()) {
+        DrawScriptJsonFallback(ctx, scriptComponent);
+        return;
+    }
+    const std::vector<gs::ScriptFieldInfo> schema = host->GetFieldSchema(scriptName);
+    if (schema.empty()) {
+        DrawScriptJsonFallback(ctx, scriptComponent);
+        return;
+    }
+
+    // Play 中展示运行实例的实时值；编辑态用 C++ 字段块。
+    nlohmann::json fields = scriptComponent.Fields();
+    if (runtimePlay && scriptComponent.InstanceHandle() != 0) {
+        try {
+            nlohmann::json live =
+                nlohmann::json::parse(host->ExportJson(scriptComponent.InstanceHandle()));
+            if (live.is_object()) {
+                fields = std::move(live);
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    if (!fields.is_object()) {
+        fields = nlohmann::json::object();
+    }
+    bool changed = false;
+    ImGui::PushID("script_card");
+    for (const gs::ScriptFieldInfo& info : schema) {
+        ImGui::PushID(info.name.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(info.name.c_str());
+        ImGui::SameLine(160.0f);
+        ImGui::SetNextItemWidth(-1.0f);
+        const auto it = fields.find(info.name);
+        const bool has = it != fields.end();
+        if (info.type == "int") {
+            int value = (has && it->is_number_integer()) ? it->get<int>() : 0;
+            const int lo = std::min(-1000, value < 0 ? value * 2 : -1000);
+            const int hi = std::max(1000, value > 0 ? value * 2 : 1000);
+            if (ImGui::SliderInt("##value", &value, lo, hi)) {
+                fields[info.name] = value;
+                changed = true;
+            }
+            if (!runtimePlay && ImGui::IsItemDeactivatedAfterEdit()) {
+                OnFieldCommitted();
+            }
+        } else if (info.type == "float") {
+            float value = (has && it->is_number()) ? it->get<float>() : 0.0f;
+            const float lo = std::min(-100.0f, value < 0.0f ? value * 2.0f : -100.0f);
+            const float hi = std::max(100.0f, value > 0.0f ? value * 2.0f : 100.0f);
+            if (ImGui::SliderFloat("##value", &value, lo, hi)) {
+                fields[info.name] = value;
+                changed = true;
+            }
+            if (!runtimePlay && ImGui::IsItemDeactivatedAfterEdit()) {
+                OnFieldCommitted();
+            }
+        } else if (info.type == "bool") {
+            bool value = has && it->is_boolean() ? it->get<bool>() : false;
+            if (ImGui::Checkbox("##value", &value)) {
+                fields[info.name] = value;
+                changed = true;
+                if (!runtimePlay) {
+                    OnFieldCommitted();
+                }
+            }
+        } else if (info.type == "string") {
+            char buffer[256] = {};
+            if (has && it->is_string()) {
+                const std::string text = it->get<std::string>();
+                const std::size_t length = std::min(text.size(), sizeof(buffer) - 1);
+                std::memcpy(buffer, text.data(), length);
+                buffer[length] = '\0';
+            }
+            if (ImGui::InputText("##value", buffer, sizeof(buffer))) {
+                fields[info.name] = std::string(buffer);
+                changed = true;
+            }
+            if (!runtimePlay && ImGui::IsItemDeactivatedAfterEdit()) {
+                OnFieldCommitted();
+            }
+        } else if (info.type == "enum") {
+            const int current = (has && it->is_number_integer()) ? it->get<int>() : 0;
+            int index = 0;
+            for (std::size_t i = 0; i < info.enumValues.size(); ++i) {
+                if (info.enumValues[i] == current) {
+                    index = static_cast<int>(i);
+                    break;
+                }
+            }
+            std::vector<const char*> names;
+            names.reserve(info.enumNames.size());
+            for (const std::string& name : info.enumNames) {
+                names.push_back(name.c_str());
+            }
+            const char* preview = (!names.empty() && index >= 0 &&
+                                   index < static_cast<int>(names.size()))
+                                      ? names[static_cast<std::size_t>(index)]
+                                      : "?";
+            if (!names.empty() && ImGui::BeginCombo("##value", preview)) {
+                for (int i = 0; i < static_cast<int>(names.size()); ++i) {
+                    const bool selected = i == index;
+                    if (ImGui::Selectable(names[static_cast<std::size_t>(i)], selected)) {
+                        if (i < static_cast<int>(info.enumValues.size())) {
+                            fields[info.name] = info.enumValues[static_cast<std::size_t>(i)];
+                            changed = true;
+                            if (!runtimePlay) {
+                                OnFieldCommitted();
+                            }
+                        }
+                    }
+                    if (selected) {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            } else if (names.empty()) {
+                ImGui::TextDisabled("%d", current);
+            }
+        } else {
+            // 数组 / Script 引用等：只读展示（数组可在「高级 JSON」里编辑）。
+            const std::string text = has ? it->dump() : "null";
+            ImGui::TextDisabled("%s", text.c_str());
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+    if (changed) {
+        scriptComponent.SetFields(fields);
+        if (runtimePlay && scriptComponent.InstanceHandle() != 0) {
+            // 实时回填运行实例（若本帧宿主尚未创建实例则下一帧创建时用字段块）。
+            (void)host->SetFields(scriptComponent.InstanceHandle(), fields.dump());
+        }
+    }
+    if (ImGui::TreeNode("高级 JSON（直接编辑）")) {
+        DrawScriptJsonFallback(ctx, scriptComponent);
+        ImGui::TreePop();
+    }
+}
+
 // ---- 组件 -------------------------------------------------------------------
 
 void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool editable) {
@@ -353,11 +569,15 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
                 m_FieldDeactivated = false;
 
                 if (!PropertyRegistry::Get().Draw(component, PropertyMode::Edit, drawContext)) {
-                    // 未注册绘制器：组件自己的 JSON 只读兜底（字段再多也不丢信息）。
-                    nlohmann::json json;
-                    component.ToJson(json);
-                    const std::string text = json.dump(2);
-                    ImGui::TextUnformatted(text.c_str());
+                    if (auto* scriptComponent = dynamic_cast<gs::ScriptComponent*>(&component)) {
+                        DrawScriptCard(ctx, *scriptComponent);
+                    } else {
+                        // 未注册绘制器：组件自己的 JSON 只读兜底（字段再多也不丢信息）。
+                        nlohmann::json json;
+                        component.ToJson(json);
+                        const std::string text = json.dump(2);
+                        ImGui::TextUnformatted(text.c_str());
+                    }
                 }
 
                 // ---- 组件字段编辑会话：差异检测 + 停用提交 ----
@@ -392,10 +612,15 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
                 }
             } else {
                 if (!PropertyRegistry::Get().Draw(component, PropertyMode::ReadOnly, drawContext)) {
-                    nlohmann::json json;
-                    component.ToJson(json);
-                    const std::string text = json.dump(2);
-                    ImGui::TextUnformatted(text.c_str());
+                    if (auto* scriptComponent = dynamic_cast<gs::ScriptComponent*>(&component)) {
+                        // 脚本卡片在 Play 中仍可编辑（实时回填运行实例；其余组件保持只读）。
+                        DrawScriptCard(ctx, *scriptComponent);
+                    } else {
+                        nlohmann::json json;
+                        component.ToJson(json);
+                        const std::string text = json.dump(2);
+                        ImGui::TextUnformatted(text.c_str());
+                    }
                 }
             }
         }
@@ -411,14 +636,30 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
     ImGui::EndDisabled();
     if (ImGui::BeginPopup("##add_component_popup")) {
         const std::vector<std::string> typeNames = gs::SceneSerializer::ComponentTypeNames();
+        const std::vector<std::string> scriptNames = gs::ScriptComponent::RegisteredScriptNames();
         bool any = false;
+        // 内置/普通组件（跳过裸桥占位 "ScriptComponent"，脚本类在下方「脚本」分组）。
         for (const std::string& typeName : typeNames) {
-            if (entity.Has(typeName)) {
-                continue; // 已有同类型：过滤（避免 Entity::Add 的"替换并告警"语义）
+            if (typeName == "ScriptComponent" || entity.Has(typeName) ||
+                std::find(scriptNames.begin(), scriptNames.end(), typeName) !=
+                    scriptNames.end()) {
+                continue;
             }
             any = true;
             if (ImGui::MenuItem(typeName.c_str())) {
                 m_PendingAddType = typeName;
+            }
+        }
+        if (!scriptNames.empty()) {
+            ImGui::SeparatorText("脚本");
+            for (const std::string& scriptName : scriptNames) {
+                if (entity.Has(scriptName)) {
+                    continue;
+                }
+                any = true;
+                if (ImGui::MenuItem(scriptName.c_str())) {
+                    m_PendingAddType = scriptName;
+                }
             }
         }
         if (!any) {

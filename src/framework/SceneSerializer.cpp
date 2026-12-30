@@ -31,6 +31,7 @@
 #include "framework/physics/Rigidbody2D.h"
 #include "framework/physics/Rigidbody3D.h"
 #include "platform/FileSystem.h"
+#include "scripting/ScriptComponent.h"
 
 namespace gs {
 namespace {
@@ -219,6 +220,9 @@ void SceneSerializer::RegisterBuiltinComponents() {
         Register<Collider3D>();
         Register<CharacterController3D>();
         Register<PlatformMover3D>();
+        // 脚本桥组件：固定工厂造空壳，脚本类名由 FromJson 填。
+        // 具体脚本类名（type=脚本类名）由 ScriptComponent::RegisterSerializationType 动态登记。
+        Register("ScriptComponent", [] { return std::make_unique<ScriptComponent>(); });
         gui::RegisterGuiComponents();
         return true;
     }();
@@ -234,6 +238,11 @@ std::unique_ptr<Component> SceneSerializer::CreateComponent(std::string_view typ
     }
     // 与 LoadFromString 里的工厂调用同一语义：返回空由调用方（或序列化层）跳过。
     return it->second();
+}
+
+bool SceneSerializer::HasComponentType(std::string_view typeName) {
+    RegisterBuiltinComponents();
+    return Registry().find(std::string{typeName}) != Registry().end();
 }
 
 std::vector<std::string> SceneSerializer::ComponentTypeNames() {

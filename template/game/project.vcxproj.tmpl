@@ -65,7 +65,7 @@
       <AdditionalDependencies>GSEngine.lib;SDL3.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>copy /Y "$(GSSDK_DIR)bin\x64\SDL3.dll" "$(OutDir)" &gt;nul</Command>
+      <Command>copy /Y "$(GSSDK_DIR)bin\x64\SDL3.dll" "$(OutDir)" &gt;nul &amp; copy /Y "$(GSSDK_DIR)managed\GsScripting.dll" "$(OutDir)" &gt;nul &amp; copy /Y "$(GSSDK_DIR)managed\gsscript.runtimeconfig.json" "$(OutDir)" &gt;nul</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -85,7 +85,7 @@
       <AdditionalDependencies>GSEngine.lib;SDL3.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>copy /Y "$(GSSDK_DIR)bin\x64\SDL3.dll" "$(OutDir)" &gt;nul</Command>
+      <Command>copy /Y "$(GSSDK_DIR)bin\x64\SDL3.dll" "$(OutDir)" &gt;nul &amp; copy /Y "$(GSSDK_DIR)managed\GsScripting.dll" "$(OutDir)" &gt;nul &amp; copy /Y "$(GSSDK_DIR)managed\gsscript.runtimeconfig.json" "$(OutDir)" &gt;nul</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>

@@ -31,6 +31,11 @@ THIRD_PARTY_EXPORT = ["glm", "nlohmann", "stb", "imgui", "SDL3"]
 # framework/Terrain/TerrainSystem.h) must be present in every snapshot and pass
 # the include-boundary self-check.
 REQUIRED_PUBLIC_HEADERS = (
+    "scripting/gs_script_api.h",
+    "scripting/IScriptHost.h",
+    "scripting/ScriptComponent.h",
+    "scripting/ScriptSystem.h",
+    "scripting/ScriptHostFactory.h",
     "foundation/World/WorldLayout.h",
     "foundation/World/WorldIndex.h",
     "foundation/World/CellPackage.h",
@@ -113,6 +118,54 @@ def copy_binaries(engine: str, stage: str, configs: list[str], version: str) -> 
     shutil.copy2(sdl_dll, dst_dll)
     copied += ["lib/x64/SDL3.lib", "bin/x64/SDL3.dll"]
     print(f"[sdk_pack] 拷贝二进制 {len(copied)} 个（{', '.join(configs)}）")
+
+
+def parse_script_sdk_versions(engine: str) -> tuple[str, str]:
+    """Read GS_SCRIPT_API_VERSION / GS_SCRIPT_SDK_VERSION from gs_script_api.h."""
+    header = os.path.join(engine, "src", "scripting", "gs_script_api.h")
+    if not os.path.isfile(header):
+        raise SystemExit(f"[sdk_pack] 缺少脚本函数表头文件: {header}")
+    text = open(header, "r", encoding="utf-8", errors="replace").read()
+    api_match = re.search(r"#define\s+GS_SCRIPT_API_VERSION\s+([0-9]+)", text)
+    sdk_match = re.search(r'#define\s+GS_SCRIPT_SDK_VERSION\s+"([^"]+)"', text)
+    if not api_match or not sdk_match:
+        raise SystemExit("[sdk_pack] gs_script_api.h 缺少 GS_SCRIPT_API_VERSION / GS_SCRIPT_SDK_VERSION")
+    return api_match.group(1), sdk_match.group(1)
+
+
+def copy_script_runtime(engine: str, stage: str, configs: list[str]) -> tuple[str, str]:
+    """S4.1: copy GsScripting.dll (+ref) / gsscript.runtimeconfig.json / gs_script_api.h into snapshot."""
+    runtime_config = os.path.join(engine, "assets", "scripting", "gsscript.runtimeconfig.json")
+    api_header = os.path.join(engine, "src", "scripting", "gs_script_api.h")
+    if not os.path.isfile(runtime_config):
+        raise SystemExit(f"[sdk_pack] 缺少脚本运行时配置 {runtime_config}")
+    if not os.path.isfile(api_header):
+        raise SystemExit(f"[sdk_pack] 缺少脚本函数表头文件 {api_header}")
+    managed_dir = os.path.join(stage, "managed")
+    ref_dir = os.path.join(managed_dir, "ref")
+    os.makedirs(ref_dir, exist_ok=True)
+    shutil.copy2(runtime_config, os.path.join(managed_dir, "gsscript.runtimeconfig.json"))
+    shutil.copy2(api_header, os.path.join(managed_dir, "gs_script_api.h"))
+    copied = ["managed/gsscript.runtimeconfig.json", "managed/gs_script_api.h"]
+    for cfg in configs:
+        cfg_dir = os.path.join(engine, "x64", cfg)
+        dll = os.path.join(cfg_dir, "GsScripting.dll")
+        ref_dll = os.path.join(cfg_dir, "ref", "GsScripting.dll")
+        if not os.path.isfile(dll) or not os.path.isfile(ref_dll):
+            raise SystemExit(
+                f"[sdk_pack] 缺少脚本运行时 {dll} / {ref_dll}（先运行 tools/build_scripts.ps1 -Config {cfg}）")
+        shutil.copy2(dll, os.path.join(managed_dir, "GsScripting.dll"))
+        shutil.copy2(ref_dll, os.path.join(ref_dir, "GsScripting.dll"))
+        copied += ["managed/GsScripting.dll", "managed/ref/GsScripting.dll"]
+        # 编辑器自带一份脚本运行时（双击可运行；项目脚本 DLL 在游戏/项目 build 目录）。
+        bin_dir = os.path.join(stage, "bin", "x64", cfg)
+        if os.path.isdir(bin_dir):
+            shutil.copy2(dll, os.path.join(bin_dir, "GsScripting.dll"))
+            shutil.copy2(runtime_config, os.path.join(bin_dir, "gsscript.runtimeconfig.json"))
+            copied += [f"bin/x64/{cfg}/GsScripting.dll", f"bin/x64/{cfg}/gsscript.runtimeconfig.json"]
+    api_version, sdk_version = parse_script_sdk_versions(engine)
+    print(f"[sdk_pack] 拷贝脚本运行时 {len(copied)} 个文件（scriptSdk={sdk_version} apiVersion={api_version}）")
+    return api_version, sdk_version
 
 
 def copy_editors(engine: str, stage: str, configs: list[str]) -> None:
@@ -214,12 +267,14 @@ def cmd_pack(args: argparse.Namespace) -> int:
     print(f"[sdk_pack] 必需公开头白名单校验通过（{len(REQUIRED_PUBLIC_HEADERS)} 个，含 World 流送与地形）")
     tp = copy_third_party(engine, stage)
     copy_binaries(engine, stage, configs, args.version)
+    script_api_version, script_sdk_version = parse_script_sdk_versions(engine)
     has_editor = not args.skip_editor
     if has_editor:
         copy_editors(engine, stage, configs)
     else:
         print("[sdk_pack] 警告：--skip-editor 生效，快照不含编辑器（hasEditor=false）")
     n_assets = copy_assets(engine, stage)
+    script_api_version, script_sdk_version = copy_script_runtime(engine, stage, configs)
     print(f"[sdk_pack] 拷入公开头 {n_headers} 个、third_party {len(tp)} 组、assets {n_assets} 个文件")
 
     checked, skipped, violations = check_boundary(stage)
@@ -256,6 +311,8 @@ def cmd_pack(args: argparse.Namespace) -> int:
         "toolset": args.toolset,
         "configurations": configs,
         "hasEditor": has_editor,
+        "scriptApiVersion": script_api_version,
+        "scriptSdkVersion": script_sdk_version,
         "sizeBytes": total_bytes,
         "files": files,
     }
@@ -298,6 +355,8 @@ def cmd_register(args: argparse.Namespace) -> int:
         "toolset": meta.get("toolset", ""),
         "configurations": meta.get("configurations", []),
         "hasEditor": bool(meta.get("hasEditor", False)),
+        "scriptApiVersion": meta.get("scriptApiVersion", ""),
+        "scriptSdkVersion": meta.get("scriptSdkVersion", ""),
         "sizeBytes": size,
     }
     versions = [v for v in reg["versions"] if v.get("version") != entry["version"]]

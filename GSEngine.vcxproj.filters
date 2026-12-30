@@ -61,6 +61,12 @@
     <Filter Include="render\backend\vk">
       <UniqueIdentifier>{B9ABD5CE-D367-4617-90A0-729C9A106505}</UniqueIdentifier>
     </Filter>
+    <Filter Include="scripting">
+      <UniqueIdentifier>{8C2A1E4D-6B3F-4D2A-9F71-0A5B7E3C1D90}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="scripting\backend\dotnet">
+      <UniqueIdentifier>{8C2A1E4D-6B3F-4D2A-9F71-0A5B7E3C1D91}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\app\AppCommands.cpp">
@@ -200,6 +206,30 @@
     </ClCompile>
     <ClCompile Include="src\framework\SceneSerializer.cpp">
       <Filter>framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\ComponentAccess.cpp">
+      <Filter>scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\ScriptComponent.cpp">
+      <Filter>scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\ScriptSystem.cpp">
+      <Filter>scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\gs_script_api.cpp">
+      <Filter>scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\ScriptHostFactory.cpp">
+      <Filter>scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\backend\dotnet\AssemblyManager.cpp">
+      <Filter>scripting\backend\dotnet</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\backend\dotnet\DotNetHost.cpp">
+      <Filter>scripting\backend\dotnet</Filter>
+    </ClCompile>
+    <ClCompile Include="src\scripting\backend\dotnet\Marshaling.cpp">
+      <Filter>scripting\backend\dotnet</Filter>
     </ClCompile>
     <ClCompile Include="src\framework\Transform.cpp">
       <Filter>framework</Filter>
@@ -559,6 +589,39 @@
     </ClInclude>
     <ClInclude Include="src\framework\Scene.h">
       <Filter>framework</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\IScriptHost.h">
+      <Filter>scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\ScriptComponent.h">
+      <Filter>scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\ComponentAccess.h">
+      <Filter>scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\ScriptSystem.h">
+      <Filter>scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\gs_script_api.h">
+      <Filter>scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\ScriptHostFactory.h">
+      <Filter>scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\backend\dotnet\AssemblyManager.h">
+      <Filter>scripting\backend\dotnet</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\backend\dotnet\DotNetHost.h">
+      <Filter>scripting\backend\dotnet</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\backend\dotnet\Marshaling.h">
+      <Filter>scripting\backend\dotnet</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\backend\dotnet\coreclr_delegates.h">
+      <Filter>scripting\backend\dotnet</Filter>
+    </ClInclude>
+    <ClInclude Include="src\scripting\backend\dotnet\hostfxr.h">
+      <Filter>scripting\backend\dotnet</Filter>
     </ClInclude>
     <ClInclude Include="src\framework\ResourceBinder.h">
       <Filter>framework</Filter>

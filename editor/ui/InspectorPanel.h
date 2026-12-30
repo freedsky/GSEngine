@@ -11,6 +11,7 @@
 
 namespace gs {
 class Entity;
+class ScriptComponent;
 }
 
 namespace gs::editor {
@@ -41,6 +42,10 @@ private:
     void DrawEntityHeader(EditorContext& ctx, gs::Entity& entity, bool editable);
     void DrawTransform(EditorContext& ctx, gs::Entity& entity, bool editable);
     void DrawComponents(EditorContext& ctx, gs::Entity& entity, bool editable);
+    // S4.4：脚本卡片（[SerializeField] 元数据驱动字段行；Play 中展示实例实时值并允许修改，
+    // 修改实时回填运行实例，停止播放后由快照回滚）。
+    void DrawScriptCard(EditorContext& ctx, gs::ScriptComponent& scriptComponent);
+    void DrawScriptJsonFallback(EditorContext& ctx, gs::ScriptComponent& scriptComponent);
 
     void FlushComponentTracking(EditorContext& ctx);
     void FlushTransformTracking(EditorContext& ctx);
@@ -74,6 +79,12 @@ private:
     // ---- 延后执行的组件意图（遍历 Components() 期间不增删）----
     std::string m_PendingAddType;
     std::string m_PendingRemoveType;
+
+    // ---- S3 脚本字段 JSON 编辑缓冲（最小可用；S4 换成逐字段抽屉）----
+    std::string m_ScriptFieldsBuffer;
+    EntityId m_ScriptFieldsEntity{};
+    const gs::Component* m_ScriptFieldsComponent = nullptr;
+    bool m_ScriptFieldsEditing = false;
 };
 
 } // namespace gs::editor

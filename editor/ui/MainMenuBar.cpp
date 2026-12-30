@@ -4,6 +4,7 @@
 
 #include "imgui.h"
 
+#include "core/Log.h"
 #include "editor/core/EditorActions.h"
 #include "editor/core/EditorContext.h"
 #include "editor/ui/EditorLayout.h"
@@ -77,6 +78,22 @@ void MainMenuBar::Draw(EditorContext& ctx) {
         ActionMenuItem(ctx, EditorActionId::Step);
         ImGui::Separator();
         ActionMenuItem(ctx, EditorActionId::Stop);
+        ImGui::Separator();
+        // S4.5：热重载策略开关（默认停播后重载；勾选=播放中立即重载，Play 不中断）。
+        if (ImGui::MenuItem("脚本热重载：播放中立即重载", nullptr,
+                            &ctx.scriptHotReloadImmediate)) {
+            GS_LOG_INFO("编辑器: 脚本热重载策略 → {}",
+                        ctx.scriptHotReloadImmediate ? "播放中立即重载"
+                                                     : "停播后重载（默认）");
+        }
+        if (!ctx.scriptHotReloadStatus.empty()) {
+            if (ctx.scriptHotReloadFailed) {
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "脚本: %s",
+                                   ctx.scriptHotReloadStatus.c_str());
+            } else {
+                ImGui::TextDisabled("脚本: %s", ctx.scriptHotReloadStatus.c_str());
+            }
+        }
         ImGui::EndMenu();
     }
 
