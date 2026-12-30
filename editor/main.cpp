@@ -37,7 +37,8 @@
 //   --selftest=stream   M16.2 流送核心无头自测（StreamScheduler / CellIO / WorldHost）
 //   --selftest=edit     M16.4 世界编辑无头自测（打包 / 脏 cell 回写 / 重建重挂 / pin）
 //   --selftest=r2       R2 地形组件化无头自测（Terrain 组件/资产层/组件模式系统/打包/迁移/平移）
-//   --selftest=all      依次跑 world / terrain / stream / edit / r2 五组自测
+//   --selftest=ui       P3 UI 改进无头自测（相机射线/统一命中/世界 UI 交互/SS-Camera/创建入口）
+//   --selftest=all      依次跑 world / terrain / stream / edit / r2 / ui 六组自测
 //                  自测均不建窗，打印结果后以 0/1 退出
 //   --version      打印 "GSEngineEditor <commit7>" 后退出（不建窗、不初始化日志；供管理器版本检测）
 //
@@ -80,6 +81,7 @@
 #include "editor/core/TerrainSelfTest.h"
 #include "editor/core/TerrainR2SelfTest.h"
 #include "editor/core/TerrainSceneTools.h"
+#include "editor/core/UiSelfTest.h"
 #include "editor/core/WorldEditSelfTest.h"
 #include "editor/core/WorldFileService.h"
 #include "editor/core/WorldGen.h"
@@ -483,8 +485,8 @@ int main(int argc, char** argv) {
     if (!selfTestGroup.empty()) {
         if (selfTestGroup != "world" && selfTestGroup != "terrain" &&
             selfTestGroup != "stream" && selfTestGroup != "edit" &&
-            selfTestGroup != "r2" && selfTestGroup != "all") {
-            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / r2 / all）",
+            selfTestGroup != "r2" && selfTestGroup != "ui" && selfTestGroup != "all") {
+            GS_LOG_ERROR("未知的 --selftest 分组: {}（可用: world / terrain / stream / edit / r2 / ui / all）",
                          selfTestGroup);
             gs::Log::Shutdown();
             return 1;
@@ -504,6 +506,9 @@ int main(int argc, char** argv) {
         }
         if (selfTestGroup == "r2" || selfTestGroup == "all") {
             failures += gs::editor::RunTerrainR2SelfTest();
+        }
+        if (selfTestGroup == "ui" || selfTestGroup == "all") {
+            failures += gs::editor::RunUiSelfTest();
         }
         gs::Log::Shutdown();
         return failures == 0 ? 0 : 1;

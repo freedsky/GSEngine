@@ -12,6 +12,28 @@ namespace {
 
 // 未识别的 renderMode 值只告警一次（反复加载同一份脏存档/撤销重做时不刷屏）。
 bool g_LoggedUnknownRenderMode = false;
+bool g_LoggedInvalidPlaneDistance = false;
+
+UIRootEntityRefCodec g_EntityRefCodec{};
+
+u64 PackEntityId(EntityId id) noexcept {
+    return (static_cast<u64>(id.index) << 32) | static_cast<u64>(id.generation);
+}
+
+EntityId UnpackEntityId(u64 raw) noexcept {
+    return EntityId{static_cast<u32>(raw >> 32), static_cast<u32>(raw & 0xFFFFFFFFu)};
+}
+
+float SanitizePlaneDistance(float value, bool warn) {
+    if (value > 0.0f && std::isfinite(value)) {
+        return value;
+    }
+    if (warn && !g_LoggedInvalidPlaneDistance) {
+        g_LoggedInvalidPlaneDistance = true;
+        GS_LOG_WARN("UIRoot: planeDistance={} 非法（须 > 0 的有限值），已钳制为默认 5.0", value);
+    }
+    return 5.0f;
+}
 
 } // namespace
 
@@ -96,6 +118,12 @@ Rect UIRoot::ResolveCanvasRect(Extent2D viewport) const {
                 static_cast<float>(viewport.height) / scale};
 }
 
+UIRootEntityRefCodec SetUIRootEntityRefCodec(const UIRootEntityRefCodec& codec) {
+    const UIRootEntityRefCodec previous = g_EntityRefCodec;
+    g_EntityRefCodec = codec;
+    return previous;
+}
+
 void UIRoot::ToJson(nlohmann::json& out) const {
     const float referenceValues[2] = {referenceResolution.x, referenceResolution.y};
     component_detail::WriteFloats(out, "reference", referenceValues, 2);
@@ -104,6 +132,18 @@ void UIRoot::ToJson(nlohmann::json& out) const {
     out["match"] = match;
     out["defaultTexture"] = defaultTexturePath;
     out["worldScale"] = worldScale;
+    // E3：仅 ScreenSpaceCamera 输出新键（旧 Overlay/WorldSpace 输出逐字节不变）。
+    if (renderMode == UIRootRenderMode::ScreenSpaceCamera) {
+        u64 serial = 0;
+        if (!targetCamera.IsNull()) {
+            serial = (g_EntityRefCodec.encode != nullptr)
+                         ? static_cast<u64>(g_EntityRefCodec.encode(targetCamera,
+                                                                      g_EntityRefCodec.context))
+                         : PackEntityId(targetCamera);
+        }
+        out["targetCamera"] = serial;
+        out["planeDistance"] = SanitizePlaneDistance(planeDistance, /*warn=*/false);
+    }
 }
 
 bool UIRoot::FromJson(const nlohmann::json& in) {
@@ -140,6 +180,28 @@ bool UIRoot::FromJson(const nlohmann::json& in) {
     if (float worldScaleValue = worldScale;
         component_detail::ReadFloat(in, "worldScale", worldScaleValue)) {
         worldScale = worldScaleValue > 0.0001f ? worldScaleValue : 0.0001f;
+    }
+    // E3 字段：旧档缺字段 → 默认 (0, 5.0)。targetCamera 有编解码上下文时按存档序号解析，
+    // 否则按内存原始句柄（打包 u64）还原（组件字段撤销快照路径）。
+    targetCamera = EntityId{};
+    if (const auto it = in.find("targetCamera"); it != in.end()) {
+        u64 raw = 0;
+        if (it->is_number_unsigned()) {
+            raw = it->get<u64>();
+        } else if (it->is_number_integer()) {
+            const i64 signedRaw = it->get<i64>();
+            raw = signedRaw > 0 ? static_cast<u64>(signedRaw) : 0;
+        }
+        if (raw > 0) {
+            targetCamera = (g_EntityRefCodec.decode != nullptr)
+                               ? g_EntityRefCodec.decode(static_cast<u32>(raw),
+                                                         g_EntityRefCodec.context)
+                               : UnpackEntityId(raw);
+        }
+    }
+    planeDistance = 5.0f;
+    if (const auto it = in.find("planeDistance"); it != in.end() && it->is_number()) {
+        planeDistance = SanitizePlaneDistance(it->get<float>(), /*warn=*/true);
     }
     return true;
 }

@@ -120,6 +120,9 @@
     <ClCompile Include="editor\core\TerrainR2SelfTest.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
+    <ClCompile Include="editor\core\UiSelfTest.cpp">
+      <Filter>editor\core</Filter>
+    </ClCompile>
     <ClCompile Include="editor\core\TerrainSceneTools.cpp">
       <Filter>editor\core</Filter>
     </ClCompile>
@@ -162,6 +165,9 @@
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\ScenePicking.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\UiCameraResolve.h">
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\SceneFileService.h">
@@ -249,6 +255,9 @@
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\TerrainR2SelfTest.h">
+      <Filter>editor\core</Filter>
+    </ClInclude>
+    <ClInclude Include="editor\core\UiSelfTest.h">
       <Filter>editor\core</Filter>
     </ClInclude>
     <ClInclude Include="editor\core\TerrainSceneTools.h">

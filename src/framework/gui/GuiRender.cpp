@@ -34,6 +34,92 @@ namespace {
 constexpr float kLayoutEpsilon = 0.0001f;
 constexpr float kClipEpsilon = 0.0001f;
 
+UiCameraResolver g_CameraResolver{};
+bool g_SsCamera2DPreview = false;
+bool g_LoggedSsCameraInvalid = false;
+bool g_LoggedSsCameraFallback = false;
+bool g_LoggedSsPlaneDistance = false;
+
+float SanitizeSsPlaneDistance(float value, const char* rootName) {
+    if (value > 0.0f && std::isfinite(value)) {
+        return value;
+    }
+    if (!g_LoggedSsPlaneDistance) {
+        g_LoggedSsPlaneDistance = true;
+        GS_LOG_WARN("UIRoot '{}': planeDistance={} 非法（须 > 0），已钳制为默认 5.0", rootName, value);
+    }
+    return 5.0f;
+}
+
+// ScreenSpaceCamera 解算（E3.2）：把画布钉在目标相机前方 planeDistance 处，
+// 并按该平面处视锥高 / 参考分辨率高求 perUnit（透视 2d·tan(fovY/2)，正交 2·orthoSize）。
+// 忽略画布自身 Transform 的位置/旋转，保留世界缩放作为 UI 内容密度缩放。
+bool ResolveSsCameraLayout(UIRoot& root, Entity& rootEntity, Extent2D viewport,
+                           glm::mat4& outCanvasWorld, float& outPerUnit) {
+    if (g_CameraResolver.resolve == nullptr) {
+        if (!g_LoggedSsCameraInvalid) {
+            g_LoggedSsCameraInvalid = true;
+            GS_LOG_WARN("UIRoot '{}': screenSpaceCamera 缺少宿主相机解析器，画布不绘制",
+                        rootEntity.name);
+        }
+        return false;
+    }
+    UiCameraSnapshot snapshot;
+    const UiCameraResolveResult result =
+        g_CameraResolver.resolve(g_CameraResolver.context, root.targetCamera, snapshot);
+    if (result == UiCameraResolveResult::Invalid) {
+        if (!g_LoggedSsCameraInvalid) {
+            g_LoggedSsCameraInvalid = true;
+            GS_LOG_WARN("UIRoot '{}': screenSpaceCamera 目标相机无效/未启用，画布不绘制",
+                        rootEntity.name);
+        }
+        return false;
+    }
+    if (result == UiCameraResolveResult::FallbackToActive && !g_LoggedSsCameraFallback) {
+        g_LoggedSsCameraFallback = true;
+        GS_LOG_WARN("UIRoot '{}': targetCamera 引用已失效（悬挂），已回落活动相机", rootEntity.name);
+    }
+    snapshot.camera.SetViewport(viewport);
+    const float refY = root.referenceResolution.y > 0.0f ? root.referenceResolution.y : 720.0f;
+    const float planeDistance = SanitizeSsPlaneDistance(root.planeDistance, rootEntity.name.c_str());
+    const glm::mat4 cameraWorld = glm::inverse(snapshot.camera.GetView());
+    const float frustumHeight =
+        snapshot.camera.IsOrthographic()
+            ? 2.0f * snapshot.camera.OrthoHalfHeight()
+            : 2.0f * planeDistance *
+                  std::tan(glm::radians(snapshot.camera.FovYDegrees()) * 0.5f);
+    const float previewScale =
+        (snapshot.previewScale > 0.0f && std::isfinite(snapshot.previewScale))
+            ? snapshot.previewScale
+            : 1.0f;
+    float perUnit = frustumHeight / refY * previewScale;
+    if (!(perUnit > 1.0e-8f) || !std::isfinite(perUnit)) {
+        perUnit = 1.0f;
+    }
+    const glm::vec3 worldScale3D = rootEntity.transform.WorldScale3D();
+    float scaleMul = (worldScale3D.x + worldScale3D.y) * 0.5f;
+    if (!(scaleMul > 1.0e-5f) || !std::isfinite(scaleMul)) {
+        scaleMul = 1.0f;
+    }
+    glm::mat4 canvasWorld = cameraWorld *
+                            glm::translate(glm::mat4(1.0f),
+                                           glm::vec3{0.0f, 0.0f, -planeDistance});
+    canvasWorld = canvasWorld * glm::scale(glm::mat4(1.0f), glm::vec3{scaleMul});
+    outCanvasWorld = canvasWorld;
+    outPerUnit = perUnit;
+    return true;
+}
+
+// 画布 UI 空间尺寸（WorldSpace/SS-Camera 等于参考分辨率；Overlay 等于当前视口 UI 尺寸）。
+void CanvasUiSize(const UIRoot& root, float& outWidth, float& outHeight) {
+    outWidth = root.canvasRect.width > 0.0f
+                   ? root.canvasRect.width
+                   : (root.referenceResolution.x > 0.0f ? root.referenceResolution.x : 1280.0f);
+    outHeight = root.canvasRect.height > 0.0f
+                    ? root.canvasRect.height
+                    : (root.referenceResolution.y > 0.0f ? root.referenceResolution.y : 720.0f);
+}
+
 void UnionRect(Rect& bounds, bool& hasBounds, const Rect& rect) {
     if (rect.width <= 0.0f || rect.height <= 0.0f) {
         return;
@@ -516,6 +602,9 @@ void ApplyLayout(Scene& scene, const UiTree& tree, TextRenderer* textRenderer) {
         if (root == nullptr) {
             continue;
         }
+        root->canvasWorldValid = false;
+        root->canvasWorld = glm::mat4{1.0f};
+        root->canvasPerUnit = 1.0f;
         if (root->renderMode == UIRootRenderMode::WorldSpace) {
             // 世界空间画布：尺寸取参考分辨率（UI 单位），世界变换由所在实体 Transform 解算。
             const float refX = root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
@@ -533,8 +622,31 @@ void ApplyLayout(Scene& scene, const UiTree& tree, TextRenderer* textRenderer) {
             root->worldPerUnit = perUnit;
             root->worldRotation = rootEntity->transform.WorldRotation();
             root->worldPlaneValid = true;
+            root->canvasWorld = rootEntity->transform.WorldMatrix();
+            root->canvasPerUnit = root->worldScale > 0.00001f ? root->worldScale : 0.01f;
+            root->canvasWorldValid = true;
+            LayoutRecursive(*rootEntity, canvasRect, 1.0f, tree, true, textRenderer);
+        } else if (root->renderMode == UIRootRenderMode::ScreenSpaceCamera) {
+            // Screen Space - Camera（E3）：画布跟随目标相机，尺寸取参考分辨率（UI 单位）。
+            root->worldPlaneValid = false;
+            const float refX =
+                root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
+            const float refY =
+                root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
+            const Rect canvasRect{0.0f, 0.0f, refX, refY};
+            root->runtimeScale = 1.0f;
+            root->canvasRect = canvasRect;
+            glm::mat4 canvasWorld{1.0f};
+            float perUnit = 1.0f;
+            if (ResolveSsCameraLayout(*root, *rootEntity, viewport, canvasWorld, perUnit)) {
+                root->canvasWorld = canvasWorld;
+                root->canvasPerUnit = perUnit;
+                root->canvasWorldValid = true;
+            }
             LayoutRecursive(*rootEntity, canvasRect, 1.0f, tree, true, textRenderer);
         } else {
+            // Overlay：屏幕空间画布（与 Unity Screen Space - Overlay 一致，忽略 Transform/相机；
+            // 编辑器 Scene 视图与运行时都按视口铺屏）。
             root->worldPlaneValid = false;
             const float scale = root->ResolveScale(viewport);
             const Rect canvasRect = root->ResolveCanvasRect(viewport);
@@ -586,6 +698,58 @@ void AssignClipRecursive(Entity& entity, const UiTree& tree, bool hasInherited,
 void ApplyClips(const UiTree& tree) {
     for (Entity* rootEntity : tree.roots) {
         AssignClipRecursive(*rootEntity, tree, false, Rect{}, true);
+    }
+}
+
+bool IntersectCanvasPlane(const UIRoot& root, const glm::vec3& rayOrigin, const glm::vec3& rayDir,
+                          glm::vec2& outUiPoint) {
+    if (!root.canvasWorldValid || !(root.canvasPerUnit > 1.0e-8f)) {
+        return false;
+    }
+    const glm::vec3 planePoint = glm::vec3(root.canvasWorld * glm::vec4{0.0f, 0.0f, 0.0f, 1.0f});
+    glm::vec3 normal = glm::vec3(root.canvasWorld * glm::vec4{0.0f, 0.0f, 1.0f, 0.0f});
+    const float nLen = glm::length(normal);
+    if (!(nLen > 1.0e-8f)) {
+        return false;
+    }
+    normal /= nLen;
+    const float denom = glm::dot(rayDir, normal);
+    if (std::abs(denom) < 1.0e-6f) {
+        return false; // 射线与画布平行
+    }
+    const float tHit = glm::dot(planePoint - rayOrigin, normal) / denom;
+    if (tHit < 0.0f) {
+        return false; // 交点在射线后方
+    }
+    const glm::vec3 hitWorld = rayOrigin + rayDir * tHit;
+    const glm::vec4 localM = glm::inverse(root.canvasWorld) * glm::vec4{hitWorld, 1.0f};
+    if (std::abs(localM.w) < 1.0e-8f) {
+        return false;
+    }
+    const float invW = 1.0f / localM.w;
+    float canvasW = 0.0f;
+    float canvasH = 0.0f;
+    CanvasUiSize(root, canvasW, canvasH);
+    outUiPoint = glm::vec2{(localM.x * invW) / root.canvasPerUnit + canvasW * 0.5f,
+                           -(localM.y * invW) / root.canvasPerUnit + canvasH * 0.5f};
+    return true;
+}
+
+void CollectUnifiedRecursive(Entity& entity, const UiTree& tree, const glm::vec2& uiPoint,
+                             EntityId canvasRootId, bool canvasRoot, std::vector<UiHit>& out) {
+    if (!entity.active) {
+        return;
+    }
+    if (!canvasRoot && entity.Has<UIRoot>()) {
+        return; // 嵌套 UIRoot 独立成段
+    }
+    if (const auto* children = tree.ChildrenOf(entity)) {
+        for (auto it = children->rbegin(); it != children->rend(); ++it) {
+            CollectUnifiedRecursive(**it, tree, uiPoint, canvasRootId, false, out);
+        }
+    }
+    if (HitTestUIEntityUISpace(entity, uiPoint)) {
+        out.push_back(UiHit{entity.id, canvasRootId, uiPoint});
     }
 }
 
@@ -893,6 +1057,46 @@ Camera2D MakeCanvasCamera(const Extent2D& viewport, float scale) {
     return camera;
 }
 
+void SetUiCameraResolver(const UiCameraResolver& resolver) {
+    g_CameraResolver = resolver;
+}
+
+void ClearUiCameraResolver() {
+    g_CameraResolver = UiCameraResolver{};
+}
+
+UiCameraResolver CurrentUiCameraResolver() {
+    return g_CameraResolver;
+}
+
+void SetUiSsCamera2DPreview(bool enabled) {
+    g_SsCamera2DPreview = enabled;
+}
+
+bool HasUiSsCamera2DPreview() noexcept {
+    return g_SsCamera2DPreview;
+}
+
+// 2D 视图 SS-Camera 屏幕空间预览：画布 UI 坐标 ↔ 视口像素（按视口高度适配、居中，与相机视锥一致）。
+bool SsCamera2DScreenUiPoint(const UIRoot& root, const glm::vec2& viewportPx, glm::vec2& outUi) {
+    if (!g_SsCamera2DPreview) {
+        return false;
+    }
+    const Extent2D vp = UISystem::Viewport();
+    if (vp.IsEmpty() || root.canvasRect.IsEmpty() || !(root.canvasRect.height > 0.0f)) {
+        return false;
+    }
+    const float scale = static_cast<float>(vp.height) / root.canvasRect.height;
+    if (!(scale > 1.0e-6f)) {
+        return false;
+    }
+    const glm::vec2 center{static_cast<float>(vp.width) * 0.5f,
+                           static_cast<float>(vp.height) * 0.5f};
+    outUi = (viewportPx - center) / scale +
+            glm::vec2{root.canvasRect.width * 0.5f, root.canvasRect.height * 0.5f};
+    return true;
+}
+
 void UpdateLayout(Scene& scene, TextRenderer* textRenderer) {
     UiTree tree;
     UpdateLayout(scene, tree, textRenderer);
@@ -902,6 +1106,81 @@ void UpdateLayout(Scene& scene, UiTree& tree, TextRenderer* textRenderer) {
     tree.Rebuild(scene);
     ApplyLayout(scene, tree, textRenderer);
     ApplyClips(tree);
+}
+
+bool ResolveCanvasPointerUI(Entity& canvasRoot, const glm::vec2& pointerViewportPx,
+                            const UiWorldPointerSource& source, glm::vec2& outUiPoint) {
+    if (!canvasRoot.active) {
+        return false;
+    }
+    const auto* root = canvasRoot.Get<UIRoot>();
+    if (root == nullptr) {
+        return false;
+    }
+    if (root->renderMode == UIRootRenderMode::Overlay) {
+        const float scale = root->runtimeScale > 0.0001f ? root->runtimeScale : 1.0f;
+        outUiPoint = pointerViewportPx / scale;
+        return true;
+    }
+    if (root->renderMode == UIRootRenderMode::ScreenSpaceCamera && g_SsCamera2DPreview) {
+        return SsCamera2DScreenUiPoint(*root, pointerViewportPx, outUiPoint);
+    }
+    if (source.camera3d != nullptr) {
+        if (!root->canvasWorldValid) {
+            return false;
+        }
+        const Extent2D viewport = UISystem::Viewport();
+        if (viewport.IsEmpty()) {
+            return false;
+        }
+        glm::vec3 origin{};
+        glm::vec3 dir{};
+        if (!source.camera3d->ScreenPointToRay(pointerViewportPx, viewport, origin, dir)) {
+            return false;
+        }
+        return IntersectCanvasPlane(*root, origin, dir, outUiPoint);
+    }
+    if (source.camera2d != nullptr && root->renderMode == UIRootRenderMode::WorldSpace &&
+        root->worldPlaneValid) {
+        const glm::vec2 worldPoint = source.camera2d->ScreenToWorld(pointerViewportPx);
+        const float c = std::cos(-root->worldRotation);
+        const float s = std::sin(-root->worldRotation);
+        const glm::vec2 d = (worldPoint - root->worldOrigin) / root->worldPerUnit;
+        outUiPoint = glm::vec2{d.x * c - d.y * s, d.x * s + d.y * c} + root->worldPivot;
+        return true;
+    }
+    return false;
+}
+
+void CollectUIHitsUnified(const UiTree& tree, const glm::vec2& pointerViewportPx,
+                          const UiWorldPointerSource& source, std::vector<UiHit>& outHits) {
+    outHits.clear();
+    // Overlay 命中链整体位于世界画布之上。
+    for (auto rootIt = tree.roots.rbegin(); rootIt != tree.roots.rend(); ++rootIt) {
+        Entity* rootEntity = *rootIt;
+        const auto* root = rootEntity != nullptr ? rootEntity->Get<UIRoot>() : nullptr;
+        if (root == nullptr || !rootEntity->active ||
+            root->renderMode != UIRootRenderMode::Overlay) {
+            continue;
+        }
+        const float scale = root->runtimeScale > 0.0001f ? root->runtimeScale : 1.0f;
+        const glm::vec2 uiPoint = pointerViewportPx / scale;
+        CollectUnifiedRecursive(*rootEntity, tree, uiPoint, rootEntity->id, true, outHits);
+    }
+    // 世界空间 / ScreenSpaceCamera 画布：按相机反投影到解算平面再命中。
+    for (auto rootIt = tree.roots.rbegin(); rootIt != tree.roots.rend(); ++rootIt) {
+        Entity* rootEntity = *rootIt;
+        const auto* root = rootEntity != nullptr ? rootEntity->Get<UIRoot>() : nullptr;
+        if (root == nullptr || !rootEntity->active ||
+            root->renderMode == UIRootRenderMode::Overlay) {
+            continue;
+        }
+        glm::vec2 uiPoint{0.0f, 0.0f};
+        if (!ResolveCanvasPointerUI(*rootEntity, pointerViewportPx, source, uiPoint)) {
+            continue;
+        }
+        CollectUnifiedRecursive(*rootEntity, tree, uiPoint, rootEntity->id, true, outHits);
+    }
 }
 
 void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer, u8 layer,
@@ -925,6 +1204,33 @@ void RenderUI(Scene& scene, IRenderer2D& renderer, TextRenderer* textRenderer, u
             fallback = nullptr;
         }
 
+        if (root->renderMode == UIRootRenderMode::ScreenSpaceCamera) {
+            if (!g_SsCamera2DPreview) {
+                // ScreenSpaceCamera：由 RenderUIWorld3D 的 3D 段负责。
+                continue;
+            }
+            // 2D 视图：屏幕空间预览（按参考分辨率布局、视口高度适配居中，与相机视锥等比）。
+            const float refX =
+                root->canvasRect.width > 0.0f ? root->canvasRect.width : 1280.0f;
+            const float refY =
+                root->canvasRect.height > 0.0f ? root->canvasRect.height : 720.0f;
+            const float scale = static_cast<float>(viewport.height) / refY;
+            Camera2D camera;
+            camera.SetViewport(viewport);
+            camera.SetZoom(scale);
+            camera.SetPosition({refX * 0.5f, refY * 0.5f});
+            GuiClipRenderer clipRenderer(renderer);
+            clipRenderer.BeginScene(camera);
+            GuiRenderContext ctx;
+            ctx.renderer = &clipRenderer;
+            ctx.textRenderer = textRenderer;
+            ctx.clipper = &clipRenderer;
+            ctx.layer = layer;
+            ctx.rootDefaultTexture = fallback;
+            RenderTree(*rootEntity, tree, ctx, true);
+            clipRenderer.EndScene();
+            continue;
+        }
         if (root->renderMode == UIRootRenderMode::WorldSpace) {
             // 世界空间：无世界相机时跳过（3D 视图由 RenderUIWorld3D 负责，2D 视图由 E5 路径负责）。
             if (worldCamera == nullptr || !root->worldPlaneValid) {
@@ -999,79 +1305,54 @@ void RenderUIWorld3D(Scene& scene, IRenderer3D& renderer, const Mesh& unitQuad,
     for (Entity* rootEntity : tree.roots) {
         const auto* root = rootEntity->Get<UIRoot>();
         if (root == nullptr || !rootEntity->active ||
-            root->renderMode != UIRootRenderMode::WorldSpace) {
+            root->renderMode == UIRootRenderMode::Overlay ||
+            (root->renderMode == UIRootRenderMode::ScreenSpaceCamera && g_SsCamera2DPreview) ||
+            !root->canvasWorldValid) {
             continue;
         }
-        const float refX = root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
-        const float refY = root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
-        const float ws = root->worldScale > 0.00001f ? root->worldScale : 0.01f;
-        const glm::mat4 canvasWorld = rootEntity->transform.WorldMatrix();
-        const ITexture* rootTex = root->defaultTexture;
+        float refX = 0.0f;
+        float refY = 0.0f;
+        CanvasUiSize(*root, refX, refY);
+        const float perUnit = root->canvasPerUnit > 0.000001f ? root->canvasPerUnit : 0.01f;
+        const glm::mat4& canvasWorld = root->canvasWorld;
+        const ITexture* fallback = root->defaultTexture;
+        if (fallback != nullptr &&
+            (!fallback->IsValid() || fallback->Width() <= 0 || fallback->Height() <= 0)) {
+            fallback = nullptr;
+        }
 
-        std::function<void(Entity&)> walk = [&](Entity& e) {
-            if (!e.active) {
-                return;
+        GuiSpriteCollector collector;
+        GuiClipRenderer clipRenderer(collector);
+        GuiRenderContext ctx;
+        ctx.renderer = &clipRenderer;
+        ctx.textRenderer = textRenderer;
+        ctx.clipper = &clipRenderer;
+        ctx.layer = kDefaultUILayer;
+        ctx.rootDefaultTexture = fallback;
+        RenderTree(*rootEntity, tree, ctx, true);
+
+        for (const Sprite& sprite : collector.sprites) {
+            if (sprite.size.x <= 0.0f || sprite.size.y <= 0.0f) {
+                continue;
             }
-            if (&e != rootEntity && e.Has<UIRoot>()) {
-                return; // 嵌套 UIRoot 独立成段
+            const glm::vec2 centerUi = sprite.position;
+            // UI(左上原点, y 向下) → 画布平面局部(3D y 向上)：x 居中、y 取反。
+            const glm::vec3 local{(centerUi.x - refX * 0.5f) * perUnit,
+                                  -(centerUi.y - refY * 0.5f) * perUnit, 0.0f};
+            glm::mat4 model = canvasWorld * glm::translate(glm::mat4(1.0f), local);
+            if (sprite.rotation != 0.0f) {
+                model = model * glm::rotate(glm::mat4(1.0f), -sprite.rotation,
+                                            glm::vec3{0.0f, 0.0f, 1.0f});
             }
-            if (const auto* layout = e.Get<UILayout>();
-                layout != nullptr && layout->layoutValid && !layout->worldRect.IsEmpty()) {
-                if (const auto* image = e.Get<UIImage>()) {
-                    const Rect r = layout->worldRect;
-                    const glm::vec2 centerUi{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
-                    // UI(左上原点, y 向下) → 画布平面局部(3D y 向上)：x 居中、y 取反。
-                    const glm::vec3 local{(centerUi.x - refX * 0.5f) * ws,
-                                          -(centerUi.y - refY * 0.5f) * ws, 0.0f};
-                    const glm::vec3 scl{r.width * ws, r.height * ws, 1.0f};
-                    const glm::mat4 model = canvasWorld * glm::translate(glm::mat4(1.0f), local) *
-                                            glm::scale(glm::mat4(1.0f), scl);
-                    const ITexture* tex = image->texture != nullptr ? image->texture : rootTex;
-                    renderer.DrawMesh(unitQuad, model, tex, image->color);
-                } else if (const auto* text = e.Get<UIText>()) {
-                    // E6.2：复用 TextRenderer 排版，用 IRenderer2D 收集器抓字形四边形，逐字转 3D。
-                    if (textRenderer != nullptr && text->font != nullptr &&
-                        text->fontTexture != nullptr) {
-                        const Rect r = layout->worldRect;
-                        textRenderer->SetFont(text->font, text->fontTexture);
-                        TextStyle style;
-                        const int pixelSize = text->font->PixelSize();
-                        style.scale = (pixelSize > 0 && text->size > 0.0f)
-                                          ? (text->size / static_cast<float>(pixelSize))
-                                          : 1.0f;
-                        if (!(style.scale > 0.0f)) {
-                            style.scale = 1.0f;
-                        }
-                        style.color = text->color;
-                        style.align = text->align;
-                        style.wrapWidth = r.width > 0.0f ? r.width : 0.0f;
-                        style.layer = 0;
-                        GuiSpriteCollector collector;
-                        textRenderer->Draw(collector, text->text, glm::vec2{r.x, r.y}, style);
-                        for (const Sprite& glyph : collector.sprites) {
-                            if (glyph.texture == nullptr) {
-                                continue;
-                            }
-                            const glm::vec2 centerUi = glyph.position;
-                            const glm::vec3 local{(centerUi.x - refX * 0.5f) * ws,
-                                                  -(centerUi.y - refY * 0.5f) * ws, 0.0f};
-                            const glm::vec3 scl{glyph.size.x * ws, glyph.size.y * ws, 1.0f};
-                            const glm::mat4 gmodel =
-                                canvasWorld * glm::translate(glm::mat4(1.0f), local) *
-                                glm::scale(glm::mat4(1.0f), scl);
-                            renderer.DrawMeshUV(unitQuad, gmodel, glyph.texture, glyph.tint,
-                                                glyph.uv);
-                        }
-                    }
-                }
+            model = model * glm::scale(glm::mat4(1.0f),
+                                       glm::vec3{sprite.size.x * perUnit, sprite.size.y * perUnit,
+                                                 1.0f});
+            if (sprite.texture != nullptr) {
+                renderer.DrawMeshUV(unitQuad, model, sprite.texture, sprite.tint, sprite.uv);
+            } else {
+                renderer.DrawMesh(unitQuad, model, nullptr, sprite.tint);
             }
-            if (const auto* children = tree.ChildrenOf(e)) {
-                for (Entity* child : *children) {
-                    walk(*child);
-                }
-            }
-        };
-        walk(*rootEntity);
+        }
     }
 }
 
@@ -1079,9 +1360,10 @@ EntityId PickUIEntity(Scene& scene, const glm::vec2& viewportPx) {
     UiTree tree;
     UpdateLayout(scene, tree);
 
-    std::vector<EntityId> hits;
-    CollectUIHits(tree, viewportPx, hits);
-    return hits.empty() ? EntityId{} : hits.front();
+    const UiWorldPointerSource emptySource{};
+    std::vector<UiHit> hits;
+    CollectUIHitsUnified(tree, viewportPx, emptySource, hits);
+    return hits.empty() ? EntityId{} : hits.front().entity;
 }
 
 EntityId PickUIEntityWorld(Scene& scene, const glm::vec2& worldPoint) {
@@ -1115,32 +1397,13 @@ EntityId PickUIEntityWorld3D(Scene& scene, const glm::vec3& rayOrigin, const glm
         Entity* rootEntity = *rootIt;
         const auto* root = rootEntity->Get<UIRoot>();
         if (root == nullptr || !rootEntity->active ||
-            root->renderMode != UIRootRenderMode::WorldSpace) {
+            root->renderMode == UIRootRenderMode::Overlay || !root->canvasWorldValid) {
             continue;
         }
-        const float refX = root->referenceResolution.x > 0.0f ? root->referenceResolution.x : 1280.0f;
-        const float refY = root->referenceResolution.y > 0.0f ? root->referenceResolution.y : 720.0f;
-        const float ws = root->worldScale > 0.00001f ? root->worldScale : 0.01f;
-        const glm::mat4 canvasWorld = rootEntity->transform.WorldMatrix();
-        const glm::vec3 planePoint = glm::vec3(canvasWorld * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
-        glm::vec3 normal = glm::vec3(canvasWorld * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
-        const float nLen = glm::length(normal);
-        if (!(nLen > 1.0e-8f)) {
+        glm::vec2 uiPoint{0.0f, 0.0f};
+        if (!IntersectCanvasPlane(*root, rayOrigin, rayDir, uiPoint)) {
             continue;
         }
-        normal /= nLen;
-        const float denom = glm::dot(rayDir, normal);
-        if (std::abs(denom) < 1.0e-6f) {
-            continue; // 射线与画布平行
-        }
-        const float tHit = glm::dot(planePoint - rayOrigin, normal) / denom;
-        if (tHit < 0.0f) {
-            continue; // 交点在射线后方
-        }
-        const glm::vec3 hitWorld = rayOrigin + rayDir * tHit;
-        const glm::vec4 localM = glm::inverse(canvasWorld) * glm::vec4(hitWorld, 1.0f);
-        // localM.x=(ui.x-ref/2)*ws；localM.y=-(ui.y-ref/2)*ws
-        const glm::vec2 uiPoint{localM.x / ws + refX * 0.5f, -localM.y / ws + refY * 0.5f};
         if (EntityId hit = PickWorldRootRecursive(*rootEntity, tree, uiPoint, true); !hit.IsNull()) {
             return hit;
         }

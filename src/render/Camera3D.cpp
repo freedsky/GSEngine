@@ -157,4 +157,36 @@ glm::mat4 Camera3D::GetViewProjection() const {
     return GetProjection() * GetView();
 }
 
+glm::mat4 Camera3D::GetInverseViewProjection() const {
+    return glm::inverse(GetViewProjection());
+}
+
+bool Camera3D::ScreenPointToRay(const glm::vec2& pixel, Extent2D viewportExtent,
+                                glm::vec3& outOrigin, glm::vec3& outDir) const {
+    if (viewportExtent.width <= 0 || viewportExtent.height <= 0) {
+        return false;
+    }
+    const float ndcX =
+        (pixel.x / static_cast<float>(viewportExtent.width)) * 2.0f - 1.0f;
+    const float ndcY =
+        1.0f - (pixel.y / static_cast<float>(viewportExtent.height)) * 2.0f;
+    const glm::mat4 inverseVp = GetInverseViewProjection();
+    glm::vec4 nearPoint = inverseVp * glm::vec4{ndcX, ndcY, -1.0f, 1.0f};
+    glm::vec4 farPoint = inverseVp * glm::vec4{ndcX, ndcY, 1.0f, 1.0f};
+    if (std::abs(nearPoint.w) < 1.0e-8f || std::abs(farPoint.w) < 1.0e-8f) {
+        return false;
+    }
+    nearPoint /= nearPoint.w;
+    farPoint /= farPoint.w;
+    outOrigin = glm::vec3{nearPoint.x, nearPoint.y, nearPoint.z};
+    const glm::vec3 delta{farPoint.x - nearPoint.x, farPoint.y - nearPoint.y,
+                          farPoint.z - nearPoint.z};
+    const float len = glm::length(delta);
+    if (!(len > 1.0e-8f)) {
+        return false;
+    }
+    outDir = delta / len;
+    return true;
+}
+
 } // namespace gs

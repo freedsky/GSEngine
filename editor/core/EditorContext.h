@@ -4,6 +4,7 @@
 #include <string>
 
 #include "app/EngineContext.h"
+#include "editor/core/EditorActions.h"
 #include "editor/core/PlayModeController.h"
 #include "editor/core/TerrainEdit.h"
 #include "editor/core/SceneFileService.h"
@@ -90,6 +91,8 @@ struct EditorContext {
 
     // 场景视图当前缩放（SceneViewPanel 每帧写入；状态栏缩放档位显示读它，M4.3）。
     float sceneViewZoom = 1.0f;
+    // 场景视图当前相机/中心快照（SceneViewPanel 每帧写入；World Space 画布创建摆位用，P3-E2）。
+    EditorSceneViewInfo sceneView;
 
     // 物理碰撞体线框显示开关（M9.8：场景视图工具栏「物理线框」与控制台 physics.toggle 共用切换）。
     bool physicsWireframeVisible = true;

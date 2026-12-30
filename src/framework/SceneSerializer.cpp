@@ -21,6 +21,7 @@
 #include "framework/Scene.h"
 #include "framework/Terrain/Terrain.h"
 #include "framework/gui/GuiComponents.h"
+#include "framework/gui/UIRoot.h"
 #include "framework/physics/CharacterController2D.h"
 #include "framework/physics/CharacterController3D.h"
 #include "framework/physics/Collider2D.h"
@@ -84,6 +85,60 @@ bool ReadSerial(const Json& object, const char* key, u32& out) {
     out = static_cast<u32>(value);
     return true;
 }
+
+// UIRoot 实体引用（targetCamera）编解码：EntityId ⇄ 存档实体序号（1 起；0 = 空）。
+u64 PackEntityIdForCodec(EntityId id) noexcept {
+    return (static_cast<u64>(id.index) << 32) | static_cast<u64>(id.generation);
+}
+
+struct EntityRefCodecState {
+    const std::unordered_map<u64, u32>* idToSerial = nullptr;   // 保存：EntityId → 序号
+    const std::unordered_map<u32, Entity*>* bySerial = nullptr; // 加载：序号 → 实体
+};
+
+u32 UIRootEncodeEntityRef(EntityId id, void* context) {
+    if (id.IsNull() || context == nullptr) {
+        return 0;
+    }
+    const auto* state = static_cast<const EntityRefCodecState*>(context);
+    if (state->idToSerial == nullptr) {
+        return 0;
+    }
+    const auto it = state->idToSerial->find(PackEntityIdForCodec(id));
+    return it != state->idToSerial->end() ? it->second : 0;
+}
+
+EntityId UIRootDecodeEntityRef(u32 serial, void* context) {
+    if (serial == 0 || context == nullptr) {
+        return EntityId{};
+    }
+    const auto* state = static_cast<const EntityRefCodecState*>(context);
+    if (state->bySerial == nullptr) {
+        return EntityId{};
+    }
+    const auto it = state->bySerial->find(serial);
+    return it != state->bySerial->end() ? it->second->id : EntityId{};
+}
+
+gui::UIRootEntityRefCodec MakeUIRootEntityRefCodec(EntityRefCodecState& state) {
+    gui::UIRootEntityRefCodec codec;
+    codec.encode = &UIRootEncodeEntityRef;
+    codec.decode = &UIRootDecodeEntityRef;
+    codec.context = &state;
+    return codec;
+}
+
+class UIRootEntityRefCodecGuard {
+public:
+    explicit UIRootEntityRefCodecGuard(const gui::UIRootEntityRefCodec& codec)
+        : m_Previous(gui::SetUIRootEntityRefCodec(codec)) {}
+    ~UIRootEntityRefCodecGuard() { (void)gui::SetUIRootEntityRefCodec(m_Previous); }
+    UIRootEntityRefCodecGuard(const UIRootEntityRefCodecGuard&) = delete;
+    UIRootEntityRefCodecGuard& operator=(const UIRootEntityRefCodecGuard&) = delete;
+
+private:
+    gui::UIRootEntityRefCodec m_Previous;
+};
 
 // 单个实体 → 存档 JSON 项（场景文件 entities[] 单项；世界 cell 的 ENTITIES 片段同构）。
 // serial 为片段内序号（1 起）；parentSerial 为片段内父序号（0 = 顶层/片段外父）。
@@ -222,14 +277,21 @@ std::string SceneSerializer::SaveToString(const Scene& scene, bool includeRuntim
     // Transform* → 存档序号。Transform 不持有"所属 Entity"的反向指针
     // （M4.2 的设计：层级只管父子，不管归属），所以 parent 的 id 得靠这张表反查。
     std::unordered_map<const Transform*, u32> serialOf;
+    std::unordered_map<u64, u32> idToSerial;
     serialOf.reserve(entities.size());
+    idToSerial.reserve(entities.size());
     for (usize i = 0; i < entities.size(); ++i) {
         serialOf.emplace(&entities[i]->transform, static_cast<u32>(i + 1));
+        idToSerial.emplace(PackEntityIdForCodec(entities[i]->id), static_cast<u32>(i + 1));
     }
 
     Json root;
     root["version"] = kVersion;
     Json& array = root["entities"] = Json::array();
+
+    EntityRefCodecState codecState;
+    codecState.idToSerial = &idToSerial;
+    UIRootEntityRefCodecGuard codecGuard(MakeUIRootEntityRefCodec(codecState));
 
     for (usize i = 0; i < entities.size(); ++i) {
         const Entity& entity = *entities[i];
@@ -333,7 +395,7 @@ void SceneSerializer::LoadEntityItems(Scene& out, const Json& entitiesIt, bool c
     }
 
     std::unordered_map<u32, Entity*> bySerial;
-    // 父关系留到第二遍：父可能排在子后面，边读边建会漏。
+    // 父关系留到第三遍：父可能排在子后面，边读边建会漏。
     std::vector<std::pair<Entity*, u32>> pendingParents;
     // "_uid" 去重表：撤销快照里重复的 uid 会让撤销命令找错实体，重复者丢弃原值；
     // 追加加载（世界实体片段）时先放入场景已有 uid，冲突者同样丢弃原值。
@@ -346,9 +408,18 @@ void SceneSerializer::LoadEntityItems(Scene& out, const Json& entitiesIt, bool c
         });
     }
 
+    struct LoadedItem {
+        const Json* item = nullptr;
+        Entity* entity = nullptr;
+    };
+    std::vector<LoadedItem> items;
+    items.reserve(entitiesIt.size());
+
     usize loaded = 0;
     usize skippedComponents = 0;
 
+    // 第一遍：创建全部实体并登记 id/uid/active。
+    // 先建齐实体表，组件反序列化时实体引用（UIRoot.targetCamera）才能按存档序号解析。
     for (const Json& item : entitiesIt) {
         if (!item.is_object()) {
             GS_LOG_WARN("序列化: entities 里有一项不是对象，已跳过");
@@ -394,85 +465,98 @@ void SceneSerializer::LoadEntityItems(Scene& out, const Json& entitiesIt, bool c
             entity.active = activeIt->get<bool>();
         }
 
-        const auto transformIt = item.find("transform");
-        if (transformIt != item.end() && transformIt->is_object()) {
-            // v1/v2 通用读取：pos/scale 允许 2 元组或 3 元组（2 元组时 z 补 0 / 1）。
-            // 旋转：v2 起支持 "euler"（三轴，弧度）与 "rot"（仅绕 z，标量）互斥写法；
-            // 同现时 euler 优先（§3.1）；euler 形态非法时告警并回落到 rot。
-            entity.transform.SetLocalPosition(
-                ReadVec3(*transformIt, "pos", glm::vec3{0.0f, 0.0f, 0.0f}, 0.0f));
-            const auto eulerIt = transformIt->find("euler");
-            bool hasEuler = false;
-            if (eulerIt != transformIt->end()) {
-                if (eulerIt->is_array() && eulerIt->size() >= 3 && (*eulerIt)[0].is_number() &&
-                    (*eulerIt)[1].is_number() && (*eulerIt)[2].is_number()) {
-                    entity.transform.SetLocalEuler(glm::vec3{(*eulerIt)[0].get<float>(),
-                                                             (*eulerIt)[1].get<float>(),
-                                                             (*eulerIt)[2].get<float>()});
-                    hasEuler = true;
-                } else {
-                    GS_LOG_WARN("序列化: 实体 '{}' 的 euler 不是 3 个数字，已忽略（回落到 rot）",
-                                entity.name);
-                }
-            }
-            if (!hasEuler) {
-                entity.transform.SetLocalRotation(ReadFloat(*transformIt, "rot", 0.0f));
-            }
-            entity.transform.SetLocalScale(
-                ReadVec3(*transformIt, "scale", glm::vec3{1.0f, 1.0f, 1.0f}, 1.0f));
-
-            u32 parentSerial = 0;
-            if (ReadSerial(*transformIt, "parent", parentSerial)) {
-                pendingParents.emplace_back(&entity, parentSerial);
-            }
-        }
-
-        const auto componentsIt = item.find("components");
-        if (componentsIt != item.end() && componentsIt->is_array()) {
-            for (const Json& one : *componentsIt) {
-                if (!one.is_object()) {
-                    continue;
-                }
-                const std::string typeName = ReadString(one, "type");
-                if (typeName.empty()) {
-                    GS_LOG_WARN("序列化: 组件缺少 \"type\" 字符串，已跳过");
-                    ++skippedComponents;
-                    continue;
-                }
-
-                const auto& registry = Registry();
-                const auto factoryIt = registry.find(typeName);
-                if (factoryIt == registry.end()) {
-                    // 未知组件不是错误：旧引擎读新存档、或插件组件缺失时，
-                    // 其余内容照样能用。跳过 + 一条告警即可。
-                    GS_LOG_WARN("序列化: 未知组件 '{}'，已跳过", typeName);
-                    ++skippedComponents;
-                    continue;
-                }
-
-                std::unique_ptr<Component> component = factoryIt->second();
-                if (component == nullptr) {
-                    GS_LOG_WARN("序列化: 组件 '{}' 的工厂返回空，已跳过", typeName);
-                    ++skippedComponents;
-                    continue;
-                }
-                if (!component->FromJson(one)) {
-                    GS_LOG_WARN("序列化: 组件 '{}' 数据非法，已跳过", typeName);
-                    ++skippedComponents;
-                    continue;
-                }
-                // OnAttach 由 Add 负责调用（与 Add<T> 模板版同一语义）。
-                entity.Add(std::move(component));
-            }
-        }
-
         if (!bySerial.emplace(serial, &entity).second) {
             GS_LOG_WARN("序列化: 实体 id {} 重复，后者不参与父子关系", serial);
         }
+        items.push_back(LoadedItem{&item, &entity});
         ++loaded;
     }
 
-    // 第二遍：建父子关系。SetParent 内部会拒绝成环与自环，这里只负责查表。
+    // 第二遍：写入 transform 与组件。组件 FromJson 期间安装实体引用编解码上下文（序号 → EntityId）。
+    {
+        EntityRefCodecState codecState;
+        codecState.bySerial = &bySerial;
+        UIRootEntityRefCodecGuard codecGuard(MakeUIRootEntityRefCodec(codecState));
+
+        for (const LoadedItem& entry : items) {
+            const Json& item = *entry.item;
+            Entity& entity = *entry.entity;
+
+            const auto transformIt = item.find("transform");
+            if (transformIt != item.end() && transformIt->is_object()) {
+                // v1/v2 通用读取：pos/scale 允许 2 元组或 3 元组（2 元组时 z 补 0 / 1）。
+                // 旋转：v2 起支持 "euler"（三轴，弧度）与 "rot"（仅绕 z，标量）互斥写法；
+                // 同现时 euler 优先（§3.1）；euler 形态非法时告警并回落到 rot。
+                entity.transform.SetLocalPosition(
+                    ReadVec3(*transformIt, "pos", glm::vec3{0.0f, 0.0f, 0.0f}, 0.0f));
+                const auto eulerIt = transformIt->find("euler");
+                bool hasEuler = false;
+                if (eulerIt != transformIt->end()) {
+                    if (eulerIt->is_array() && eulerIt->size() >= 3 && (*eulerIt)[0].is_number() &&
+                        (*eulerIt)[1].is_number() && (*eulerIt)[2].is_number()) {
+                        entity.transform.SetLocalEuler(glm::vec3{(*eulerIt)[0].get<float>(),
+                                                                 (*eulerIt)[1].get<float>(),
+                                                                 (*eulerIt)[2].get<float>()});
+                        hasEuler = true;
+                    } else {
+                        GS_LOG_WARN("序列化: 实体 '{}' 的 euler 不是 3 个数字，已忽略（回落到 rot）",
+                                    entity.name);
+                    }
+                }
+                if (!hasEuler) {
+                    entity.transform.SetLocalRotation(ReadFloat(*transformIt, "rot", 0.0f));
+                }
+                entity.transform.SetLocalScale(
+                    ReadVec3(*transformIt, "scale", glm::vec3{1.0f, 1.0f, 1.0f}, 1.0f));
+
+                u32 parentSerial = 0;
+                if (ReadSerial(*transformIt, "parent", parentSerial)) {
+                    pendingParents.emplace_back(&entity, parentSerial);
+                }
+            }
+
+            const auto componentsIt = item.find("components");
+            if (componentsIt != item.end() && componentsIt->is_array()) {
+                for (const Json& one : *componentsIt) {
+                    if (!one.is_object()) {
+                        continue;
+                    }
+                    const std::string typeName = ReadString(one, "type");
+                    if (typeName.empty()) {
+                        GS_LOG_WARN("序列化: 组件缺少 \"type\" 字符串，已跳过");
+                        ++skippedComponents;
+                        continue;
+                    }
+
+                    const auto& registry = Registry();
+                    const auto factoryIt = registry.find(typeName);
+                    if (factoryIt == registry.end()) {
+                        // 未知组件不是错误：旧引擎读新存档、或插件组件缺失时，
+                        // 其余内容照样能用。跳过 + 一条告警即可。
+                        GS_LOG_WARN("序列化: 未知组件 '{}'，已跳过", typeName);
+                        ++skippedComponents;
+                        continue;
+                    }
+
+                    std::unique_ptr<Component> component = factoryIt->second();
+                    if (component == nullptr) {
+                        GS_LOG_WARN("序列化: 组件 '{}' 的工厂返回空，已跳过", typeName);
+                        ++skippedComponents;
+                        continue;
+                    }
+                    if (!component->FromJson(one)) {
+                        GS_LOG_WARN("序列化: 组件 '{}' 数据非法，已跳过", typeName);
+                        ++skippedComponents;
+                        continue;
+                    }
+                    // OnAttach 由 Add 负责调用（与 Add<T> 模板版同一语义）。
+                    entity.Add(std::move(component));
+                }
+            }
+        }
+    }
+
+    // 第三遍：建父子关系。SetParent 内部会拒绝成环与自环，这里只负责查表。
     for (const auto& [child, parentSerial] : pendingParents) {
         const auto it = bySerial.find(parentSerial);
         if (it == bySerial.end()) {
@@ -517,14 +601,20 @@ std::string SceneSerializer::SaveEntityFragment(const Scene& scene,
 
     // 仅片段内实体参与 parent 序号映射：父不在片段内（如 cell 根）→ 写 0（顶层）。
     std::unordered_map<const Transform*, u32> serialOf;
+    std::unordered_map<u64, u32> idToSerial;
     serialOf.reserve(entities.size());
+    idToSerial.reserve(entities.size());
     for (usize i = 0; i < entities.size(); ++i) {
         serialOf.emplace(&entities[i]->transform, static_cast<u32>(i + 1));
+        idToSerial.emplace(PackEntityIdForCodec(entities[i]->id), static_cast<u32>(i + 1));
     }
 
     Json root;
     root["version"] = kVersion;
     Json& array = root["entities"] = Json::array();
+    EntityRefCodecState codecState;
+    codecState.idToSerial = &idToSerial;
+    UIRootEntityRefCodecGuard codecGuard(MakeUIRootEntityRefCodec(codecState));
     for (usize i = 0; i < entities.size(); ++i) {
         const Entity& entity = *entities[i];
         u32 parentSerial = 0;

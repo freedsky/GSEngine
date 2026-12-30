@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "imgui.h"
 
@@ -11,6 +12,8 @@
 #include "editor/ui/ImGuiBackend.h"
 #include "editor/ui/PropertyRegistry.h"
 #include "editor/ui/Widgets.h"
+#include "framework/Camera.h"
+#include "framework/Scene.h"
 #include "framework/gui/UIButton.h"
 #include "framework/gui/UIInteractive.h"
 #include "framework/gui/UIImage.h"
@@ -497,14 +500,41 @@ void DrawUIRoot(UIRoot& root, PropertyMode mode, PropertyDrawContext& ctx) {
     widgets::TrackEdit(ctx.edit);
     widgets::HintText("constantPixel：1 UI 单位 = 1 像素；matchWidthOrHeight：按参考分辨率缩放");
 
-    // 渲染模式：Overlay（屏幕空间叠加）/ WorldSpace（世界坐标平面，E5）。ScreenSpaceCamera 随 E6 落地。
-    const char* renderModeItems[] = {"overlay（屏幕空间叠加）", "worldSpace（世界坐标平面）"};
-    int renderModeIndex = root.renderMode == UIRootRenderMode::WorldSpace ? 1 : 0;
-    if (ImGui::Combo("渲染模式", &renderModeIndex, renderModeItems, 2) && mode == PropertyMode::Edit) {
-        root.renderMode =
-            renderModeIndex == 1 ? UIRootRenderMode::WorldSpace : UIRootRenderMode::Overlay;
+    // 渲染模式：Overlay（屏幕空间叠加）/ WorldSpace（世界坐标平面）/ ScreenSpaceCamera（跟随目标相机，E3）。
+    const char* renderModeItems[] = {"overlay（屏幕空间叠加）", "worldSpace（世界坐标平面）",
+                                     "screenSpaceCamera（跟随目标相机）"};
+    int renderModeIndex = 0;
+    if (root.renderMode == UIRootRenderMode::WorldSpace) {
+        renderModeIndex = 1;
+    } else if (root.renderMode == UIRootRenderMode::ScreenSpaceCamera) {
+        renderModeIndex = 2;
+    }
+    if (ImGui::Combo("渲染模式", &renderModeIndex, renderModeItems, 3) && mode == PropertyMode::Edit) {
+        if (renderModeIndex == 1) {
+            root.renderMode = UIRootRenderMode::WorldSpace;
+        } else if (renderModeIndex == 2) {
+            root.renderMode = UIRootRenderMode::ScreenSpaceCamera;
+        } else {
+            root.renderMode = UIRootRenderMode::Overlay;
+        }
     }
     widgets::TrackEdit(ctx.edit);
+    const bool overlayTransformIgnored = [&ctx]() {
+        if (ctx.transform == nullptr) {
+            return false;
+        }
+        const glm::vec3 position = ctx.transform->GetLocalPosition();
+        const glm::vec3 scale = ctx.transform->GetLocalScale();
+        const glm::quat rotation = ctx.transform->GetLocalQuat();
+        const bool moved = glm::dot(position, position) > 1.0e-8f;
+        const bool scaled = std::abs(scale.x - 1.0f) > 1.0e-4f ||
+                            std::abs(scale.y - 1.0f) > 1.0e-4f ||
+                            std::abs(scale.z - 1.0f) > 1.0e-4f;
+        const bool rotated = std::abs(std::abs(rotation.w) - 1.0f) > 1.0e-4f ||
+                             rotation.x * rotation.x + rotation.y * rotation.y +
+                                     rotation.z * rotation.z > 1.0e-8f;
+        return moved || scaled || rotated;
+    }();
     if (root.renderMode == UIRootRenderMode::WorldSpace) {
         float worldScaleValue = root.worldScale;
         if (widgets::DragFloatRow("世界缩放(UI→世界)", &worldScaleValue, 0.001f, 0.0001f, 10.0f,
@@ -513,10 +543,122 @@ void DrawUIRoot(UIRoot& root, PropertyMode mode, PropertyDrawContext& ctx) {
             root.worldScale = worldScaleValue > 0.0001f ? worldScaleValue : 0.0001f;
         }
         widgets::TrackEdit(ctx.edit);
-        widgets::HintText("WorldSpace：UI 位于世界坐标、随场景相机平移缩放；拖动实体 Transform 摆放画布，"
-                          "世界缩放控制世界尺寸；无相机渲染则运行不可见（编辑器仍可见可编辑）");
+        widgets::HintText("需相机渲染才在游戏内可见；编辑器场景视图始终可见可编辑");
+    } else if (root.renderMode == UIRootRenderMode::ScreenSpaceCamera) {
+        // 渲染相机选择器：下拉列出场景内全部 Camera 实体（像 Unity Render Camera 一样任意指定）。
+        std::vector<gs::Entity*> cameraEntities;
+        if (ctx.scene != nullptr) {
+            ctx.scene->ForEachEntity([&cameraEntities](gs::Entity& entity) {
+                if (entity.Get<gs::Camera>() != nullptr) {
+                    cameraEntities.push_back(&entity);
+                }
+            });
+        }
+        std::string targetPreview = "自动（活动相机）";
+        if (!root.targetCamera.IsNull()) {
+            if (ctx.scene == nullptr) {
+                targetPreview = "（无场景上下文）";
+            } else if (const gs::Entity* target = ctx.scene->Find(root.targetCamera);
+                       target == nullptr) {
+                targetPreview = "（引用失效，将回落活动相机）";
+            } else {
+                targetPreview = target->name;
+                int sameNameCount = 0;
+                for (gs::Entity* cameraEntity : cameraEntities) {
+                    if (cameraEntity->name == target->name) {
+                        ++sameNameCount;
+                    }
+                }
+                if (sameNameCount > 1) {
+                    targetPreview += " #" + std::to_string(target->id.index);
+                }
+                if (!target->active) {
+                    targetPreview += "（已禁用，不绘制）";
+                } else if (target->Get<gs::Camera>() == nullptr) {
+                    targetPreview += "（非 Camera 组件，不绘制）";
+                }
+            }
+        }
+        if (ImGui::BeginCombo("渲染相机", targetPreview.c_str())) {
+            ImGui::PushID("auto");
+            if (ImGui::Selectable("自动（活动相机）", root.targetCamera.IsNull())) {
+                if (mode == PropertyMode::Edit) {
+                    root.targetCamera = EntityId{};
+                }
+            }
+            ImGui::PopID();
+            for (gs::Entity* cameraEntity : cameraEntities) {
+                std::string label = cameraEntity->name;
+                // 同名相机（如多个默认 "Camera"）追加序号，便于区分且避免 ImGui 列表项 ID 冲突。
+                int sameNameCount = 0;
+                for (gs::Entity* other : cameraEntities) {
+                    if (other->name == cameraEntity->name) {
+                        ++sameNameCount;
+                    }
+                }
+                if (sameNameCount > 1) {
+                    label += " #" + std::to_string(cameraEntity->id.index);
+                }
+                if (!cameraEntity->active) {
+                    label += "（已禁用）";
+                }
+                const bool selected = root.targetCamera == cameraEntity->id;
+                ImGui::PushID(static_cast<int>(cameraEntity->id.index));
+                if (ImGui::Selectable(label.c_str(), selected)) {
+                    if (mode == PropertyMode::Edit) {
+                        root.targetCamera = cameraEntity->id;
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        widgets::TrackEdit(ctx.edit);
+        if (ctx.scene != nullptr) {
+            if (root.targetCamera.IsNull()) {
+                if (const gs::Entity* active = gs::Camera::FindActive(*ctx.scene);
+                    active != nullptr) {
+                    ImGui::TextDisabled("当前解析: 活动相机 '%s'", active->name.c_str());
+                } else {
+                    ImGui::TextDisabled("当前解析: 场景无可用相机，编辑器 3D 视图使用场景视图相机");
+                }
+            } else if (const gs::Entity* target = ctx.scene->Find(root.targetCamera);
+                       target == nullptr) {
+                ImGui::TextDisabled("当前解析: 引用失效，回落活动相机（无则场景视图相机）");
+            } else if (!target->active) {
+                ImGui::TextDisabled("当前解析: '%s' 已禁用，不绘制", target->name.c_str());
+            } else if (target->Get<gs::Camera>() == nullptr) {
+                ImGui::TextDisabled("当前解析: '%s' 非 Camera 组件，不绘制", target->name.c_str());
+            } else {
+                ImGui::TextDisabled("当前解析: 指定相机 '%s'", target->name.c_str());
+            }
+        }
+        if (ImGui::SmallButton("使用所选")) {
+            if (mode == PropertyMode::Edit && !ctx.selectedEntity.IsNull()) {
+                root.targetCamera = ctx.selectedEntity;
+            }
+        }
+        widgets::TrackEdit(ctx.edit);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("把 targetCamera 设为层级/场景中当前选中的实体");
+        }
+        float planeDistanceValue = root.planeDistance;
+        if (widgets::DragFloatRow("平面距离", &planeDistanceValue, 0.1f, 0.05f, 1000.0f,
+                                  "%.2f") &&
+            mode == PropertyMode::Edit) {
+            root.planeDistance = std::max(planeDistanceValue, 0.05f);
+        }
+        widgets::TrackEdit(ctx.edit);
+        if (cameraEntities.empty()) {
+            widgets::HintText("场景中没有 Camera 实体：可先在「创建 → 相机」创建后在此指定；编辑器视图暂用场景视图相机预览");
+        }
+        widgets::HintText("画布每帧跟随所选渲染相机，自身 Transform 位姿不参与");
+        widgets::HintText("未指定时取活动相机；按视锥重缩放，屏幕大小恒定");
     } else {
         widgets::HintText("overlay：独立屏幕相机、恒画在世界之上");
+        if (overlayTransformIgnored) {
+            widgets::HintText("Overlay 模式下 Transform 不参与渲染");
+        }
     }
 
     if (root.scaleMode == UIRootScaleMode::MatchWidthOrHeight) {
@@ -547,7 +689,9 @@ void DrawUIRoot(UIRoot& root, PropertyMode mode, PropertyDrawContext& ctx) {
                       root.runtimeScale, root.canvasRect.width, root.canvasRect.height);
         ImGui::TextDisabled("%s", info);
     }
-    widgets::HintText("UI 使用独立屏幕空间相机绘制，不受场景相机平移/缩放影响");
+    if (root.renderMode == UIRootRenderMode::Overlay) {
+        widgets::HintText("UI 使用独立屏幕空间相机绘制，不受场景相机平移/缩放影响");
+    }
 }
 
 void DrawUILayout(UILayout& layout, PropertyMode mode, PropertyDrawContext& ctx) {

@@ -7,6 +7,7 @@
 
 #include "core/Types.h"
 #include "framework/Component.h"
+#include "framework/Entity.h"
 
 namespace gs {
 class ITexture;
@@ -63,6 +64,12 @@ public:
     // 默认 0.5：让默认 1280×720 画布在世界里约 640×360 单位（可见、成块）；按场景需要调整。
     float worldScale = 0.5f;
 
+    // Screen Space - Camera（E3）：画布跟随目标相机、钉在相机前方 planeDistance 处并按视锥重缩放。
+    // targetCamera 为空（0）= 自动取 Camera::FindActive；显式引用失效（悬挂）时宿主回落 FindActive。
+    // 组件不持相机指针（铁律）；序列化仅在 renderMode == screenSpaceCamera 时输出新键。
+    EntityId targetCamera{};
+    float planeDistance = 5.0f; // 须 > 0；非法值钳到默认 5.0 + WARN 一次
+
     // ---- 每帧布局解析结果（运行时，不序列化）----
     float runtimeScale = 1.0f;
     Rect canvasRect{};
@@ -76,11 +83,29 @@ public:
     float worldPerUnit = 1.0f;           // UI 单位 → 世界单位（含 worldScale × 实体世界缩放）
     float worldRotation = 0.0f;          // 绕视轴（z）旋转，弧度
 
+    // 统一画布世界解算出口（运行时，不序列化）：WorldSpace 来自所在实体 Transform，
+    // ScreenSpaceCamera 由宿主注入的相机快照解算；渲染、3D 拾取、UI 指针换算共用。
+    bool canvasWorldValid = false;
+    glm::mat4 canvasWorld{1.0f};
+    float canvasPerUnit = 1.0f; // UI 单位 → canvasWorld 局部单位
+
     [[nodiscard]] float ResolveScale(Extent2D viewport) const;
     [[nodiscard]] Rect ResolveCanvasRect(Extent2D viewport) const;
 
     void ToJson(nlohmann::json& out) const override;
     bool FromJson(const nlohmann::json& in) override;
 };
+
+// 实体引用编解码上下文（SceneSerializer 保存/加载期间安装）：
+//   encode(EntityId) → 存档实体序号（0 = 空/不在表内）；decode(序号) → EntityId（0/找不到 → 空）。
+// 未安装时 ToJson/FromJson 读写内存原始句柄（打包 u64），供组件字段撤销快照无损还原。
+struct UIRootEntityRefCodec {
+    u32 (*encode)(EntityId id, void* context) = nullptr;
+    EntityId (*decode)(u32 serial, void* context) = nullptr;
+    void* context = nullptr;
+};
+
+// 安装并返回先前的编解码器（RAII 恢复用）。
+[[nodiscard]] UIRootEntityRefCodec SetUIRootEntityRefCodec(const UIRootEntityRefCodec& codec);
 
 } // namespace gs::gui

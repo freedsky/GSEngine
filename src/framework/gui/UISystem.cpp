@@ -11,6 +11,7 @@
 #include "framework/gui/UIInteractive.h"
 #include "framework/gui/UILayout.h"
 #include "framework/gui/UIScrollRect.h"
+#include "framework/gui/UIRoot.h"
 
 namespace gs::gui {
 namespace {
@@ -25,6 +26,7 @@ EntityId g_Pressed{};
 EntityId g_Focused{};
 bool g_PointerOverUI = false;
 std::vector<EntityId> g_HitChain;
+UiWorldPointerSource g_PointerSource{};
 
 EntityId FindScrollTarget(Scene& scene, const std::vector<EntityId>& hitChain) {
     for (const EntityId& id : hitChain) {
@@ -79,6 +81,34 @@ void ClearIfStale(Scene& scene, EntityId& id) {
     }
 }
 
+Entity* FindCanvasRoot(Entity& owner, const UiTree& tree) {
+    Entity* current = &owner;
+    while (current != nullptr) {
+        if (current->Has<UIRoot>()) {
+            return current;
+        }
+        const Transform* parent = current->transform.GetParent();
+        if (parent == nullptr) {
+            break;
+        }
+        const auto it = tree.ownerByTransform.find(parent);
+        if (it == tree.ownerByTransform.end()) {
+            break;
+        }
+        current = it->second;
+    }
+    return nullptr;
+}
+
+bool ResolveEntityPointerUI(const UiTree& tree, Entity& owner, const glm::vec2& pointerPx,
+                            glm::vec2& outUiPoint) {
+    Entity* root = FindCanvasRoot(owner, tree);
+    if (root == nullptr) {
+        return false;
+    }
+    return ResolveCanvasPointerUI(*root, pointerPx, g_PointerSource, outUiPoint);
+}
+
 // 用最新指针位置刷新布局、命中链、hover/overUI，并清理已失效的按下/焦点句柄。
 void UpdatePointerAndHits(Scene& scene, const glm::vec2& pointerPx, UiTree& tree) {
     g_PointerPx = pointerPx;
@@ -86,8 +116,13 @@ void UpdatePointerAndHits(Scene& scene, const glm::vec2& pointerPx, UiTree& tree
 
     UpdateLayout(scene, tree);
 
+    std::vector<UiHit> hits;
+    CollectUIHitsUnified(tree, pointerPx, g_PointerSource, hits);
     g_HitChain.clear();
-    CollectUIHits(tree, pointerPx, g_HitChain);
+    g_HitChain.reserve(hits.size());
+    for (const UiHit& hit : hits) {
+        g_HitChain.push_back(hit.entity);
+    }
     g_PointerOverUI = !g_HitChain.empty();
     g_Hovered = ResolveInteractiveTarget(scene, g_HitChain, tree);
 
@@ -98,13 +133,18 @@ void UpdatePointerAndHits(Scene& scene, const glm::vec2& pointerPx, UiTree& tree
     }
 }
 
-UIInteractionContext MakeContext(Scene& scene, Entity& owner, const glm::vec2& pointerViewport) {
+UIInteractionContext MakeContext(Scene& scene, Entity& owner, const UiTree& tree,
+                                 const glm::vec2& pointerViewport) {
     UIInteractionContext ctx{scene, owner};
     if (const auto* layout = owner.Get<UILayout>(); layout != nullptr) {
         ctx.rect = layout->worldRect;
         ctx.rootScale = layout->rootScale > 0.0001f ? layout->rootScale : 1.0f;
     }
     ctx.pointer = pointerViewport / ctx.rootScale;
+    glm::vec2 uiPoint{0.0f, 0.0f};
+    if (ResolveEntityPointerUI(tree, owner, pointerViewport, uiPoint)) {
+        ctx.pointer = uiPoint;
+    }
     return ctx;
 }
 
@@ -119,6 +159,10 @@ void UISystem::BeginFrame(const Extent2D& viewport) {
     g_Viewport = viewport;
 }
 
+void UISystem::SetWorldPointerSource(const UiWorldPointerSource& source) {
+    g_PointerSource = source;
+}
+
 void UISystem::Reset() {
     g_Viewport = Extent2D{0, 0};
     g_HasPointer = false;
@@ -129,6 +173,9 @@ void UISystem::Reset() {
     g_Focused = EntityId{};
     g_PointerOverUI = false;
     g_HitChain.clear();
+    g_PointerSource = UiWorldPointerSource{};
+    ClearUiCameraResolver();
+    SetUiSsCamera2DPreview(false);
 }
 
 const Extent2D& UISystem::Viewport() noexcept {
@@ -160,7 +207,8 @@ bool UISystem::HandleEvent(Scene& scene, Event& event, const glm::vec2* pointerV
         if (!g_Pressed.IsNull()) {
             if (Entity* pressedEntity = scene.Find(g_Pressed); pressedEntity != nullptr) {
                 if (auto* interactive = pressedEntity->Get<UIInteractive>(); interactive != nullptr) {
-                    const UIInteractionContext ctx = MakeContext(scene, *pressedEntity, pointerPx);
+                    const UIInteractionContext ctx =
+                        MakeContext(scene, *pressedEntity, tree, pointerPx);
                     interactive->OnPointerDrag(ctx);
                 } else if (auto* scroll = pressedEntity->Get<UIScrollRect>(); scroll != nullptr) {
                     if (hadPointer) {
@@ -169,7 +217,15 @@ bool UISystem::HandleEvent(Scene& scene, Event& event, const glm::vec2* pointerV
                         const float scale =
                             (layout != nullptr && layout->rootScale > 0.0001f) ? layout->rootScale
                                                                                 : 1.0f;
-                        scroll->ScrollBy(deltaPx / scale);
+                        glm::vec2 deltaUi = deltaPx / scale;
+                        glm::vec2 curUi{0.0f, 0.0f};
+                        glm::vec2 prevUi{0.0f, 0.0f};
+                        if (ResolveEntityPointerUI(tree, *pressedEntity, pointerPx, curUi) &&
+                            ResolveEntityPointerUI(tree, *pressedEntity, previousPointerPx,
+                                                   prevUi)) {
+                            deltaUi = curUi - prevUi;
+                        }
+                        scroll->ScrollBy(deltaUi);
                     }
                 }
             }
@@ -193,7 +249,7 @@ bool UISystem::HandleEvent(Scene& scene, Event& event, const glm::vec2* pointerV
                     g_Pressed = targetId;
                     g_Focused = targetId;
                     g_PointerDown = true;
-                    const UIInteractionContext ctx = MakeContext(scene, *target, pointerPx);
+                    const UIInteractionContext ctx = MakeContext(scene, *target, tree, pointerPx);
                     interactive->OnPointerDown(ctx);
                     return consumed;
                 }
@@ -224,7 +280,7 @@ bool UISystem::HandleEvent(Scene& scene, Event& event, const glm::vec2* pointerV
             if (Entity* target = scene.Find(pressedId); target != nullptr && target->active) {
                 if (auto* interactive = target->Get<UIInteractive>();
                     interactive != nullptr && interactive->interactable) {
-                    const UIInteractionContext ctx = MakeContext(scene, *target, pointerPx);
+                    const UIInteractionContext ctx = MakeContext(scene, *target, tree, pointerPx);
                     interactive->OnPointerUp(ctx, clicked);
                 } else if (const auto* scroll = target->Get<UIScrollRect>(); scroll != nullptr) {
                     LogScrollOffset(*target, *scroll);

@@ -80,6 +80,12 @@ public:
     [[nodiscard]] glm::mat4 GetView() const;
     [[nodiscard]] glm::mat4 GetProjection() const;
     [[nodiscard]] glm::mat4 GetViewProjection() const;
+    [[nodiscard]] glm::mat4 GetInverseViewProjection() const;
+
+    // 屏幕像素（左上原点、y 向下）→ 世界射线；沿用 GL 约定投影（不按后端翻转 NDC）。
+    // 起点取近平面交点，方向为近→远归一化；视口非法/矩阵退化返回 false。
+    [[nodiscard]] bool ScreenPointToRay(const glm::vec2& pixel, Extent2D viewportExtent,
+                                        glm::vec3& outOrigin, glm::vec3& outDir) const;
 
 private:
     // near/far 校验与钳制（两种投影共用；非法只告警一次）。

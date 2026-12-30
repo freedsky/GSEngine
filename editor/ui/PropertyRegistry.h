@@ -10,6 +10,7 @@
 
 namespace gs {
 class Component;
+class Scene;
 }
 
 namespace gs::editor {
@@ -32,6 +33,9 @@ struct PropertyDrawContext {
     PropertyEditSession* edit = nullptr;     // 只读态为 nullptr
     const std::string* pickedAsset = nullptr; // 项目面板当前选中项（「使用所选」按钮读它）
     EntityId entity{};                        // 当前实体（绘制器内部按实体重置输入缓冲）
+    const gs::Transform* transform = nullptr; // 当前实体 Transform（只读；提示文案判断用）
+    gs::Scene* scene = nullptr;               // 当前场景（UIRoot.targetCamera 解析/显示）
+    EntityId selectedEntity{};                // 当前选中实体（「使用所选」按钮读它）
 };
 
 // 组件类型名 → 属性绘制函数：Inspector 的插件点。

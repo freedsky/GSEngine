@@ -118,26 +118,52 @@ gs::Entity& AddUIEntity(gs::Scene& scene, const char* name, const glm::vec2& anc
     return entity;
 }
 
-gs::Entity& CreateCanvasEntity(gs::Scene& scene) {
-    gs::Entity& canvas = scene.CreateEntity("Canvas");
-    canvas.Add<gs::gui::UIRoot>();
-    AddDefaultLayout(canvas, glm::vec2{0.0f, 0.0f}, glm::vec2{1.0f, 1.0f},
-                     gs::gui::StretchOffset(0.0f, 0.0f, 0.0f, 0.0f),
-                     glm::vec2{0.5f, 0.5f});
-    return canvas;
-}
-
-// 确保场景里有一个 Canvas：没有则新建 UIRoot + 铺满父级的 UILayout。
+// 确保场景里有一个 Canvas：没有则新建 UIRoot + 铺满父级的 UILayout（Overlay，保持旧行为）。
 gs::Entity& EnsureCanvas(gs::Scene& scene) {
     if (gs::Entity* existing = FindFirstCanvas(scene)) {
         return *existing;
     }
-    gs::Entity& canvas = CreateCanvasEntity(scene);
+    gs::Entity& canvas = CreateCanvasEntity(scene, false, EditorSceneViewInfo{});
     GS_LOG_INFO("编辑器: 场景没有 UIRoot，自动创建 Canvas");
     return canvas;
 }
 
+glm::vec3 SafeNormalize(const glm::vec3& v, const glm::vec3& fallback) {
+    const float len = glm::length(v);
+    return len > 1.0e-5f ? v / len : fallback;
+}
+
 } // namespace
+
+gs::Entity& CreateCanvasEntity(gs::Scene& scene, bool worldSpace,
+                               const EditorSceneViewInfo& sceneView) {
+    gs::Entity& canvas = scene.CreateEntity("Canvas");
+    auto& root = canvas.Add<gs::gui::UIRoot>();
+    AddDefaultLayout(canvas, glm::vec2{0.0f, 0.0f}, glm::vec2{1.0f, 1.0f},
+                     gs::gui::StretchOffset(0.0f, 0.0f, 0.0f, 0.0f),
+                     glm::vec2{0.5f, 0.5f});
+    if (!worldSpace) {
+        return canvas;
+    }
+    root.renderMode = gs::gui::UIRootRenderMode::WorldSpace;
+    // 摆位唯一真相 = 画布实体 Transform：置于当前视图中心；3D 视图正对相机（画布 +Z 法线 =
+    // 相机 back），2D 视图 rot=0。worldScale 保持 UIRoot 默认值。
+    const glm::vec3 center = sceneView.valid ? sceneView.center : glm::vec3{0.0f};
+    canvas.transform.SetLocalPosition(glm::vec3{center.x, center.y, sceneView.view3D ? center.z : 0.0f});
+    if (sceneView.valid && sceneView.view3D) {
+        const glm::vec3 right = SafeNormalize(sceneView.right, glm::vec3{1.0f, 0.0f, 0.0f});
+        const glm::vec3 up = SafeNormalize(sceneView.up, glm::vec3{0.0f, 1.0f, 0.0f});
+        glm::vec3 normal = SafeNormalize(sceneView.normal, glm::vec3{0.0f, 0.0f, 1.0f});
+        // 退化/不垂直输入时正交化，保证是纯旋转矩阵（glm::quat_cast 要求）。
+        const glm::vec3 orthoUp = SafeNormalize(up - right * glm::dot(up, right), glm::vec3{0.0f, 1.0f, 0.0f});
+        normal = SafeNormalize(glm::cross(right, orthoUp), normal);
+        const glm::mat3 basis{right, orthoUp, normal};
+        canvas.transform.SetLocalRotation(glm::normalize(glm::quat_cast(basis)));
+    } else {
+        canvas.transform.SetLocalRotation(0.0f);
+    }
+    return canvas;
+}
 
 // R2.4：确保当前场景绑定组件模式 TerrainSystem（编辑器默认关流送：全 tile 驻留看全貌）。
 void EnsureTerrainSystem(EditorContext& ctx) {
@@ -772,10 +798,11 @@ EntityId CreateUIElement(EditorContext& ctx, UIElementKind kind, EntityId parent
     const char* displayName = "创建 UI 元素";
     const char* kindLabel = "UI 元素";
 
-    if (kind == UIElementKind::Canvas) {
-        created = &CreateCanvasEntity(scene);
+    if (kind == UIElementKind::Canvas || kind == UIElementKind::CanvasWorldSpace) {
+        const bool worldSpace = (kind == UIElementKind::CanvasWorldSpace);
+        created = &CreateCanvasEntity(scene, worldSpace, ctx.sceneView);
         displayName = "创建 UI 画布";
-        kindLabel = "画布";
+        kindLabel = worldSpace ? "世界画布" : "画布";
     } else {
         // 优先挂到右键命中的 UI 实体下；否则找现有 Canvas，没有则自动补建。
         gs::Entity* parent = nullptr;

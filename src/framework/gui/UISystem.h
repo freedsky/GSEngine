@@ -10,9 +10,17 @@
 namespace gs {
 class Event;
 class Scene;
+class Camera2D;
+class Camera3D;
 } // namespace gs
 
 namespace gs::gui {
+
+// 宿主注入的当前世界指针来源（3D 用相机射线，2D 用世界反投影；空 = 旧 Overlay-only）。
+struct UiWorldPointerSource {
+    const Camera3D* camera3d = nullptr;
+    const Camera2D* camera2d = nullptr;
+};
 
 // UISystem：UI 帧级输入路由与交互状态（事件系统角色）。
 //
@@ -28,7 +36,10 @@ public:
     // 注入本帧 UI 的屏幕空间视口（像素）。RenderUI / UpdateLayout / 命中换算都以它为准。
     static void BeginFrame(const Extent2D& viewport);
 
-    // 清空视口与全部交互状态（hover/press/focus/命中链/指针快照）。
+    // 宿主每帧/播放态注入世界指针来源；Reset() 清空。不缓存相机指针跨帧。
+    static void SetWorldPointerSource(const UiWorldPointerSource& source);
+
+    // 清空视口与全部交互状态（hover/press/focus/命中链/指针快照/指针来源）。
     // 停止播放、场景重载、切换场景时调用。
     static void Reset();
 

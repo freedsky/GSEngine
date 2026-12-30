@@ -131,6 +131,7 @@
     <ClCompile Include="editor\core\StreamSelfTest.cpp" />
     <ClCompile Include="editor\core\TerrainSelfTest.cpp" />
     <ClCompile Include="editor\core\TerrainR2SelfTest.cpp" />
+    <ClCompile Include="editor\core\UiSelfTest.cpp" />
     <ClCompile Include="editor\core\TerrainSceneTools.cpp" />
     <ClCompile Include="editor\core\WorldGen.cpp" />
     <ClCompile Include="editor\core\WorldFileService.cpp" />
@@ -146,6 +147,7 @@
     <ClInclude Include="editor\ui\StatusBar.h" />
     <ClInclude Include="editor\core\Selection.h" />
     <ClInclude Include="editor\core\ScenePicking.h" />
+    <ClInclude Include="editor\core\UiCameraResolve.h" />
     <ClInclude Include="editor\core\SceneTextureBinder.h" />
     <ClInclude Include="editor\core\SceneFileService.h" />
     <ClInclude Include="editor\core\EditorCommands.h" />
@@ -177,6 +179,7 @@
     <ClInclude Include="editor\core\StreamSelfTest.h" />
     <ClInclude Include="editor\core\TerrainSelfTest.h" />
     <ClInclude Include="editor\core\TerrainR2SelfTest.h" />
+    <ClInclude Include="editor\core\UiSelfTest.h" />
     <ClInclude Include="editor\core\TerrainSceneTools.h" />
     <ClInclude Include="editor\core\WorldGen.h" />
     <ClInclude Include="editor\core\WorldFileService.h" />

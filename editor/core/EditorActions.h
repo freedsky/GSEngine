@@ -3,12 +3,31 @@
 #include <string>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "core/Event.h"
 #include "framework/Entity.h"
+
+namespace gs {
+class Scene;
+}
 
 namespace gs::editor {
 
 struct EditorContext;
+
+// 场景视图当前状态快照（SceneViewPanel 每帧写入）：World Space 画布创建摆位用。
+//   center：视图中心（3D = 轨道目标/自由相机目标/场景相机前方；2D = 相机中心世界坐标，z=0）
+//   right/up/normal：3D 视图相机基向量（normal = 画布 +Z，即朝相机方向）；2D 为默认轴。
+// 无头自测不依赖场景视图，直接构造本结构喂给 CreateCanvasEntity。
+struct EditorSceneViewInfo {
+    bool valid = false;
+    bool view3D = false;
+    glm::vec3 center{0.0f, 0.0f, 0.0f};
+    glm::vec3 right{1.0f, 0.0f, 0.0f};
+    glm::vec3 up{0.0f, 1.0f, 0.0f};
+    glm::vec3 normal{0.0f, 0.0f, 1.0f};
+};
 
 // ---- 动作表（M4.2）----------------------------------------------------------
 // 菜单栏 / 工具栏 / 快捷键三处共用同一份定义：动作名、快捷键、可用条件、执行体。
@@ -151,7 +170,8 @@ inline constexpr const char* kDefaultUIThemePanelPath = "textures/gui/panel9.png
 
 // 通用 UI 实体的创建类型（经 Hierarchy「UI」菜单触发，走撤销栈）。
 enum class UIElementKind {
-    Canvas,      // 画布根：UIRoot + 铺满的 UILayout
+    Canvas,           // 画布根（Overlay）：UIRoot + 铺满的 UILayout
+    CanvasWorldSpace, // 画布根（World Space）：按当前视图中心摆位并正对相机（3D）
     Image,       // 图片 / 纯色块
     Text,        // 文本（默认字体 kDefaultUIFontPath）
     Empty,       // 空 UI 节点（只带 UILayout，作为分组容器）
@@ -162,6 +182,11 @@ enum class UIElementKind {
     StackLayout, // 横/纵向排布组（UIStackLayout）
     ScrollRect,  // 滚动裁剪区（UIScrollRect + 九宫格背景）
 };
+
+// E2.2：创建画布实体（Overlay / WorldSpace）。WorldSpace 置于当前视图中心、默认 worldScale；
+// 3D 视图朝向与场景视图相机一致（画布 +Z 法线朝相机，1:1 正对），2D 视图 rot=0。
+// 位置/旋转只写画布实体 Transform（唯一真相）。EditorActions::CreateUIElement 与无头自测共用。
+gs::Entity& CreateCanvasEntity(gs::Scene& scene, bool worldSpace, const EditorSceneViewInfo& sceneView);
 
 // 创建 UI 元素（返回新实体 id；播放态 / 失败返回空句柄）。
 //   - 非 Canvas 元素会挂到 parentHint（若它是 UI 实体）下；否则找场景里最早的 UIRoot，

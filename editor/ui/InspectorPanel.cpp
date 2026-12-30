@@ -316,6 +316,9 @@ void InspectorPanel::DrawComponents(EditorContext& ctx, gs::Entity& entity, bool
     drawContext.edit = editable ? this : nullptr;
     drawContext.pickedAsset = &ctx.projectSelection;
     drawContext.entity = entity.id;
+    drawContext.transform = &entity.transform;
+    drawContext.scene = ctx.scene;
+    drawContext.selectedEntity = ctx.selection.Primary();
 
     int index = 0;
     for (const auto& componentPtr : components) {

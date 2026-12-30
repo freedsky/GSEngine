@@ -90,7 +90,8 @@ constexpr CreateMeshMenuItem kCreateMeshMenuItems[] = {
 };
 
 constexpr CreateUIMenuItem kCreateUIMenuItems[] = {
-    {UIElementKind::Canvas, "Canvas（画布）"},
+    {UIElementKind::Canvas, "Canvas（Overlay）"},
+    {UIElementKind::CanvasWorldSpace, "Canvas（World Space）"},
     {UIElementKind::Image, "Image（图片）"},
     {UIElementKind::Text, "Text（文本）"},
     {UIElementKind::Empty, "空 UI 节点"},
@@ -335,8 +336,10 @@ void HierarchyPanel::DrawEntityNode(EditorContext& ctx, const TreeSnapshot& snap
         if (ImGui::BeginMenu("UI", editable)) {
             UIElementKind kind = UIElementKind::Empty;
             if (DrawCreateUIMenuItems(kind)) {
+                const bool isCanvas = (kind == UIElementKind::Canvas ||
+                                       kind == UIElementKind::CanvasWorldSpace);
                 QueueCreateUI(m_PendingCreateUI, m_PendingCreateUIParent, kind,
-                              kind == UIElementKind::Canvas ? EntityId{} : entity.id);
+                              isCanvas ? EntityId{} : entity.id);
             }
             ImGui::EndMenu();
         }

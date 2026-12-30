@@ -34,6 +34,13 @@ namespace gs::editor {
 
 struct EditorContext;
 
+// ScreenSpaceCamera 相机解析上下文（指向当前场景与 3D 视图相机；3D 视图无场景相机时兜底视图相机）。
+struct SceneViewUiCameraContext {
+    EditorContext* editor = nullptr;
+    const gs::Camera3D* viewCamera3D = nullptr;
+    bool view3D = false;
+};
+
 // R2 验收修复：编辑器场景视图相机参数（「设置 → 渲染设置 → 场景视图相机」可调，
 // 随 editor.settings.json 持久化；只影响轨道/兜底 3D 视图，不影响场景里的 Camera 组件）。
 struct SceneCameraSettings {
@@ -244,6 +251,10 @@ private:
     glm::vec3 m_FreeCameraPos{0.0f, 0.0f, 0.0f};
     glm::vec3 m_FreeCameraTarget{0.0f, 0.0f, 1.0f};
 
+    // P3-E3：ScreenSpaceCamera 相机解析上下文（指向 RenderScene 的 EditorContext；
+    // 回调安装到 GuiRender，供渲染/拾取的 UpdateLayout 使用）。
+    SceneViewUiCameraContext m_UiCameraResolveCtx{};
+
     int m_FramebufferWidth = 0;
     int m_FramebufferHeight = 0;
 
@@ -277,6 +288,10 @@ private:
     glm::vec2 m_DragUIStartPointerFb{0.0f, 0.0f};
     float m_DragUILayoutScale = 1.0f;
     glm::vec4 m_DragUILayoutStartOffset{0.0f, 0.0f, 0.0f, 0.0f};
+    // 3D 视图（WorldSpace / SS-Camera）与 2D 视图 SS-Camera 预览：按画布指针换算求 UI 局部坐标差拖动。
+    bool m_DragUILayout3D = false;
+    EntityId m_DragUICanvasRoot{};
+    glm::vec2 m_DragUIStartUiPoint{0.0f, 0.0f};
     nlohmann::json m_DragUILayoutBefore;
 };
 

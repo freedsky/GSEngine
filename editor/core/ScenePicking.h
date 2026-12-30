@@ -145,28 +145,7 @@ inline bool RaySlabUnitCube(const glm::vec3& origin, const glm::vec3& dir, float
 // 对应像素 y 越小 → ndcY = 1 - 2 * (py / height)。
 inline bool MakeCameraRay(const gs::Camera3D& camera, const glm::vec2& pixel,
                           const gs::Extent2D& fbSize, glm::vec3& outOrigin, glm::vec3& outDir) {
-    if (fbSize.width <= 0 || fbSize.height <= 0) {
-        return false;
-    }
-    const float ndcX = (pixel.x / static_cast<float>(fbSize.width)) * 2.0f - 1.0f;
-    const float ndcY = 1.0f - (pixel.y / static_cast<float>(fbSize.height)) * 2.0f;
-    const glm::mat4 inverseVp = glm::inverse(camera.GetViewProjection());
-    glm::vec4 nearPoint = inverseVp * glm::vec4{ndcX, ndcY, -1.0f, 1.0f};
-    glm::vec4 farPoint = inverseVp * glm::vec4{ndcX, ndcY, 1.0f, 1.0f};
-    if (std::abs(nearPoint.w) < 1.0e-8f || std::abs(farPoint.w) < 1.0e-8f) {
-        return false;
-    }
-    nearPoint /= nearPoint.w;
-    farPoint /= farPoint.w;
-    outOrigin = glm::vec3{nearPoint.x, nearPoint.y, nearPoint.z};
-    const glm::vec3 delta{farPoint.x - nearPoint.x, farPoint.y - nearPoint.y,
-                          farPoint.z - nearPoint.z};
-    const float len = glm::length(delta);
-    if (!(len > 1.0e-8f)) {
-        return false;
-    }
-    outDir = delta / len;
-    return true;
+    return camera.ScreenPointToRay(pixel, fbSize, outOrigin, outDir);
 }
 
 inline gs::Entity* PickMeshEntity3D(gs::Scene& scene, const gs::Camera3D& camera,
